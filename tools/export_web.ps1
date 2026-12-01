@@ -18,10 +18,10 @@ $ErrorActionPreference = $prevEap
 if ($exportCode -ne 0) { throw "Godot web export failed ($exportCode)" }
 if (-not (Test-Path $OutHtml)) { throw "Web export missing output: $OutHtml" }
 
-if (Test-Path $WebDir) { Remove-Item $WebDir -Recurse -Force }
+# Vide web/ mais garde le lien Vercel (.vercel, .env.local, .gitignore)
 New-Item -ItemType Directory -Force -Path $WebDir | Out-Null
+Get-ChildItem $WebDir -Force | Where-Object { $_.Name -notin @(".vercel", ".env.local", ".gitignore") } | Remove-Item -Recurse -Force
 Copy-Item (Join-Path $BuildDir "*") -Destination $WebDir -Recurse -Force
-Remove-Item (Join-Path $WebDir ".vercel") -Recurse -Force -ErrorAction SilentlyContinue
 Get-ChildItem $WebDir -Filter "*.import" -File -ErrorAction SilentlyContinue | Remove-Item -Force
 
 $Coi = Join-Path $WebDir "coi-serviceworker.min.js"

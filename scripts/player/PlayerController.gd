@@ -4,6 +4,7 @@ signal respawned
 const AudioSynth = preload("res://scripts/audio/AudioSynth.gd")
 const SandevistanTime = preload("res://scripts/core/SandevistanTime.gd")
 const SandevistanMenu = preload("res://scripts/ui/SandevistanMenu.gd")
+const SandevistanHUD = preload("res://scripts/ui/SandevistanHUD.gd")
 @export var move_speed := 240.0
 @export var jump_force := -450.0
 @export var gravity := 980.0
@@ -61,9 +62,10 @@ var lightning_timer := 0.0
 var sword_timer := 0.0
 var grenade_timer := 0.0
 var sandevistan_timer := 0.0
-var sandevistan_cooldown_timer := 0.0
 var sandevistan_trail_timer := 0.0
 var sandevistan_active_model: Dictionary = {}
+var sandevistan_duration_total := 0.0
+var sandevistan_elapsed := 0.0
 var is_attacking := false
 var attack_anim_timer := 0.0
 var was_in_air := false
@@ -168,6 +170,7 @@ func _ready() -> void:
 	sfx_lightning.stream = AudioSynth.make_lightning_sfx()
 	_load_character_animation_folders()
 	add_child(SandevistanMenu.new())
+	add_child(SandevistanHUD.new(self))
 
 func _physics_process(raw_delta: float) -> void:
 	# Sandevistan : le joueur ne subit que 10 % du ralenti, ses recharges d'attaque 50 %.
@@ -279,11 +282,13 @@ func _activate_sandevistan() -> void:
 	if sandevistan_timer > 0.0:
 		_end_sandevistan() # re-appui sur R : annulation
 		return
-	if sandevistan_cooldown_timer > 0.0:
+	if GameState.sandevistan_cooldown_left > 0.0:
 		return
 	var model := SandevistanTime.get_model(GameState.sandevistan_model)
 	sandevistan_active_model = model
 	sandevistan_timer = model["duration"]
+	sandevistan_duration_total = model["duration"]
+	sandevistan_elapsed = 0.0
 	sandevistan_trail_timer = 0.0
 	Engine.time_scale = 1.0 - float(model["slow"])
 	sfx_dash.play()
@@ -291,6 +296,7 @@ func _activate_sandevistan() -> void:
 func _update_sandevistan(delta: float) -> void:
 	if sandevistan_timer > 0.0:
 		sandevistan_timer -= delta
+		sandevistan_elapsed += delta
 		sandevistan_trail_timer -= delta
 		if sandevistan_trail_timer <= 0.0:
 			sandevistan_trail_timer = 0.06
@@ -299,14 +305,26 @@ func _update_sandevistan(delta: float) -> void:
 		if sandevistan_timer <= 0.0:
 			_end_sandevistan()
 	else:
-		sandevistan_cooldown_timer = maxf(0.0, sandevistan_cooldown_timer - delta)
+		GameState.sandevistan_cooldown_left = maxf(0.0, GameState.sandevistan_cooldown_left - delta)
 
 func _end_sandevistan() -> void:
 	sandevistan_timer = 0.0
-	sandevistan_cooldown_timer = float(sandevistan_active_model.get("cooldown", 40.0))
+	GameState.sandevistan_cooldown_total = float(sandevistan_active_model.get("cooldown", 40.0))
+	GameState.sandevistan_cooldown_left = GameState.sandevistan_cooldown_total
 	Engine.time_scale = 1.0
 
+func is_sandevistan_active() -> bool:
+	return sandevistan_timer > 0.0
+
+## Appelé par le niveau quand il est terminé : -50 % de la recharge totale.
+func on_level_completed() -> void:
+	if is_sandevistan_active():
+		_end_sandevistan()
+	GameState.reduce_sandevistan_cooldown(0.5)
+
 func _exit_tree() -> void:
+	if is_sandevistan_active():
+		_end_sandevistan()
 	Engine.time_scale = 1.0
 
 func _get_allowed_jump_count() -> int:
@@ -375,6 +393,7 @@ func take_damage(amount: int, source_x: float) -> void:
 
 func _respawn() -> void:
 	GameState.register_death()
+	GameState.reduce_sandevistan_cooldown(0.25) # mort : -25 % de la recharge totale
 	current_health = mini(max_health, 3)
 	if power_manager.black_forced_one_heart():
 		current_health = 1

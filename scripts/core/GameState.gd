@@ -35,6 +35,9 @@ var level_start_health := 3
 var dev_infinite_health := false
 var dev_damage_multiplier := 1.0
 var sandevistan_model := "falcon"
+# Recharge du sandevistan, gardée d'un niveau à l'autre (non sauvegardée).
+var sandevistan_cooldown_left := 0.0
+var sandevistan_cooldown_total := 0.0
 
 const SCORE_PER_ENEMY_KILL := 120
 const SCORE_DEATH_PENALTY := 180
@@ -239,6 +242,7 @@ func ensure_valid_progression() -> bool:
 
 
 func reset_for_new_adventure() -> void:
+	sandevistan_cooldown_left = 0.0
 	unlocked_powers.clear()
 	equipped_powers.clear()
 	max_power_slots = POWER_SLOT_START
@@ -286,6 +290,10 @@ func activate_dev_combat_modifiers() -> void:
 func clear_dev_combat_modifiers() -> void:
 	dev_infinite_health = false
 	dev_damage_multiplier = 1.0
+
+## Réduit la recharge restante du sandevistan d'une part de la recharge TOTALE.
+func reduce_sandevistan_cooldown(fraction_of_total: float) -> void:
+	sandevistan_cooldown_left = maxf(0.0, sandevistan_cooldown_left - sandevistan_cooldown_total * fraction_of_total)
 
 func get_dev_damage_multiplier() -> float:
 	return maxf(1.0, dev_damage_multiplier)

@@ -426,6 +426,8 @@ func on_fragment_collected(fragment_name: String) -> void:
 	if level_completed:
 		return
 	level_completed = true
+	if player_ref != null and is_instance_valid(player_ref) and player_ref.has_method("on_level_completed"):
+		player_ref.on_level_completed() # sandevistan : -50 % de la recharge totale
 	if player_ref != null and is_instance_valid(player_ref):
 		GameState.register_level_completed_health(int(player_ref.get("current_health")))
 	GameState.register_level_time_bonus(time_accum)
