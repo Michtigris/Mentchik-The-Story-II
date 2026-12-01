@@ -1,4 +1,4 @@
-"""Génère img/caisse.png : caisse en bois vue de 3/4 (face + dessus + côté droit).
+"""Génère img/caisse.png (face) + img/caisse_relief.png (dessus + côté) : caisse en bois vue de 3/4 (face + dessus + côté droit).
 
 Face avant 18 x 18 pixels (= la collision 48 x 48 du jeu à ~2,67x),
 profondeur 4 pixels pour le dessus et le côté. Contour et coins métal
@@ -97,6 +97,16 @@ for cx, cy in ((1, y0 + 1), (F - 4, y0 + 1), (1, y0 + F - 4), (F - 4, y0 + F - 4
             put(cx + dx, cy + dy, METAL_L if (dx + dy) < 2 else METAL_D)
     put(cx + 1, cy + 1, OUT)  # rivet
 
-out = Path(__file__).resolve().parent.parent / "img" / "caisse.png"
-img.save(out)
-print("OK", out)
+# Deux images : la face avant (devant les persos) et le relief dessus + côté
+# (dessiné derrière les persos, z_index plus bas dans le jeu).
+folder = Path(__file__).resolve().parent.parent / "img"
+front = Image.new("RGBA", (W, H), CLEAR)
+front.paste(img.crop((0, D, F, D + F)), (0, D))
+depth = img.copy()
+dpx = depth.load()
+for x in range(F):
+    for y in range(D, D + F):
+        dpx[x, y] = CLEAR
+front.save(folder / "caisse.png")
+depth.save(folder / "caisse_relief.png")
+print("OK", folder / "caisse.png", folder / "caisse_relief.png")
