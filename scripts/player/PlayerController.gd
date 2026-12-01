@@ -329,7 +329,7 @@ func snap_camera() -> void:
 	camera.global_position.y = global_position.y + CAMERA_OFFSET.y
 
 ## Vitesse max de la caméra (px/s réels) : 115 % de la vitesse de course
-## (bonus des vitraux compris), moins 80 % du ralenti du sandevistan.
+## (bonus des vitraux compris), moins 90 % du ralenti du sandevistan.
 func _camera_max_speed() -> float:
 	var run_speed := move_speed * power_manager.green_speed_multiplier()
 	var ratio := SandevistanTime.CAMERA_SPEED_RATIO - SandevistanTime.CAMERA_SHARE * SandevistanTime.slow_amount()
@@ -723,6 +723,12 @@ func _load_character_animation_folders() -> void:
 		for f: String in files:
 			var lf: String = f.to_lower()
 			if not (lf.ends_with(".png") or lf.ends_with(".webp")):
+				continue
+			# Un dossier « _left » peut contenir aussi des images « right » (et inversement) :
+			# on ne garde que celles du bon côté, sinon l'animation alterne gauche/droite.
+			if key.ends_with("_left") and lf.contains("right"):
+				continue
+			if key.ends_with("_right") and lf.contains("left"):
 				continue
 			var p := "res://animation/%s/%s" % [d, f]
 			if not ResourceLoader.exists(p):

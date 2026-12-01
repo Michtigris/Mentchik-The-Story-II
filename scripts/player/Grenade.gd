@@ -20,7 +20,7 @@ func _ready() -> void:
 var sande_age := 0.0 # âge réel, pour le ralenti sandevistan
 
 func _physics_process(world_delta: float) -> void:
-	# 0,5 s après le tir : 25 % du ralenti ; ensuite ralenti complet du monde.
+	# 0,2 s après le tir : 25 % du ralenti ; ensuite ralenti complet du monde.
 	var delta := SandevistanTime.projectile_delta(world_delta, sande_age)
 	sande_age += SandevistanTime.real_delta(world_delta)
 	if exploded:
