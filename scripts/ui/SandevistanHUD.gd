@@ -83,6 +83,7 @@ var vignette: ColorRect
 var vignette_mat: ShaderMaterial
 var vignette_level := 0.0
 var gauge: GaugeSquare
+var row: HBoxContainer
 var name_label: Label
 var status_label: Label
 
@@ -105,7 +106,7 @@ func _ready() -> void:
 
 	var font := UIThemeBuilder.make_menu_title_font()
 
-	var row := HBoxContainer.new()
+	row = HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation", 10)
 	row.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -139,8 +140,12 @@ func _process(delta: float) -> void:
 	if player == null or not is_instance_valid(player):
 		return
 	var real_dt := 0.0 if get_tree().paused else SandevistanTime.real_delta(delta)
-	var model := SandevistanTime.get_model(GameState.sandevistan_model)
+	var model: Dictionary = player.power_manager.time_option()
 	var active: bool = player.is_sandevistan_active()
+	# Pas de gemme du Temps équipée : pas d'icône.
+	row.visible = not model.is_empty() or active
+	if model.is_empty():
+		model = player.sandevistan_active_model
 	var fill := 1.0
 	var color := COLOR_READY
 	var status := "PRET"
@@ -158,7 +163,7 @@ func _process(delta: float) -> void:
 	gauge.fill = fill
 	gauge.color = color
 	gauge.queue_redraw()
-	name_label.text = String(model["name"]).to_upper()
+	name_label.text = String(model.get("name", "")).to_upper()
 	status_label.text = status
 	status_label.add_theme_color_override("font_color", color)
 

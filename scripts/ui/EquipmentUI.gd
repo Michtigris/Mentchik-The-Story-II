@@ -3,6 +3,7 @@ signal panel_visibility_changed(is_open: bool)
 const POWER_IDS = preload("res://scripts/powers/StainedGlassPower.gd").PowerId
 const AudioSynth = preload("res://scripts/audio/AudioSynth.gd")
 const UIThemeBuilder = preload("res://scripts/ui/UITheme.gd")
+const GemData = preload("res://scripts/core/GemData.gd")
 
 @onready var panel: Panel = $Panel
 @onready var backdrop: ColorRect = $Backdrop
@@ -16,37 +17,6 @@ var last_reward_text := ""
 var shard_texture: Texture2D
 var cards_container: VBoxContainer
 var feedback_label: Label
-
-var power_names := {
-	POWER_IDS.BLUE_VISION: "Bleu - Impulsion",
-	POWER_IDS.RED_MIGHT: "Rouge - Reflexion",
-	POWER_IDS.ORANGE_MOBILITY: "Orange - Tir Croise",
-	POWER_IDS.GREEN_NATURE: "Vert - Acceleration",
-	POWER_IDS.YELLOW_TIME: "Jaune - Ecrasement",
-	POWER_IDS.VIOLET_SHADOW: "Violet - Dash",
-	POWER_IDS.WHITE_LIGHT: "Blanc - Regeneration",
-	POWER_IDS.BLACK_CORRUPTION: "Noir - Corruption"
-}
-var power_descriptions := {
-	POWER_IDS.BLUE_VISION: "Double saut supplementaire.",
-	POWER_IDS.RED_MIGHT: "Les projectiles qui se touchent repartent vers leur direction d'origine.",
-	POWER_IDS.GREEN_NATURE: "Vitesse augmentee et -30% sur les cooldowns.",
-	POWER_IDS.YELLOW_TIME: "Inflige 3 coeurs en ecrasant un ennemi.",
-	POWER_IDS.VIOLET_SHADOW: "Debloque la capacite de dash.",
-	POWER_IDS.WHITE_LIGHT: "Recupere 1 coeur tous les 2 ennemis elimines.",
-	POWER_IDS.BLACK_CORRUPTION: "Vie reduite a 1 coeur mais degats x2.",
-	POWER_IDS.ORANGE_MOBILITY: "Tir croise: projectile devant et derriere."
-}
-var power_colors := {
-	POWER_IDS.BLUE_VISION: Color(0.45, 0.75, 1.0, 1.0),
-	POWER_IDS.RED_MIGHT: Color(1.0, 0.35, 0.35, 1.0),
-	POWER_IDS.ORANGE_MOBILITY: Color(1.0, 0.62, 0.24, 1.0),
-	POWER_IDS.GREEN_NATURE: Color(0.38, 0.95, 0.45, 1.0),
-	POWER_IDS.YELLOW_TIME: Color(1.0, 0.9, 0.35, 1.0),
-	POWER_IDS.VIOLET_SHADOW: Color(0.75, 0.5, 1.0, 1.0),
-	POWER_IDS.WHITE_LIGHT: Color(1.0, 1.0, 1.0, 1.0),
-	POWER_IDS.BLACK_CORRUPTION: Color(0.45, 0.45, 0.55, 1.0)
-}
 
 func _ready() -> void:
 	panel.visible = false
@@ -74,6 +44,10 @@ func _ready() -> void:
 	GameState.powers_changed.connect(_refresh)
 	GameState.progression_changed.connect(_refresh)
 	GameState.level_reward_granted.connect(_on_level_reward_granted)
+	if panel.has_node("Margin/VBox/Title"):
+		panel.get_node("Margin/VBox/Title").text = "EQUIPEMENT DES GEMMES"
+	if panel.has_node("Margin/VBox/Hint"):
+		panel.get_node("Margin/VBox/Hint").text = "Touches 1-9 pour equiper/desequiper  |  I pour fermer"
 	_refresh()
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -98,7 +72,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if event is InputEventKey and event.pressed:
 		var number: int = int(event.keycode - KEY_1)
-		if number >= 0 and number <= 7:
+		if number >= 0 and number <= 8:
 			_toggle_by_index(number)
 
 func _toggle_by_index(index: int) -> void:
@@ -111,10 +85,11 @@ func _toggle_by_index(index: int) -> void:
 func _refresh() -> void:
 	list_label.visible = false
 	description_list_label.visible = false
-	status_label.text = "Equipes: %d/%d  |  Fragments: %d" % [
+	status_label.text = "Gemmes: %d/%d  |  Cout: %d/%d" % [
 		GameState.equipped_powers.size(),
-		GameState.max_power_slots,
-		GameState.fragments_collected
+		GemData.MAX_EQUIPPED,
+		GameState.equipped_cost(),
+		GameState.cost_budget()
 	]
 	if last_reward_text != "":
 		status_label.text += "\n" + last_reward_text
@@ -124,9 +99,9 @@ func _refresh() -> void:
 func _on_level_reward_granted(reward_data: Dictionary) -> void:
 	var power_id: int = reward_data.get("new_power_id", -1)
 	if power_id == -1:
-		last_reward_text = "Collection complete !"
+		last_reward_text = ""
 	else:
-		last_reward_text = "Nouveau: %s" % power_names.get(power_id, "Inconnu")
+		last_reward_text = "Derniere gemme: %s niveau %d" % [GemData.gem_name(power_id), GameState.gem_level(power_id)]
 	_refresh()
 
 func _play_panel_transition(opening: bool) -> void:
@@ -198,7 +173,7 @@ func _refresh_cards() -> void:
 		child.queue_free()
 	if GameState.unlocked_powers.is_empty():
 		var empty_label := Label.new()
-		empty_label.text = "Aucun vitrail debloque pour le moment.\nTermine un niveau pour en gagner un."
+		empty_label.text = "Aucune gemme pour le moment.\nBats le boss d'un niveau pour en gagner une."
 		empty_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		empty_label.add_theme_color_override("font_color", Color(0.86, 0.9, 0.98, 0.95))
 		cards_container.add_child(empty_label)
@@ -240,7 +215,7 @@ func _build_power_card(power_id: int, index: int) -> PanelContainer:
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.texture = shard_texture
-	icon.modulate = power_colors.get(power_id, Color(1, 1, 1, 1))
+	icon.modulate = GemData.gem_color(power_id)
 	top.add_child(icon)
 
 	var text_col := VBoxContainer.new()
@@ -248,13 +223,14 @@ func _build_power_card(power_id: int, index: int) -> PanelContainer:
 	top.add_child(text_col)
 
 	var name_label := Label.new()
-	name_label.text = "%d. %s" % [index + 1, power_names.get(power_id, "Inconnu")]
+	var gem_opt := GameState.gem_option(power_id)
+	name_label.text = "%d. %s  niv.%d  -  %s   [cout %d]" % [index + 1, GemData.gem_name(power_id), GameState.gem_level(power_id), String(gem_opt.get("name", "")), int(gem_opt.get("cost", 0))]
 	name_label.add_theme_font_size_override("font_size", 14)
-	name_label.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0, 1.0))
+	name_label.add_theme_color_override("font_color", GemData.gem_color(power_id).lightened(0.35))
 	text_col.add_child(name_label)
 
 	var desc_label := Label.new()
-	desc_label.text = power_descriptions.get(power_id, "Aucune description.")
+	desc_label.text = String(gem_opt.get("desc", ""))
 	desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc_label.add_theme_font_size_override("font_size", 12)
 	desc_label.add_theme_color_override("font_color", Color(0.78, 0.84, 0.96, 0.95))
@@ -290,11 +266,10 @@ func _toggle_power(power_id: int) -> void:
 		GameState.unequip_power(power_id)
 		_set_feedback("")
 		return
-	if GameState.can_equip_more():
+	var reason := GameState.equip_block_reason(power_id)
+	if reason == "":
 		GameState.equip_power(power_id)
-		_set_feedback("")
-	else:
-		_set_feedback("Nombre de vitraux active max atteint")
+	_set_feedback(reason)
 
 func _set_feedback(message: String) -> void:
 	if feedback_label == null:

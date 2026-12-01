@@ -9,7 +9,8 @@ enum PowerId {
 	YELLOW_TIME,
 	VIOLET_SHADOW,
 	WHITE_LIGHT,
-	BLACK_CORRUPTION
+	BLACK_CORRUPTION,
+	TIME
 }
 
 @export var id: PowerId

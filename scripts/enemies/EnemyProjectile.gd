@@ -6,6 +6,9 @@ extends Area2D
 var direction := Vector2.RIGHT
 var origin_direction := Vector2.RIGHT
 var reflection_cooldown := 0.0
+var reflected_damage := 0     # > 0 : renvoyé par le joueur, blesse les ennemis
+var reflected_pierce := false
+var hit_targets: Dictionary = {}
 
 func _ready() -> void:
 	add_to_group("enemy_projectile")
@@ -26,9 +29,41 @@ func _physics_process(delta: float) -> void:
 		queue_free()
 
 func _on_body_entered(body: Node) -> void:
+	if reflected_damage > 0:
+		if body.is_in_group("player"):
+			return
+		if body.has_method("apply_hit"):
+			if hit_targets.has(body):
+				return
+			hit_targets[body] = true
+			var killed := false
+			for _i in range(reflected_damage):
+				if not is_instance_valid(body) or body.is_queued_for_deletion():
+					break
+				killed = body.apply_hit(-1) or killed
+			var player := get_tree().get_first_node_in_group("player")
+			if killed and player != null and player.has_method("on_enemy_killed"):
+				player.on_enemy_killed()
+			if reflected_pierce:
+				return
+		queue_free()
+		return
+	# Réflexion « Bouclier » : le joueur bloque et renvoie le projectile.
+	if body.has_method("try_block_projectile") and body.try_block_projectile():
+		reflect_by_player(1, false)
+		return
 	if body.has_method("take_damage"):
 		body.take_damage(damage, global_position.x)
 	queue_free()
+
+## Renvoyé par le joueur : repart en arrière et blesse les ennemis.
+func reflect_by_player(reflect_damage: int, pierce: bool) -> void:
+	direction = -direction
+	life_time = maxf(life_time, 1.5)
+	reflected_damage = maxi(1, reflect_damage)
+	reflected_pierce = pierce
+	reflection_cooldown = 0.08
+	modulate = Color(1.0, 0.45, 0.45)
 
 func deflect(player_facing: float) -> void:
 	direction = Vector2(player_facing, -0.1).normalized()
@@ -44,7 +79,10 @@ func _on_area_entered(area: Area2D) -> void:
 	var pm: PowerManager = player.get_node("PowerManager")
 	if pm == null or not pm.red_reflection_enabled():
 		return
-	reflect_to_origin()
+	if pm.reflect_damage() > 0:
+		reflect_by_player(pm.reflect_damage(), pm.reflect_pierces())
+	else:
+		reflect_to_origin()
 	area.call("reflect_to_origin")
 	reflection_cooldown = 0.08
 

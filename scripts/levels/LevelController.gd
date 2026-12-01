@@ -33,9 +33,28 @@ var shadow_enemy_scene := preload("res://scenes/enemies/ShadowEnemy.tscn")
 var breakable_wall_scene := preload("res://scenes/interactables/BreakableWall.tscn")
 var fragment_scene := preload("res://scenes/interactables/FragmentPickup.tscn")
 var boss_boz_scene := preload("res://scenes/enemies/BossBOZ.tscn")
+const BossColossus = preload("res://scripts/enemies/BossColossus.gd")
+
+# --- Arène du boss de fin de niveau ---
+const ARENA_LEFT := 3920.0       # bord gauche de l'arène (= bord de l'écran quand la caméra est en butée)
+const ARENA_RIGHT := 5140.0
+const ARENA_TRIGGER_X := 4400.0  # le combat démarre quand le joueur passe ici
+const BOSS_SPAWN_X := 4930.0
+var boss_ref: Node2D
+var boss_gems: Dictionary = {}
+var boss_gems_rolled := false
+var arena_active := false
+var arena_wall: StaticBody2D
+var boss_bar_root: Control
+var boss_bar_fill: ColorRect
+var pending_gem_id := -2         # gemme lâchée par le boss (-2 : tirage à la récompense)
+var level_start_deaths := 0
+const BOSS_BAR_WIDTH := 520.0
 
 const BACK_TEXTURE = preload("res://img/back.png")
 const GROUND_TEXTURE = preload("res://img/sol.png")
+const GemData = preload("res://scripts/core/GemData.gd")
+const GemChoiceUI = preload("res://scripts/ui/GemChoiceUI.gd")
 const PLATFORM_TEXTURE = preload("res://img/plateforme.png")
 const LEVEL_LENGTH := 5000.0
 const BG_PARALLAX_Y_OFFSET := -103.0
@@ -154,6 +173,10 @@ func setup_for_player(player: Node2D, requested_level_index: int = 1) -> void:
 	final_boss_spawned = false
 	final_boss_defeated = false
 	final_fragment_spawned = false
+	boss_gems_rolled = false
+	arena_active = false
+	pending_gem_id = -2
+	level_start_deaths = GameState.total_deaths
 	enemy_upgrade_stacks = _compute_enemy_upgrade_stacks(level_index)
 
 	if not player.has_node("Camera2D"):
@@ -174,6 +197,9 @@ func setup_for_player(player: Node2D, requested_level_index: int = 1) -> void:
 	_show_level_intro()
 	if player_ref != null and player_ref.has_signal("respawned"):
 		player_ref.respawned.connect(_on_player_respawned)
+	# Un choix d'option de gemme est resté en attente (partie quittée) : on le propose.
+	if not GameState.pending_choices.is_empty():
+		add_child.call_deferred(GemChoiceUI.new())
 
 func _process(delta: float) -> void:
 	time_accum += delta
@@ -200,10 +226,11 @@ func _process(delta: float) -> void:
 
 	if player_ref == null or not is_instance_valid(player_ref):
 		return
+	_update_boss_arena()
 	var hp: int = int(player_ref.get("current_health"))
 	var max_hp: int = int(player_ref.get("max_health"))
 	if intro_timer <= 0.0 and death_message_timer <= 0.0:
-		hint_label.text = "J attaque | K aura | H grenade | Shift dash | I vitraux | ESC retour"
+		hint_label.text = "J attaque | K aura | H grenade | Shift dash | U temps | I gemmes | ESC retour"
 		hint_label.add_theme_color_override("font_color", Color(0.7, 0.8, 0.95, 0.8))
 	_update_hud(hp, max_hp)
 
@@ -231,8 +258,6 @@ func _build_fixed_level_layout() -> void:
 
 	if level_index >= GameState.MAX_LEVEL:
 		_spawn_final_boss()
-	else:
-		_spawn_level_fragment()
 
 func _add_platform(pos: Vector2, width: float) -> void:
 	var platform := StaticBody2D.new()
@@ -323,6 +348,8 @@ func _respawn_all_enemies() -> void:
 		_spawn_enemy(spawn_def["scene"], spawn_def["pos"])
 	if level_index >= GameState.MAX_LEVEL and not final_boss_defeated:
 		_spawn_final_boss()
+	elif level_index < GameState.MAX_LEVEL and not final_boss_defeated:
+		_spawn_colossus()
 
 func _on_player_respawned() -> void:
 	_respawn_all_enemies()
@@ -348,13 +375,213 @@ func set_combat_pause_from_ui(paused: bool) -> void:
 			if projectile.has_method("set_process"):
 				projectile.set_process(not paused)
 
-func _spawn_level_fragment() -> void:
+## Récompense de fin de niveau : la gemme lâchée par le boss (ou un simple éclat si le niveau est déjà fini).
+func _spawn_level_fragment(at: Vector2 = Vector2(4920, 365.0)) -> void:
 	if final_fragment_spawned:
 		return
 	final_fragment_spawned = true
+	var floor_top := float($Ground.global_position.y) - 40.0
+	var rest := Vector2(clampf(at.x, ARENA_LEFT + 80.0, ARENA_RIGHT - 80.0), floor_top - 58.0)
 	var frag := fragment_scene.instantiate()
-	frag.position = Vector2(4920, 365.0)
+	frag.position = at
+	frag.scale = Vector2(0.1, 0.1)
+	frag.pickup_delay = 1.3
 	add_child(frag)
+	if not GameState.completed_levels.has(level_id):
+		pending_gem_id = GameState.roll_gem()
+		if pending_gem_id >= 0:
+			frag.fragment_name = GemData.gem_name(pending_gem_id)
+			frag.set_gem_color(GemData.gem_color(pending_gem_id))
+	# Elle jaillit en l'air puis se pose, en flottant.
+	var tw := frag.create_tween()
+	tw.tween_property(frag, "position", at + Vector2(0, -150.0), 0.5).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+	tw.parallel().tween_property(frag, "scale", Vector2(1.7, 1.7), 0.5)
+	tw.tween_property(frag, "position", rest, 0.7).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_SINE)
+
+# ------------------------------------------------------------ boss de niveau
+
+## Gemmes du boss du niveau x : x+1 types (5 max), puis x tirages parmi eux (niveau 3 max).
+func _roll_boss_gems(x: int) -> Dictionary:
+	var pool: Array = GameState.ALL_POWERS.duplicate()
+	pool.shuffle()
+	var types: Array = pool.slice(0, mini(x + 1, 5))
+	var levels := {}
+	for _i in range(x):
+		var candidates: Array = types.filter(func(id: int) -> bool: return int(levels.get(id, 0)) < GemData.MAX_GEM_LEVEL)
+		if candidates.is_empty():
+			break
+		var picked: int = candidates[randi() % candidates.size()]
+		levels[picked] = int(levels.get(picked, 0)) + 1
+	var out := {}
+	for id in levels:
+		var options: Array = GemData.options(id, int(levels[id]))
+		out[id] = {"level": int(levels[id]), "opt": options[randi() % options.size()]} # option au hasard
+	return out
+
+func _spawn_colossus() -> void:
+	if not boss_gems_rolled:
+		boss_gems_rolled = true
+		boss_gems = _roll_boss_gems(level_index)
+	var floor_top := float($Ground.global_position.y) - 40.0
+	var boss := BossColossus.new()
+	boss.setup(level_index, boss_gems)
+	boss.position = Vector2(BOSS_SPAWN_X, floor_top - 46.0)
+	boss.arena_min_x = ARENA_LEFT + 50.0
+	boss.arena_max_x = ARENA_RIGHT - 50.0
+	add_child(boss)
+	boss.boss_dying.connect(_on_colossus_dying)
+	boss.minion_requested.connect(_spawn_boss_minions.bind(boss))
+	boss_ref = boss
+	if arena_active:
+		boss.wake()
+	_build_boss_bar(boss)
+
+func _update_boss_arena() -> void:
+	if boss_ref == null or not is_instance_valid(boss_ref):
+		return
+	if not arena_active and player_ref.global_position.x >= ARENA_TRIGGER_X:
+		_start_arena()
+	if boss_bar_root != null and is_instance_valid(boss_bar_root):
+		boss_bar_root.visible = arena_active
+		var ratio := clampf(float(boss_ref.health) / maxf(1.0, float(boss_ref.max_health)), 0.0, 1.0)
+		boss_bar_fill.size.x = BOSS_BAR_WIDTH * ratio
+
+## Le joueur entre dans l'arène : mur derrière lui, caméra fixe, réveil du boss.
+func _start_arena() -> void:
+	arena_active = true
+	arena_wall = StaticBody2D.new()
+	arena_wall.position = Vector2(ARENA_LEFT - 20.0, 360.0)
+	var shape := RectangleShape2D.new()
+	shape.size = Vector2(40.0, 1600.0)
+	var collision := CollisionShape2D.new()
+	collision.shape = shape
+	arena_wall.add_child(collision)
+	add_child(arena_wall)
+	if camera_ref != null:
+		camera_ref.limit_left = int(ARENA_LEFT)
+	# Point de réapparition dans l'arène : pas besoin de refaire tout le niveau.
+	player_ref.spawn_position = Vector2(ARENA_LEFT + 150.0, player_ref.spawn_position.y)
+	player_ref.damage_taken_count = 0
+	boss_ref.wake()
+	hint_label.text = "%s !" % boss_ref.boss_name
+	intro_timer = 2.5
+
+func _end_arena() -> void:
+	arena_active = false
+	if arena_wall != null and is_instance_valid(arena_wall):
+		arena_wall.queue_free()
+	arena_wall = null
+	if camera_ref != null:
+		camera_ref.limit_left = -120
+	if boss_bar_root != null and is_instance_valid(boss_bar_root):
+		boss_bar_root.queue_free()
+	boss_bar_root = null
+
+## Barre de vie du boss : nom, gemmes (couleur + niveau), vie.
+func _build_boss_bar(boss: Node) -> void:
+	if boss_bar_root != null and is_instance_valid(boss_bar_root):
+		boss_bar_root.queue_free()
+	var box := VBoxContainer.new()
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_theme_constant_override("separation", 4)
+	box.visible = false
+	$UILayer.add_child(box)
+	box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 44)
+	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	var title_row := HBoxContainer.new()
+	title_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	title_row.add_theme_constant_override("separation", 8)
+	box.add_child(title_row)
+	var name_label := Label.new()
+	name_label.text = boss.boss_name
+	name_label.add_theme_font_override("font", UIThemeBuilder.make_menu_title_font())
+	name_label.add_theme_font_size_override("font_size", 14)
+	name_label.add_theme_color_override("font_color", Color(1.0, 0.9, 0.75))
+	name_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	name_label.add_theme_constant_override("outline_size", 5)
+	title_row.add_child(name_label)
+	for id in boss.gems:
+		var chip := Label.new()
+		chip.text = "%s %d" % [GemData.gem_name(id), int(boss.gems[id]["level"])]
+		chip.add_theme_font_size_override("font_size", 13)
+		chip.add_theme_color_override("font_color", GemData.gem_color(id))
+		chip.add_theme_color_override("font_outline_color", Color.BLACK)
+		chip.add_theme_constant_override("outline_size", 4)
+		title_row.add_child(chip)
+	var back := ColorRect.new()
+	back.custom_minimum_size = Vector2(BOSS_BAR_WIDTH + 6.0, 18.0)
+	back.color = Color(0, 0, 0, 0.7)
+	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	box.add_child(back)
+	boss_bar_fill = ColorRect.new()
+	boss_bar_fill.position = Vector2(3, 3)
+	boss_bar_fill.size = Vector2(BOSS_BAR_WIDTH, 12.0)
+	boss_bar_fill.color = Color(0.85, 0.15, 0.2)
+	back.add_child(boss_bar_fill)
+	boss_bar_root = box
+
+## Le boss invoque 2 petites gargouilles aux bords de l'arène.
+func _spawn_boss_minions(boss: Node) -> void:
+	var floor_top := float($Ground.global_position.y) - 40.0
+	for x in [ARENA_LEFT + 90.0, ARENA_RIGHT - 90.0]:
+		var minion := _spawn_enemy(shadow_enemy_scene, Vector2(x, floor_top + 6.0))
+		boss.minions_alive += 1
+		minion.tree_exited.connect(_on_boss_minion_gone)
+
+func _on_boss_minion_gone() -> void:
+	if boss_ref != null and is_instance_valid(boss_ref):
+		boss_ref.on_minion_died()
+
+## Le boss vient d'éclater : onde de choc qui balaie tous les ennemis, puis la gemme apparaît.
+func _on_colossus_dying(pos: Vector2) -> void:
+	final_boss_defeated = true
+	boss_ref = null
+	_end_arena()
+	_play_vitrail_reward_sound()
+	# Onde de choc
+	var ring := Line2D.new()
+	var pts := PackedVector2Array()
+	for i in 41:
+		pts.append(Vector2(cos(TAU * i / 40.0), sin(TAU * i / 40.0)) * 60.0)
+	ring.points = pts
+	ring.width = 8.0
+	ring.default_color = Color(1.0, 0.95, 0.8, 0.9)
+	ring.position = pos
+	ring.z_index = 40
+	add_child(ring)
+	var rtw := ring.create_tween()
+	rtw.parallel().tween_property(ring, "scale", Vector2(24, 24), 0.9).set_ease(Tween.EASE_OUT)
+	rtw.parallel().tween_property(ring, "modulate:a", 0.0, 0.9)
+	rtw.tween_callback(ring.queue_free)
+	# Les ennemis se désagrègent quand l'onde les atteint.
+	for enemy in get_tree().get_nodes_in_group("enemy"):
+		if enemy is Node2D and enemy.get_parent() == self:
+			_disintegrate(enemy, pos.distance_to(enemy.global_position) / 1500.0)
+	for projectile in get_tree().get_nodes_in_group("enemy_projectile"):
+		projectile.queue_free()
+	_spawn_level_fragment(pos + Vector2(0, -30.0))
+
+func _disintegrate(enemy: Node2D, delay: float) -> void:
+	enemy.remove_from_group("enemy")
+	enemy.set_physics_process(false)
+	enemy.set_process(false)
+	var tw := enemy.create_tween()
+	tw.tween_interval(delay)
+	tw.tween_callback(func() -> void:
+		for i in 10:
+			var dust := ColorRect.new()
+			dust.size = Vector2(5, 5)
+			dust.color = Color(0.45, 0.4, 0.38, 0.9)
+			dust.position = enemy.position + Vector2(randf_range(-16, 16), randf_range(-20, 16))
+			dust.z_index = 30
+			add_child(dust)
+			var dtw := dust.create_tween()
+			dtw.parallel().tween_property(dust, "position", dust.position + Vector2(randf_range(30, 90), randf_range(-70, -20)), 0.8)
+			dtw.parallel().tween_property(dust, "modulate:a", 0.0, 0.8)
+			dtw.tween_callback(dust.queue_free)
+	)
+	tw.tween_property(enemy, "modulate:a", 0.0, 0.35)
+	tw.tween_callback(enemy.queue_free)
 
 func _spawn_final_boss() -> void:
 	if final_boss_spawned:
@@ -368,7 +595,7 @@ func _spawn_final_boss() -> void:
 
 func _on_final_boss_defeated() -> void:
 	final_boss_defeated = true
-	_spawn_level_fragment()
+	_spawn_level_fragment(Vector2(4870, 420))
 
 func _compute_enemy_upgrade_stacks(current_level: int) -> Dictionary:
 	var stacks := {
@@ -420,7 +647,7 @@ func _level_accent_color() -> Color:
 	]
 	return colors[clampi(level_index - 1, 0, colors.size() - 1)]
 
-func on_fragment_collected(fragment_name: String) -> void:
+func on_fragment_collected(_fragment_name: String) -> void:
 	if level_completed:
 		return
 	level_completed = true
@@ -432,17 +659,26 @@ func on_fragment_collected(fragment_name: String) -> void:
 	_set_combat_frozen(true)
 	victory_panel.visible = true
 	_play_vitrail_reward_sound()
-	var reward_data := GameState.grant_level_completion_rewards(level_id)
+	# Succès du niveau (+1 de budget de coût) : aucun mort, ou boss battu sans prendre de coup.
+	var no_death := GameState.total_deaths == level_start_deaths
+	var untouched := player_ref != null and is_instance_valid(player_ref) and int(player_ref.get("damage_taken_count")) == 0
+	var success := no_death or untouched
+	var reward_data := GameState.grant_level_completion_rewards(level_id, pending_gem_id, success)
 	var new_power_id: int = reward_data.get("new_power_id", -1)
-	var reward_text := "Aucun nouveau vitrail" if new_power_id == -1 else _power_name(new_power_id)
+	var reward_text := "Aucune gemme" if new_power_id == -1 else _power_name(new_power_id)
 	var reward_desc := _power_description(new_power_id)
 	var auto_equipped: bool = reward_data.get("auto_equipped", false)
 	var already_completed: bool = reward_data.get("already_completed", false)
-	var equip_text := "Auto-equipe: OUI" if auto_equipped else "Auto-equipe: NON (I pour equiper)"
+	var equip_text := "Equipee" if auto_equipped else "I pour gerer tes gemmes"
+	if bool(reward_data.get("success", false)):
+		equip_text = "Succes : %s  (+1 cout)\n%s" % ["sans mourir" if no_death else "boss sans prendre de coup", equip_text]
+	equip_text += "\nBudget de cout : %d" % GameState.cost_budget()
+	if bool(reward_data.get("needs_choice", false)):
+		add_child.call_deferred(GemChoiceUI.new())
 	var next_level_id: String = reward_data.get("next_level_id", "")
 	var campaign_complete: bool = reward_data.get("is_campaign_complete", false)
 
-	victory_title_label.text = "VITRAIL OBTENU"
+	victory_title_label.text = "GEMME OBTENUE"
 	hud_panel.visible = false
 	victory_panel.modulate.a = 0.0
 	var show_tween := create_tween()
@@ -454,11 +690,11 @@ func on_fragment_collected(fragment_name: String) -> void:
 		transition_timer = 0.0
 		return
 	if campaign_complete:
-		victory_label.text = "Niveau %d termine !\nFragment: %s\nRecompense: %s\n%s\n%s\nCampagne terminee ! ESC pour hub." % [level_index, fragment_name, reward_text, reward_desc, equip_text]
+		victory_label.text = "Niveau %d termine !\nBoss vaincu !\nGemme : %s\n%s\n%s\nCampagne terminee ! ESC pour hub." % [level_index, reward_text, reward_desc, equip_text]
 		pending_next_level_id = ""
 		transition_timer = 0.0
 	else:
-		victory_label.text = "Niveau %d termine !\nFragment: %s\nRecompense: %s\n%s\n%s\nTransition vers %s..." % [level_index, fragment_name, reward_text, reward_desc, equip_text, next_level_id]
+		victory_label.text = "Niveau %d termine !\nBoss vaincu !\nGemme : %s\n%s\n%s\nTransition vers %s..." % [level_index, reward_text, reward_desc, equip_text, next_level_id]
 		pending_next_level_id = next_level_id
 		transition_timer = 3.2
 
@@ -551,7 +787,7 @@ func _update_owned_vitraux() -> void:
 		icon.custom_minimum_size = Vector2(34, 34)
 		icon.texture = owned_shard_texture
 		var pid := int(power_id)
-		icon.modulate = power_shard_colors.get(pid, Color(1, 1, 1, 1))
+		icon.modulate = GemData.gem_color(pid)
 		if GameState.is_power_equipped(pid):
 			icon.modulate.a = 1.0
 			icon.scale = Vector2(1.18, 1.18)
@@ -764,30 +1000,12 @@ func _update_bg_parallax() -> void:
 	bg_layer.position.y = parallax_anchor_layer.y + (cam_y - parallax_anchor_screen.y) + BG_PARALLAX_Y_OFFSET
 
 func _power_name(power_id: int) -> String:
-	var names := {
-		GameState.POWER_IDS.BLUE_VISION: "Bleu - Impulsion",
-		GameState.POWER_IDS.RED_MIGHT: "Rouge - Reflexion",
-		GameState.POWER_IDS.GREEN_NATURE: "Vert - Acceleration",
-		GameState.POWER_IDS.YELLOW_TIME: "Jaune - Ecrasement",
-		GameState.POWER_IDS.VIOLET_SHADOW: "Violet - Dash",
-		GameState.POWER_IDS.WHITE_LIGHT: "Blanc - Regeneration",
-		GameState.POWER_IDS.BLACK_CORRUPTION: "Noir - Corruption",
-		GameState.POWER_IDS.ORANGE_MOBILITY: "Orange - Tir Croise"
-	}
-	return names.get(power_id, "Inconnu")
+	if power_id < 0:
+		return "Aucune"
+	return "%s niveau %d" % [GemData.gem_name(power_id), GameState.gem_level(power_id)]
 
 func _power_description(power_id: int) -> String:
-	var descriptions := {
-		GameState.POWER_IDS.BLUE_VISION: "Double saut supplementaire.",
-		GameState.POWER_IDS.RED_MIGHT: "Reflexion des projectiles qui se croisent.",
-		GameState.POWER_IDS.GREEN_NATURE: "Vitesse + cooldowns reduits de 30%.",
-		GameState.POWER_IDS.YELLOW_TIME: "Stomp: 3 coeurs en marchant sur un ennemi.",
-		GameState.POWER_IDS.VIOLET_SHADOW: "Debloque le dash.",
-		GameState.POWER_IDS.WHITE_LIGHT: "1 coeur rendu tous les 2 ennemis elimines.",
-		GameState.POWER_IDS.BLACK_CORRUPTION: "1 coeur max, degats doubles.",
-		GameState.POWER_IDS.ORANGE_MOBILITY: "Tir croise devant + derriere."
-	}
-	return descriptions.get(power_id, "Pouvoir inconnu.")
+	return String(GameState.gem_option(power_id).get("desc", ""))
 
 func _play_vitrail_reward_sound() -> void:
 	var sfx := AudioStreamPlayer.new()

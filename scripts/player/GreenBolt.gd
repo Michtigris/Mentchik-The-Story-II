@@ -7,6 +7,9 @@ const SandevistanTime = preload("res://scripts/core/SandevistanTime.gd")
 @export var damage := 1
 
 var direction := 1.0
+var aim := Vector2.ZERO      # direction libre (si nul : gauche/droite selon `direction`)
+var pierce := false          # traverse les ennemis (une touche par ennemi)
+var hit_targets: Dictionary = {}
 var owner_player: Node2D
 var start_position := Vector2.ZERO
 var origin_direction := 1.0
@@ -15,6 +18,9 @@ var reflection_cooldown := 0.0
 func _ready() -> void:
 	start_position = global_position
 	origin_direction = direction
+	if aim == Vector2.ZERO:
+		aim = Vector2(direction, 0.0)
+	aim = aim.normalized()
 	add_to_group("player_projectile")
 	body_entered.connect(_on_body_entered)
 	area_entered.connect(_on_area_entered)
@@ -26,8 +32,8 @@ func _physics_process(world_delta: float) -> void:
 	var delta := SandevistanTime.projectile_delta(world_delta, sande_age)
 	sande_age += SandevistanTime.real_delta(world_delta)
 	reflection_cooldown = maxf(0.0, reflection_cooldown - delta)
-	$Visual.scale.x = signf(direction) if direction != 0.0 else 1.0  # la flèche pointe dans le sens du tir
-	global_position.x += speed * direction * delta
+	$Visual.rotation = aim.angle()  # la flèche pointe dans le sens du tir
+	global_position += aim * speed * delta
 	if global_position.distance_to(start_position) >= max_distance:
 		queue_free()
 
@@ -36,12 +42,18 @@ func _on_body_entered(body: Node) -> void:
 		return
 	if not body.has_method("apply_hit"):
 		return
+	if hit_targets.has(body):
+		return
+	hit_targets[body] = true
 	var killed := false
 	for _i in range(damage):
+		if not is_instance_valid(body) or body.is_queued_for_deletion():
+			break
 		killed = body.apply_hit(-1) or killed
 	if killed and owner_player != null and owner_player.has_method("on_enemy_killed"):
 		owner_player.on_enemy_killed()
-	queue_free()
+	if not pierce:
+		queue_free()
 
 func _on_area_entered(area: Area2D) -> void:
 	if reflection_cooldown > 0.0:
@@ -63,4 +75,5 @@ func reflect_to_origin() -> void:
 	max_distance = maxf(8.0, remaining * 0.5)
 	start_position = global_position
 	direction = -direction
+	aim = -aim
 	reflection_cooldown = 0.08

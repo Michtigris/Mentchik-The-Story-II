@@ -4,6 +4,7 @@ extends Area2D
 @onready var visual: Polygon2D = $Visual
 var glow_nodes: Array[Polygon2D] = []
 var time_accum := 0.0
+var pickup_delay := 0.0  # secondes avant de pouvoir le ramasser (laisse voir l'apparition)
 
 func _ready() -> void:
 	for i in range(3):
@@ -28,7 +29,15 @@ func _process(delta: float) -> void:
 		glow_nodes[i].rotation = -time_accum * 2.2
 		glow_nodes[i].color.a = 0.35 + 0.3 * absf(sin(time_accum * 2.5 + i))
 
+## Donne au pickup la couleur d'une gemme.
+func set_gem_color(color: Color) -> void:
+	visual.color = color
+	for shard in glow_nodes:
+		shard.color = Color(color.r, color.g, color.b, 0.65)
+
 func interact(player: Node) -> void:
+	if time_accum < pickup_delay:
+		return
 	var level := player.get_parent()
 	if level != null and level.has_method("on_fragment_collected"):
 		level.on_fragment_collected(fragment_name)

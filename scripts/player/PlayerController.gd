@@ -3,7 +3,6 @@ signal respawned
 
 const AudioSynth = preload("res://scripts/audio/AudioSynth.gd")
 const SandevistanTime = preload("res://scripts/core/SandevistanTime.gd")
-const SandevistanMenu = preload("res://scripts/ui/SandevistanMenu.gd")
 const SandevistanHUD = preload("res://scripts/ui/SandevistanHUD.gd")
 @export var move_speed := 240.0
 @export var jump_force := -450.0
@@ -68,6 +67,23 @@ var sandevistan_duration_total := 0.0
 var sandevistan_elapsed := 0.0
 const HURT_TINT_DURATION := 1.0
 var hurt_tint_timer := 0.0
+
+# --- État des gemmes ---
+var used_air_jump := false        # un saut en l'air a été fait depuis le dernier sol
+var dash_charges := 1
+var dash_hit_targets: Dictionary = {}
+var dash_exceptions: Array = []
+var stomp_combo := 0
+var meteor_diving := false
+var shield_timer := 0.0           # Réflexion « Bouclier »
+var heal_power_timer := 0.0       # Accélération : soin (K)
+var phoenix_used := false
+var frenzy_stacks := 0
+var external_slow := 0.0          # ralenti infligé par un boss (gemme Temps)
+var external_slow_timer := 0.0
+var damage_taken_count := 0       # pour le succès « sans prendre de coup »
+const HEAL_POWER_COOLDOWN := 25.0
+const BLINK_DISTANCE := 150.0
 
 # Caméra : suit le joueur avec une vitesse max (elle prend du retard en dash / sandevistan).
 const CAMERA_OFFSET := Vector2(160, -120)  # avant : 300 (joueur trop en arrière)
@@ -177,7 +193,6 @@ func _ready() -> void:
 	sfx_kill.stream = AudioSynth.make_enemy_death_sfx()
 	sfx_lightning.stream = AudioSynth.make_lightning_sfx()
 	_load_character_animation_folders()
-	add_child(SandevistanMenu.new())
 	add_child(SandevistanHUD.new(self))
 	camera.top_level = true
 	camera.position_smoothing_enabled = false
@@ -188,6 +203,15 @@ func _physics_process(raw_delta: float) -> void:
 	_update_sandevistan(SandevistanTime.real_delta(raw_delta))
 	var delta := SandevistanTime.share_delta(raw_delta, SandevistanTime.PLAYER_SHARE)
 	var cd_delta := SandevistanTime.share_delta(raw_delta, SandevistanTime.COOLDOWN_SHARE)
+	# Ralenti infligé par un boss : le joueur bouge moins vite.
+	var slow_factor := 1.0
+	if external_slow_timer > 0.0:
+		external_slow_timer -= SandevistanTime.real_delta(raw_delta)
+		slow_factor = 1.0 - external_slow
+		delta *= slow_factor
+		cd_delta *= slow_factor
+	shield_timer = maxf(0.0, shield_timer - cd_delta)
+	heal_power_timer = maxf(0.0, heal_power_timer - cd_delta)
 	visual_time += delta
 	attack_timer = maxf(0.0, attack_timer - cd_delta)
 	attack_anim_timer = maxf(0.0, attack_anim_timer - delta)
@@ -206,7 +230,7 @@ func _physics_process(raw_delta: float) -> void:
 	_handle_power_cast()
 	_handle_tools()
 	_update_camera(SandevistanTime.real_delta(raw_delta))
-	var speed_factor := SandevistanTime.share_velocity_factor(SandevistanTime.PLAYER_SHARE)
+	var speed_factor := SandevistanTime.share_velocity_factor(SandevistanTime.PLAYER_SHARE) * slow_factor
 	velocity *= speed_factor
 	move_and_slide()
 	velocity /= speed_factor
@@ -214,6 +238,7 @@ func _physics_process(raw_delta: float) -> void:
 	_try_yellow_stomp()
 	if was_in_air and is_on_floor():
 		sfx_land.play()
+		_on_landed()
 	was_in_air = not is_on_floor()
 	_update_interactions()
 	_update_visuals(delta)
@@ -221,8 +246,43 @@ func _physics_process(raw_delta: float) -> void:
 func _handle_gravity(delta: float) -> void:
 	if not is_on_floor() and not is_dashing:
 		velocity.y += gravity * delta
+		# Écrasement « Météore » : bas en l'air = plongée.
+		if not meteor_diving and bool(power_manager.stomp_option().get("meteor", false)) and (Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)):
+			meteor_diving = true
+		if meteor_diving:
+			velocity.y = maxf(velocity.y, 900.0)
+		# Impulsion « Nuage » : maintenir saut en tombant = planer.
+		elif power_manager.can_glide() and velocity.y > 90.0 and Input.is_action_pressed("jump"):
+			velocity.y = 90.0
 	if is_on_floor():
 		jumps_left = _get_allowed_jump_count()
+		stomp_combo = 0
+
+## Appelé à l'atterrissage.
+func _on_landed() -> void:
+	if meteor_diving:
+		meteor_diving = false
+		_damage_enemies_around(global_position, 110.0, 3)
+		_spawn_stomp_explosion(global_position + Vector2(0, 14))
+	elif used_air_jump and power_manager.has_landing_shock():
+		_damage_enemies_around(global_position, 90.0, 1)
+		_spawn_stomp_explosion(global_position + Vector2(0, 14))
+	used_air_jump = false
+
+## Blesse tous les ennemis dans un rayon.
+func _damage_enemies_around(center: Vector2, radius: float, damage: int) -> void:
+	for enemy in get_tree().get_nodes_in_group("enemy"):
+		if not (enemy is Node2D) or not enemy.has_method("apply_hit"):
+			continue
+		if enemy.global_position.distance_to(center) > radius:
+			continue
+		var killed := false
+		for _i in range(maxi(1, damage)):
+			if not is_instance_valid(enemy) or enemy.is_queued_for_deletion():
+				break
+			killed = enemy.apply_hit(-1) or killed
+		if killed:
+			on_enemy_killed()
 
 func _handle_move() -> void:
 	if is_dashing:
@@ -248,27 +308,69 @@ func _get_horizontal_input() -> float:
 
 func _handle_jump() -> void:
 	if Input.is_action_just_pressed("jump") and jumps_left > 0:
-		velocity.y = jump_force
+		var in_air := not is_on_floor()
+		velocity.y = jump_force * (power_manager.air_jump_multiplier() if in_air else 1.0)
+		if in_air:
+			used_air_jump = true
+		meteor_diving = false
 		jumps_left -= 1
 		sfx_jump.play()
 
 func _handle_dash(delta: float) -> void:
-	if Input.is_action_just_pressed("dash") and not is_dashing and dash_cooldown_timer <= 0.0 and power_manager.can_dash_ability():
-		is_dashing = true
-		dash_timer = dash_duration
-		dash_cooldown_timer = dash_cooldown * power_manager.green_cooldown_multiplier()
+	var dash_opt := power_manager.dash_option()
+	var max_charges := int(dash_opt.get("charges", 1))
+	if dash_cooldown_timer <= 0.0:
+		dash_charges = max_charges
+	dash_charges = mini(dash_charges, max_charges)
+	if Input.is_action_just_pressed("dash") and not is_dashing and dash_charges > 0 and power_manager.can_dash_ability():
+		dash_charges -= 1
+		dash_cooldown_timer = float(dash_opt.get("dash_cd", dash_cooldown)) * power_manager.green_cooldown_multiplier()
 		dash_trail_timer = 0.0
-		var speed_multiplier := power_manager.orange_dash_speed_multiplier()
-		velocity = Vector2(facing * dash_speed * speed_multiplier, 0.0)
+		dash_hit_targets.clear()
 		sfx_dash.play()
+		if bool(dash_opt.get("invuln", false)):
+			invulnerability_timer = maxf(invulnerability_timer, dash_duration + 0.12)
+			_set_enemy_pass_through(true)
+		if bool(dash_opt.get("blink", false)):
+			# Téléportation courte : s'arrête au premier obstacle.
+			_spawn_dash_trail(Color(0.75, 0.5, 1.0, 0.6))
+			move_and_collide(Vector2(facing * BLINK_DISTANCE, 0.0))
+			velocity = Vector2.ZERO
+			invulnerability_timer = maxf(invulnerability_timer, 0.2)
+		else:
+			is_dashing = true
+			dash_timer = dash_duration
+			var speed_multiplier := power_manager.orange_dash_speed_multiplier()
+			velocity = Vector2(facing * dash_speed * speed_multiplier, 0.0)
 	if is_dashing:
 		dash_trail_timer -= delta
 		if dash_trail_timer <= 0.0:
 			dash_trail_timer = 0.045
 			_spawn_dash_trail(Color(0.55, 0.8, 1.0, 0.45))
+		# Dash « Lame » : blesse les ennemis traversés (une fois par dash).
+		if bool(dash_opt.get("blade", false)):
+			for enemy in get_tree().get_nodes_in_group("enemy"):
+				if enemy is Node2D and enemy.has_method("apply_hit") and not dash_hit_targets.has(enemy) and enemy.global_position.distance_to(global_position) <= 46.0:
+					dash_hit_targets[enemy] = true
+					if enemy.apply_hit(-1):
+						on_enemy_killed()
 		dash_timer -= delta
 		if dash_timer <= 0:
 			is_dashing = false
+			_set_enemy_pass_through(false)
+
+## Dash invincible : on traverse les ennemis.
+func _set_enemy_pass_through(enabled: bool) -> void:
+	for body in dash_exceptions:
+		if is_instance_valid(body):
+			remove_collision_exception_with(body)
+	dash_exceptions.clear()
+	if not enabled:
+		return
+	for enemy in get_tree().get_nodes_in_group("enemy"):
+		if enemy is PhysicsBody2D:
+			add_collision_exception_with(enemy)
+			dash_exceptions.append(enemy)
 
 func _spawn_dash_trail(trail_color: Color) -> void:
 	if character_sprite.texture == null:
@@ -297,7 +399,9 @@ func _activate_sandevistan() -> void:
 		return
 	if GameState.sandevistan_cooldown_left > 0.0:
 		return
-	var model := SandevistanTime.get_model(GameState.sandevistan_model)
+	var model := power_manager.time_option() # gemme du Temps équipée
+	if model.is_empty():
+		return
 	sandevistan_active_model = model
 	sandevistan_timer = model["duration"]
 	sandevistan_duration_total = model["duration"]
@@ -307,6 +411,8 @@ func _activate_sandevistan() -> void:
 	sfx_dash.play()
 
 func _update_sandevistan(delta: float) -> void:
+	if sandevistan_timer > 0.0 and power_manager.time_option().is_empty():
+		_end_sandevistan() # gemme du Temps retirée pendant l'effet
 	if sandevistan_timer > 0.0:
 		sandevistan_timer -= delta
 		sandevistan_elapsed += delta
@@ -329,6 +435,7 @@ func _end_sandevistan() -> void:
 func snap_camera() -> void:
 	camera.global_position.x = global_position.x + CAMERA_OFFSET.x
 	camera.global_position.y = global_position.y + CAMERA_OFFSET.y
+	camera.force_update_scroll() # sinon le bord d'écran invisible utilise l'ancienne vue
 
 ## Vitesse max de la caméra (px/s réels) : 115 % de la vitesse de course
 ## (bonus des vitraux compris), moins 90 % du ralenti du sandevistan.
@@ -385,6 +492,8 @@ func _handle_power_cast() -> void:
 		_play_attack_animation()
 		sfx_attack.play()
 		_fire_green_bolt()
+		if power_manager.has_riposte():
+			_riposte_projectiles()
 	if Input.is_action_just_pressed("power_secondary"):
 		_use_secondary_power()
 
@@ -413,7 +522,36 @@ func _get_attack_power_id() -> int:
 
 ## Degats vers les ennemis : vitrail Noir (x2) et multiplicateur dev test.
 func _outgoing_damage_multiplier() -> float:
-	return power_manager.black_corruption_attack_bonus() * GameState.get_dev_damage_multiplier()
+	var frenzy := 1.0 + power_manager.frenzy_step() * float(frenzy_stacks)
+	return power_manager.black_corruption_attack_bonus() * frenzy * GameState.get_dev_damage_multiplier()
+
+## Cœurs max selon les gemmes (3 de base).
+func _heart_cap() -> int:
+	var cap := maxi(1, 3 + power_manager.max_health_bonus())
+	var black := power_manager.black_heart_cap()
+	if black > 0:
+		cap = mini(cap, black)
+	return cap
+
+## Réflexion « Riposte » : attaquer renvoie les projectiles ennemis proches.
+func _riposte_projectiles() -> void:
+	for proj in get_tree().get_nodes_in_group("enemy_projectile"):
+		if proj is Node2D and proj.has_method("reflect_by_player") and proj.global_position.distance_to(global_position) <= 130.0:
+			proj.reflect_by_player(3, false)
+
+## Réflexion « Bouclier » : bloque un projectile si le bouclier est prêt.
+func try_block_projectile() -> bool:
+	var interval := power_manager.shield_interval()
+	if interval <= 0.0 or shield_timer > 0.0:
+		return false
+	shield_timer = interval
+	_spawn_dash_trail(Color(1.0, 0.35, 0.35, 0.7))
+	return true
+
+## Ralenti infligé par un boss (gemme Temps du boss).
+func apply_external_slow(amount: float, duration: float) -> void:
+	external_slow = clampf(amount, 0.0, 0.6)
+	external_slow_timer = duration
 
 func _break_nearby_walls() -> void:
 	for body in interact_area.get_overlapping_bodies():
@@ -431,6 +569,8 @@ func take_damage(amount: int, source_x: float) -> void:
 	if invulnerability_timer > 0.0:
 		return
 	current_health -= amount
+	damage_taken_count += 1
+	frenzy_stacks = 0
 	invulnerability_timer = invulnerability_time
 	var knockback_direction := -1.0 if source_x > global_position.x else 1.0
 	velocity.x = knockback_direction * hurt_knockback
@@ -438,6 +578,13 @@ func take_damage(amount: int, source_x: float) -> void:
 	_play_hurt_animation()
 	sfx_hurt.play()
 	if current_health <= 0:
+		# Régénération « Phénix » : une résurrection sur place par niveau.
+		if power_manager.has_phoenix() and not phoenix_used:
+			phoenix_used = true
+			current_health = 2
+			invulnerability_timer = 2.0
+			_spawn_stomp_explosion(global_position)
+			return
 		_respawn()
 
 func _respawn() -> void:
@@ -446,9 +593,9 @@ func _respawn() -> void:
 		_end_sandevistan() # mort : le sandevistan s'arrête
 	_clear_hurt_tint()
 	GameState.reduce_sandevistan_cooldown(0.25) # mort : -25 % de la recharge totale
-	current_health = mini(max_health, 3)
-	if power_manager.black_forced_one_heart():
-		current_health = 1
+	current_health = _heart_cap()
+	meteor_diving = false
+	external_slow_timer = 0.0
 	global_position = spawn_position
 	velocity = Vector2.ZERO
 	snap_camera()
@@ -485,14 +632,15 @@ func _clear_hurt_tint() -> void:
 	character_sprite.modulate = Color(1, 1, 1, 1)
 
 func _use_secondary_power() -> void:
-	if power_manager.has_power(POWER_IDS.GREEN_NATURE):
-		current_health = mini(max_health, current_health + 1)
+	if power_manager.has_power(POWER_IDS.GREEN_NATURE) and heal_power_timer <= 0.0 and current_health < _heart_cap():
+		current_health += 1
+		heal_power_timer = HEAL_POWER_COOLDOWN * power_manager.green_cooldown_multiplier()
 
 var corruption_tick := 0.0
 
 func _apply_vitrail_passives(delta: float) -> void:
-	if power_manager.has_power(POWER_IDS.BLACK_CORRUPTION):
-		current_health = mini(current_health, 1)
+	if power_manager.black_heart_cap() > 0 or power_manager.max_health_bonus() < 0:
+		current_health = mini(current_health, _heart_cap())
 	if has_meta("in_corruption"):
 		corruption_tick += delta
 		if corruption_tick >= 1.0:
@@ -515,21 +663,43 @@ func _handle_tools() -> void:
 		grenade_timer = grenade_cooldown * power_manager.green_cooldown_multiplier() * power_manager.orange_attack_cooldown_multiplier()
 
 func _fire_green_bolt() -> void:
-	var bolt := GREEN_BOLT_SCENE.instantiate()
-	bolt.global_position = global_position + Vector2(26.0 * facing, -8.0)
-	bolt.direction = facing
-	bolt.owner_player = self
-	bolt.damage = maxi(1, int(round(float(bolt.damage) * _outgoing_damage_multiplier())))
-	get_parent().add_child(bolt)
-	if power_manager.has_power(POWER_IDS.ORANGE_MOBILITY):
-		var bolt_back := GREEN_BOLT_SCENE.instantiate()
-		bolt_back.global_position = global_position + Vector2(-26.0 * facing, -8.0)
-		bolt_back.direction = -facing
-		bolt_back.owner_player = self
-		bolt_back.damage = bolt.damage
-		get_parent().add_child(bolt_back)
+	var forward := Vector2(facing, 0.0)
+	match power_manager.shot_pattern():
+		"cross":
+			_spawn_bolt(forward)
+			_spawn_bolt(-forward)
+		"fan3":
+			for deg in [-15.0, 0.0, 15.0]:
+				_spawn_bolt(forward.rotated(deg_to_rad(deg) * facing))
+		"double":
+			_spawn_bolt(forward, -16.0)
+			_spawn_bolt(forward, -2.0)
+		"fan5":
+			for deg in [-30.0, -15.0, 0.0, 15.0, 30.0]:
+				_spawn_bolt(forward.rotated(deg_to_rad(deg) * facing))
+		"star":
+			_spawn_bolt(forward)
+			_spawn_bolt(-forward)
+			_spawn_bolt(Vector2.UP)
+		"lance":
+			_spawn_bolt(forward, -8.0, 2.0, true, 1.3)
+		_:
+			_spawn_bolt(forward)
 	sfx_sword_throw.pitch_scale = 1.2
 	sfx_sword_throw.play()
+
+func _spawn_bolt(dir: Vector2, y_offset: float = -8.0, damage_mult: float = 1.0, pierce: bool = false, speed_mult: float = 1.0) -> void:
+	var bolt := GREEN_BOLT_SCENE.instantiate()
+	var n := dir.normalized()
+	bolt.global_position = global_position + Vector2(26.0 * n.x, y_offset + 26.0 * n.y)
+	bolt.direction = 1.0 if n.x >= 0.0 else -1.0
+	bolt.aim = n
+	bolt.pierce = pierce
+	bolt.speed *= speed_mult
+	bolt.max_distance *= power_manager.shot_range_multiplier()
+	bolt.owner_player = self
+	bolt.damage = maxi(1, int(round(float(bolt.damage) * damage_mult * _outgoing_damage_multiplier())))
+	get_parent().add_child(bolt)
 
 func _cast_wave_arc(aim_dir: Vector2) -> void:
 	var use_dir := aim_dir.normalized()
@@ -541,7 +711,7 @@ func _cast_wave_arc(aim_dir: Vector2) -> void:
 	wave.owner_player = self
 	wave.damage = maxi(1, int(round(float(wave.damage) * _outgoing_damage_multiplier())))
 	get_parent().add_child(wave)
-	if power_manager.has_power(POWER_IDS.ORANGE_MOBILITY):
+	if power_manager.fires_backward():
 		var wave_back := WAVE_ARC_SCENE.instantiate()
 		wave_back.global_position = global_position + Vector2(-36.0 * use_dir.x, -6.0 - 18.0 * use_dir.y)
 		wave_back.direction = -use_dir
@@ -577,7 +747,7 @@ func _throw_grenade() -> void:
 	grenade.self_damage = grenade_self_damage
 	grenade.damage = maxi(1, int(round(float(grenade.damage) * _outgoing_damage_multiplier())))
 	get_parent().add_child(grenade)
-	if power_manager.has_power(POWER_IDS.ORANGE_MOBILITY):
+	if power_manager.fires_backward():
 		var grenade_back := GRENADE_SCENE.instantiate()
 		grenade_back.global_position = global_position + Vector2(-20.0 * facing, -6.0)
 		grenade_back.direction = -facing
@@ -616,12 +786,17 @@ func on_enemy_killed() -> void:
 		white_kill_counter += 1
 		if white_kill_counter >= threshold:
 			white_kill_counter = 0
-			current_health = mini(3, current_health + 1)
+			if current_health < _heart_cap() + power_manager.white_overheal():
+				current_health += 1
 	else:
 		white_kill_counter = 0
+	if power_manager.frenzy_step() > 0.0:
+		frenzy_stacks = mini(frenzy_stacks + 1, 8)
 
 func _try_yellow_stomp() -> void:
-	if not power_manager.yellow_stomp_enabled():
+	var stomp_opt := power_manager.stomp_option()
+	var bounce_kill := power_manager.has_bounce_kill()
+	if stomp_opt.is_empty() and not bounce_kill:
 		return
 	if stomp_cooldown_timer > 0.0 or velocity.y <= 0.0:
 		return
@@ -638,14 +813,25 @@ func _try_yellow_stomp() -> void:
 			continue
 		if absf(global_position.x - enemy.global_position.x) > 36.0:
 			continue
+		var combo := bool(stomp_opt.get("combo", false))
+		var stomp_damage := int(stomp_opt.get("stomp_dmg", 1)) + (stomp_combo if combo else 0)
+		var hit_pos := enemy.global_position
 		var killed := false
-		for _i in range(3):
+		for _i in range(maxi(1, stomp_damage)):
+			if not is_instance_valid(body) or body.is_queued_for_deletion():
+				break
 			killed = body.apply_hit(POWER_IDS.YELLOW_TIME) or killed
 		if killed:
 			on_enemy_killed()
-		_spawn_stomp_explosion(enemy.global_position + Vector2(0, -10))
-		velocity.y = jump_force * 0.55
-		stomp_cooldown_timer = 2.0
+		_spawn_stomp_explosion(hit_pos + Vector2(0, -10))
+		if bool(stomp_opt.get("quake", false)):
+			_damage_enemies_around(hit_pos, 120.0, 2)
+		velocity.y = jump_force * maxf(0.55, float(stomp_opt.get("bounce", 0.55)))
+		meteor_diving = false
+		stomp_combo += 1
+		if bounce_kill:
+			jumps_left = _get_allowed_jump_count()
+		stomp_cooldown_timer = 0.15 if (combo or stomp_opt.is_empty()) else 2.0
 		break
 
 func _spawn_stomp_explosion(at_position: Vector2) -> void:

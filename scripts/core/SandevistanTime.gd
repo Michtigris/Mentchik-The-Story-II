@@ -10,19 +10,6 @@ const CAMERA_SHARE := 0.90      # caméra : 90 % de l'effet
 const CAMERA_SPEED_RATIO := 1.15  # vitesse max caméra = 115 % de la vitesse de course
 const PROJECTILE_GRACE := 0.2   # durée (temps réel) avant de subir le ralenti complet
 
-## Modèles de sandevistan (choix avec la touche M).
-## slow = ralentissement du monde, duration / cooldown en secondes.
-const MODELS := {
-	"militech": {"name": "Militech", "slow": 0.40, "duration": 20.0, "cooldown": 50.0},
-	"falcon": {"name": "Falcon", "slow": 0.70, "duration": 10.0, "cooldown": 40.0},
-	"david": {"name": "David", "slow": 0.90, "duration": 8.0, "cooldown": 45.0},
-}
-const MODEL_ORDER := ["militech", "falcon", "david"]
-const DEFAULT_MODEL := "falcon"
-
-static func get_model(id: String) -> Dictionary:
-	return MODELS.get(id, MODELS[DEFAULT_MODEL])
-
 ## Ralentissement actuel (0.7 si le monde tourne à 30 %).
 static func slow_amount() -> float:
 	return clampf(1.0 - Engine.time_scale, 0.0, 1.0)

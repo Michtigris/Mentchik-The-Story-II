@@ -6,9 +6,10 @@ signal level_reward_granted(reward_data: Dictionary)
 signal stats_changed
 
 const MAX_LEVEL := 8
-const POWER_SLOT_START := 1
+const POWER_SLOT_START := 3
 const POWER_SLOT_UPGRADED := 3
 const POWER_IDS = preload("res://scripts/powers/StainedGlassPower.gd").PowerId
+const GemData = preload("res://scripts/core/GemData.gd")
 const ALL_POWERS: Array[int] = [
 	POWER_IDS.BLUE_VISION,
 	POWER_IDS.RED_MIGHT,
@@ -17,8 +18,15 @@ const ALL_POWERS: Array[int] = [
 	POWER_IDS.VIOLET_SHADOW,
 	POWER_IDS.WHITE_LIGHT,
 	POWER_IDS.BLACK_CORRUPTION,
-	POWER_IDS.ORANGE_MOBILITY
+	POWER_IDS.ORANGE_MOBILITY,
+	POWER_IDS.TIME
 ]
+
+# --- Gemmes à niveaux ---
+var gem_levels: Dictionary = {}      # id -> niveau (1 à 3)
+var gem_choices: Dictionary = {}     # id -> option choisie pour le niveau actuel
+var pending_choices: Array[int] = [] # gemmes qui attendent un choix d'option
+var bonus_budget := 0                # +1 par succès de niveau
 
 var unlocked_powers: Array[int] = []
 var equipped_powers: Array[int] = []
@@ -34,7 +42,6 @@ var total_deaths := 0
 var level_start_health := 3
 var dev_infinite_health := false
 var dev_damage_multiplier := 1.0
-var sandevistan_model := "falcon"
 # Recharge du sandevistan, gardée d'un niveau à l'autre (non sauvegardée).
 var sandevistan_cooldown_left := 0.0
 var sandevistan_cooldown_total := 0.0
@@ -48,7 +55,80 @@ func _ready() -> void:
 	SaveSystem.load_game()
 
 func can_equip_more() -> bool:
-	return equipped_powers.size() < max_power_slots
+	return equipped_powers.size() < GemData.MAX_EQUIPPED
+
+func gem_level(power_id: int) -> int:
+	return int(gem_levels.get(power_id, 0))
+
+## Option active de la gemme (niveau + choix actuels). {} si non débloquée.
+func gem_option(power_id: int) -> Dictionary:
+	var lvl := gem_level(power_id)
+	if lvl <= 0:
+		return {}
+	return GemData.option(power_id, lvl, int(gem_choices.get(power_id, 0)))
+
+func gem_cost(power_id: int) -> int:
+	return int(gem_option(power_id).get("cost", 0))
+
+func equipped_cost() -> int:
+	var total := 0
+	for power_id in equipped_powers:
+		total += gem_cost(power_id)
+	return total
+
+## Budget de coût : +1 par niveau terminé, +1 par succès.
+func cost_budget() -> int:
+	return completed_levels.size() + bonus_budget
+
+## "" si la gemme peut être équipée, sinon la raison du refus.
+func equip_block_reason(power_id: int) -> String:
+	if not is_power_unlocked(power_id):
+		return "Gemme non debloquee"
+	if is_power_equipped(power_id):
+		return ""
+	if not can_equip_more():
+		return "3 gemmes maximum"
+	if equipped_cost() + gem_cost(power_id) > cost_budget():
+		return "Cout trop eleve (%d + %d > %d)" % [equipped_cost(), gem_cost(power_id), cost_budget()]
+	return ""
+
+## Tire une gemme au hasard parmi celles qui ne sont pas au niveau max. -1 si aucune.
+func roll_gem() -> int:
+	var candidates: Array[int] = []
+	for power_id in ALL_POWERS:
+		if gem_level(power_id) < GemData.MAX_GEM_LEVEL:
+			candidates.append(power_id)
+	if candidates.is_empty():
+		return -1
+	return candidates[randi() % candidates.size()]
+
+## Débloque la gemme (niveau 1) ou la monte d'un niveau.
+func grant_gem(power_id: int) -> void:
+	if power_id < 0 or gem_level(power_id) >= GemData.MAX_GEM_LEVEL:
+		return
+	gem_levels[power_id] = gem_level(power_id) + 1
+	gem_choices[power_id] = 0
+	if not unlocked_powers.has(power_id):
+		unlocked_powers.append(power_id)
+	if GemData.options(power_id, gem_level(power_id)).size() > 1 and not pending_choices.has(power_id):
+		pending_choices.append(power_id)
+	_enforce_budget()
+	powers_changed.emit()
+	progression_changed.emit()
+	SaveSystem.save_game()
+
+## Choix d'option définitif pour cette partie.
+func choose_gem_option(power_id: int, choice: int) -> void:
+	gem_choices[power_id] = clampi(choice, 0, maxi(0, GemData.options(power_id, gem_level(power_id)).size() - 1))
+	pending_choices.erase(power_id)
+	_enforce_budget()
+	powers_changed.emit()
+	progression_changed.emit()
+	SaveSystem.save_game()
+
+func _enforce_budget() -> void:
+	while not equipped_powers.is_empty() and (equipped_cost() > cost_budget() or equipped_powers.size() > GemData.MAX_EQUIPPED):
+		equipped_powers.pop_back()
 
 func is_power_unlocked(power_id: int) -> bool:
 	return unlocked_powers.has(power_id)
@@ -61,7 +141,7 @@ func equip_power(power_id: int) -> bool:
 		return false
 	if is_power_equipped(power_id):
 		return false
-	if not can_equip_more():
+	if equip_block_reason(power_id) != "":
 		return false
 	equipped_powers.append(power_id)
 	powers_changed.emit()
@@ -93,10 +173,6 @@ func unlock_level(level_id: String) -> void:
 func collect_fragment() -> void:
 	fragments_collected += 1
 	cathedral_restoration_stage = mini(4, fragments_collected / 2)
-	if fragments_collected >= 2:
-		max_power_slots = POWER_SLOT_UPGRADED
-	if fragments_collected >= 5:
-		max_power_slots = 4
 	progression_changed.emit()
 	SaveSystem.save_game()
 
@@ -134,16 +210,21 @@ func _level_id_to_index(level_id: String) -> int:
 		return int(parts[1])
 	return 1
 
-func grant_level_completion_rewards(level_id: String) -> Dictionary:
+## gem_id : gemme lâchée par le boss (-2 = tirage ici, -1 = aucune). success : succès du niveau (+1 budget).
+func grant_level_completion_rewards(level_id: String, gem_id: int = -2, success: bool = false) -> Dictionary:
 	var already_completed := completed_levels.has(level_id)
 	var new_power_id := -1
 	var auto_equipped := false
 	if not already_completed:
 		collect_fragment()
-		new_power_id = grant_random_new_power()
-		if new_power_id != -1 and can_equip_more():
-			auto_equipped = equip_power(new_power_id)
-		complete_level(level_id)
+		complete_level(level_id) # d'abord : le budget de coût augmente
+		if success:
+			bonus_budget += 1
+		new_power_id = roll_gem() if gem_id == -2 else gem_id
+		if new_power_id != -1:
+			grant_gem(new_power_id)
+			if not is_power_equipped(new_power_id) and not pending_choices.has(new_power_id):
+				auto_equipped = equip_power(new_power_id)
 	var next_level_id := get_next_level_id(level_id)
 	var is_campaign_complete := next_level_id == ""
 	var reward_data := {
@@ -151,6 +232,9 @@ func grant_level_completion_rewards(level_id: String) -> Dictionary:
 		"next_level_id": next_level_id,
 		"is_campaign_complete": is_campaign_complete,
 		"new_power_id": new_power_id,
+		"gem_level": gem_level(new_power_id) if new_power_id != -1 else 0,
+		"needs_choice": pending_choices.has(new_power_id),
+		"success": success and not already_completed,
 		"auto_equipped": auto_equipped,
 		"already_completed": already_completed
 	}
@@ -174,19 +258,30 @@ func export_save_data() -> Dictionary:
 		"total_score": total_score,
 		"total_deaths": total_deaths,
 		"level_start_health": level_start_health,
-		"sandevistan_model": sandevistan_model
+		"gem_levels": gem_levels,
+		"gem_choices": gem_choices,
+		"pending_choices": pending_choices,
+		"bonus_budget": bonus_budget
 	}
 
 func import_save_data(data: Dictionary) -> void:
-	sandevistan_model = str(data.get("sandevistan_model", sandevistan_model))
 	unlocked_powers = _to_int_array(data.get("unlocked_powers", unlocked_powers))
 	equipped_powers = _to_int_array(data.get("equipped_powers", equipped_powers))
-	max_power_slots = data.get("max_power_slots", POWER_SLOT_START)
+	max_power_slots = POWER_SLOT_START
+	gem_levels = _to_int_dict(data.get("gem_levels", {}))
+	gem_choices = _to_int_dict(data.get("gem_choices", {}))
+	pending_choices = _to_int_array(data.get("pending_choices", []))
+	bonus_budget = maxi(0, int(data.get("bonus_budget", 0)))
+	# Ancienne sauvegarde (sans niveaux) : chaque gemme débloquée passe niveau 1.
+	for power_id in unlocked_powers:
+		if not gem_levels.has(power_id):
+			gem_levels[power_id] = 1
 	unlocked_levels = _to_string_array(data.get("unlocked_levels", unlocked_levels))
 	if unlocked_levels.has("vieille_ville"):
 		unlocked_levels.erase("vieille_ville")
 		unlocked_levels.append("niveau_1")
 	completed_levels = _to_string_array(data.get("completed_levels", completed_levels))
+	_enforce_budget()
 	current_level_id = data.get("current_level_id", current_level_id)
 	fragments_collected = data.get("fragments_collected", 0)
 	cathedral_restoration_stage = data.get("cathedral_restoration_stage", 0)
@@ -205,6 +300,13 @@ func _to_int_array(value: Variant) -> Array[int]:
 	if value is Array:
 		for item in value:
 			out.append(int(item))
+	return out
+
+func _to_int_dict(value: Variant) -> Dictionary:
+	var out := {}
+	if value is Dictionary:
+		for key in value:
+			out[int(key)] = int(value[key])
 	return out
 
 func _to_string_array(value: Variant) -> Array[String]:
@@ -243,6 +345,10 @@ func ensure_valid_progression() -> bool:
 
 func reset_for_new_adventure() -> void:
 	sandevistan_cooldown_left = 0.0
+	gem_levels.clear()
+	gem_choices.clear()
+	pending_choices.clear()
+	bonus_budget = 0
 	unlocked_powers.clear()
 	equipped_powers.clear()
 	max_power_slots = POWER_SLOT_START
@@ -261,10 +367,15 @@ func reset_for_new_adventure() -> void:
 	SaveSystem.save_game()
 
 func prepare_dev_vitraux_selection() -> void:
+	# Mode test : toutes les gemmes au niveau 3 (option au hasard), gros budget.
 	for power_id in ALL_POWERS:
 		if not unlocked_powers.has(power_id):
 			unlocked_powers.append(power_id)
-	max_power_slots = maxi(max_power_slots, 4)
+		gem_levels[power_id] = GemData.MAX_GEM_LEVEL
+		gem_choices[power_id] = randi() % GemData.options(power_id, GemData.MAX_GEM_LEVEL).size()
+	pending_choices.clear()
+	bonus_budget = maxi(bonus_budget, 99)
+	max_power_slots = GemData.MAX_EQUIPPED
 	var candidates: Array[int] = []
 	for power_id in unlocked_powers:
 		if not candidates.has(power_id):
@@ -277,7 +388,7 @@ func prepare_dev_vitraux_selection() -> void:
 		candidates[i] = candidates[j]
 		candidates[j] = tmp
 	equipped_powers.clear()
-	var target_count := mini(max_power_slots, 4)
+	var target_count := GemData.MAX_EQUIPPED
 	for i in range(mini(target_count, candidates.size())):
 		equipped_powers.append(candidates[i])
 	powers_changed.emit()
