@@ -275,12 +275,12 @@ func _spawn_dash_trail(trail_color: Color) -> void:
 	tween.tween_callback(ghost.queue_free)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_R:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_U:
 		_activate_sandevistan()
 
 func _activate_sandevistan() -> void:
 	if sandevistan_timer > 0.0:
-		_end_sandevistan() # re-appui sur R : annulation
+		_end_sandevistan() # re-appui sur U : annulation
 		return
 	if GameState.sandevistan_cooldown_left > 0.0:
 		return

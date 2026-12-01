@@ -1,6 +1,7 @@
 extends CanvasLayer
-## Jauge du sandevistan (en bas à gauche) + vignette bleutée pendant l'effet.
-## Jauge : verte = prêt · blanche qui se vide = actif · rouge qui se remplit = recharge.
+## Icône du sandevistan (en bas à gauche) + vignette bleutée pendant l'effet.
+## Carré avec « U » ; la jauge fait le tour du carré :
+## verte = prêt · blanche qui se vide = actif · rouge qui se remplit = recharge.
 
 const SandevistanTime = preload("res://scripts/core/SandevistanTime.gd")
 const UIThemeBuilder = preload("res://scripts/ui/UITheme.gd")
@@ -8,7 +9,6 @@ const UIThemeBuilder = preload("res://scripts/ui/UITheme.gd")
 const COLOR_READY := Color(0.3, 1.0, 0.45)
 const COLOR_ACTIVE := Color(1.0, 1.0, 1.0)
 const COLOR_RECHARGE := Color(1.0, 0.22, 0.25)
-const BAR_SIZE := Vector2(220, 14)
 const FADE_IN := 0.35   # secondes (temps réel) pour faire apparaître la vignette
 const FADE_OUT := 0.4   # secondes (temps réel) pour la faire disparaître
 
@@ -24,13 +24,67 @@ void fragment() {
 }
 """
 
+## Carré avec la lettre au centre et la jauge sur le pourtour.
+class GaugeSquare extends Control:
+	const SIDE := 44.0        # côté du carré intérieur
+	const GAP := 3.0          # espace entre le carré et la jauge
+	const RING := 4.0         # épaisseur de la jauge
+	const KEY_LABEL := "U"   # touche affichée dans le carré
+	var fill := 1.0
+	var color := Color.WHITE
+	var font: Font
+
+	func _init() -> void:
+		var total := SIDE + 2.0 * (GAP + RING)
+		custom_minimum_size = Vector2(total, total)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var o := GAP + RING
+		var inner := Rect2(Vector2(o, o), Vector2(SIDE, SIDE))
+		draw_rect(inner, Color(0.35, 0.35, 0.38, 0.55))           # fond gris semi-transparent
+		draw_rect(inner, Color(0.85, 0.85, 0.9, 0.9), false, 1.0)  # bordure fine
+
+		# Tracé de la jauge, depuis le milieu du haut, dans le sens horaire.
+		var h := RING / 2.0
+		var a := h
+		var b := size.x - h
+		var mid := size.x / 2.0
+		var path := PackedVector2Array([Vector2(mid, a), Vector2(b, a), Vector2(b, b), Vector2(a, b), Vector2(a, a), Vector2(mid, a)])
+		draw_polyline(path, Color(0, 0, 0, 0.45), RING)          # piste vide
+		if fill > 0.0:
+			draw_polyline(_partial(path, fill), color, RING)
+
+		if font:
+			var fs := 20
+			var ts := font.get_string_size(KEY_LABEL, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+			var pos := inner.position + Vector2((SIDE - ts.x) / 2.0, (SIDE + font.get_ascent(fs) - font.get_descent(fs)) / 2.0)
+			draw_string_outline(font, pos, KEY_LABEL, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color.BLACK)
+			draw_string(font, pos, KEY_LABEL, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
+
+	func _partial(path: PackedVector2Array, f: float) -> PackedVector2Array:
+		var total := 0.0
+		for i in range(1, path.size()):
+			total += path[i - 1].distance_to(path[i])
+		var remaining := total * clampf(f, 0.0, 1.0)
+		var out := PackedVector2Array([path[0]])
+		for i in range(1, path.size()):
+			var seg := path[i - 1].distance_to(path[i])
+			if remaining >= seg:
+				out.append(path[i])
+				remaining -= seg
+			else:
+				out.append(path[i - 1].lerp(path[i], remaining / seg))
+				break
+		return out
+
 var player: Node
 var vignette: ColorRect
 var vignette_mat: ShaderMaterial
 var vignette_level := 0.0
-var bar_back: ColorRect
-var bar_fill: ColorRect
-var label: Label
+var gauge: GaugeSquare
+var name_label: Label
+var status_label: Label
 
 func _init(p: Node = null) -> void:
 	player = p
@@ -49,34 +103,37 @@ func _ready() -> void:
 	vignette.material = vignette_mat
 	add_child(vignette)
 
-	var box := VBoxContainer.new()
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_theme_constant_override("separation", 4)
-	box.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	add_child(box)
-	box.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 24)
-
-	label = Label.new()
-	label.add_theme_font_size_override("font_size", 14)
-	label.add_theme_color_override("font_outline_color", Color.BLACK)
-	label.add_theme_constant_override("outline_size", 4)
 	var font := UIThemeBuilder.make_menu_title_font()
+
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 10)
+	row.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	add_child(row)
+
+	gauge = GaugeSquare.new()
+	gauge.font = font
+	row.add_child(gauge)
+
+	var texts := VBoxContainer.new()
+	texts.alignment = BoxContainer.ALIGNMENT_CENTER
+	texts.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(texts)
+	name_label = _make_label(font)
+	status_label = _make_label(font)
+	texts.add_child(name_label)
+	texts.add_child(status_label)
+
+	row.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 20)
+
+func _make_label(font: Font) -> Label:
+	var l := Label.new()
+	l.add_theme_color_override("font_outline_color", Color.BLACK)
+	l.add_theme_constant_override("outline_size", 4)
 	if font:
-		label.add_theme_font_override("font", font)
-		label.add_theme_font_size_override("font_size", 10)
-	box.add_child(label)
-
-	bar_back = ColorRect.new()
-	bar_back.custom_minimum_size = BAR_SIZE
-	bar_back.color = Color(0, 0, 0, 0.6)
-	bar_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(bar_back)
-
-	bar_fill = ColorRect.new()
-	bar_fill.position = Vector2(2, 2)
-	bar_fill.size = BAR_SIZE - Vector2(4, 4)
-	bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bar_back.add_child(bar_fill)
+		l.add_theme_font_override("font", font)
+	l.add_theme_font_size_override("font_size", 10)
+	return l
 
 func _process(delta: float) -> void:
 	if player == null or not is_instance_valid(player):
@@ -86,7 +143,7 @@ func _process(delta: float) -> void:
 	var active: bool = player.is_sandevistan_active()
 	var fill := 1.0
 	var color := COLOR_READY
-	var status := "PRET [R]"
+	var status := "PRET"
 
 	if active:
 		fill = clampf(player.sandevistan_timer / maxf(player.sandevistan_duration_total, 0.01), 0.0, 1.0)
@@ -98,18 +155,18 @@ func _process(delta: float) -> void:
 		color = COLOR_RECHARGE
 		status = "%d s" % ceili(GameState.sandevistan_cooldown_left)
 
-	bar_fill.size.x = (BAR_SIZE.x - 4.0) * fill
-	bar_fill.color = color
-	label.text = "SANDEVISTAN %s  %s" % [String(model["name"]).to_upper(), status]
-	label.add_theme_color_override("font_color", color)
+	gauge.fill = fill
+	gauge.color = color
+	gauge.queue_redraw()
+	name_label.text = String(model["name"]).to_upper()
+	status_label.text = status
+	status_label.add_theme_color_override("font_color", color)
 
 	# Vignette : apparaît vite, puis s'intensifie jusqu'à la fin de l'effet.
-	var target := 0.0
 	if active:
 		var progress := clampf(player.sandevistan_elapsed / maxf(player.sandevistan_duration_total, 0.01), 0.0, 1.0)
 		var fade := clampf(player.sandevistan_elapsed / FADE_IN, 0.0, 1.0)
-		target = fade * lerpf(0.35, 1.0, progress)
-		vignette_level = target
+		vignette_level = fade * lerpf(0.35, 1.0, progress)
 	else:
 		vignette_level = maxf(0.0, vignette_level - real_dt / FADE_OUT)
 	vignette.visible = vignette_level > 0.001
