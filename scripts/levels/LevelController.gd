@@ -218,8 +218,8 @@ func _build_fixed_level_layout() -> void:
 	_add_platform(Vector2(3500, 382), 320.0)
 	_add_platform(Vector2(4550, 388), 320.0)
 
-	_add_breakable_wall(Vector2(700, floor_top - 2.0))
-	_add_breakable_wall(Vector2(2800, floor_top - 2.0))
+	_add_breakable_wall(Vector2(700, floor_top - 24.0))  # bas de la caisse (48 px) posé sur le sol
+	_add_breakable_wall(Vector2(2800, floor_top - 24.0))  # bas de la caisse (48 px) posé sur le sol
 
 	_register_enemy_spawn(shadow_enemy_scene, Vector2(560, floor_top + 6.0))
 	_register_enemy_spawn(shadow_enemy_scene, Vector2(1520, floor_top + 6.0))
