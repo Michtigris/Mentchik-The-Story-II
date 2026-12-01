@@ -36,6 +36,7 @@ var boss_boz_scene := preload("res://scenes/enemies/BossBOZ.tscn")
 
 const BACK_TEXTURE = preload("res://img/back.png")
 const GROUND_TEXTURE = preload("res://img/sol.png")
+const PLATFORM_TEXTURE = preload("res://img/plateforme.png")
 const LEVEL_LENGTH := 5000.0
 const BG_PARALLAX_Y_OFFSET := -103.0
 ## Echelle des tuiles sol.png (plus grand que viewport/3).
@@ -241,24 +242,21 @@ func _add_platform(pos: Vector2, width: float) -> void:
 	var collision := CollisionShape2D.new()
 	collision.shape = shape
 	platform.add_child(collision)
-	var visual := ColorRect.new()
-	visual.offset_left = -width * 0.5
-	visual.offset_right = width * 0.5
-	visual.offset_top = -10.0
-	visual.offset_bottom = 10.0
+	# Dalle de pierre (img/plateforme.png, palette du pont), même taille de pixel que le sol.
+	var px_scale := get_viewport_rect().size.y * GROUND_SPRITE_VIEWPORT_FRACTION / maxf(1.0, float(GROUND_TEXTURE.get_height()))
+	var visual := NinePatchRect.new()
+	visual.texture = PLATFORM_TEXTURE
+	visual.patch_margin_left = 8
+	visual.patch_margin_right = 8
+	visual.axis_stretch_horizontal = NinePatchRect.AXIS_STRETCH_MODE_TILE
+	visual.size = Vector2(width / px_scale, float(PLATFORM_TEXTURE.get_height()))
+	visual.scale = Vector2(px_scale, px_scale)
+	visual.position = Vector2(-width * 0.5, -10.0)
+	visual.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var danger := _danger_intensity()
-	var accent := _level_accent_color()
-	visual.color = Color(lerpf(accent.r * 0.45, 0.8, danger), lerpf(accent.g * 0.45, 0.12, danger), lerpf(accent.b * 0.45, 0.12, danger), 0.85)
+	visual.modulate = Color(lerpf(1.0, 1.2, danger), lerpf(1.0, 0.55, danger), lerpf(1.0, 0.55, danger), 1.0)
 	platform.add_child(visual)
 	bridge_nodes.append(visual)
-	var glow := ColorRect.new()
-	glow.offset_left = -width * 0.5
-	glow.offset_right = width * 0.5
-	glow.offset_top = -10.0
-	glow.offset_bottom = -6.0
-	glow.color = Color(lerpf(accent.r, 1.0, danger), lerpf(accent.g, 0.2, danger), lerpf(accent.b, 0.2, danger), lerpf(0.22, 0.45, danger))
-	platform.add_child(glow)
-	bridge_nodes.append(glow)
 	add_child(platform)
 
 func _add_boundary_wall(x_pos: float) -> void:
