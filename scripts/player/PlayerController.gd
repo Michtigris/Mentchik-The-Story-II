@@ -66,6 +66,12 @@ var sandevistan_trail_timer := 0.0
 var sandevistan_active_model: Dictionary = {}
 var sandevistan_duration_total := 0.0
 var sandevistan_elapsed := 0.0
+
+# Caméra : suit le joueur avec une vitesse max (elle prend du retard en dash / sandevistan).
+const CAMERA_OFFSET := Vector2(160, -120)  # avant : 300 (joueur trop en arrière)
+const CAMERA_EDGE_MARGIN := 50.0           # ~2 m : le joueur ne peut pas s'approcher plus des bords
+const CAMERA_SNAP_DISTANCE := 900.0        # au-delà (téléportation, respawn) la caméra se recale direct
+@onready var camera: Camera2D = $Camera2D
 var is_attacking := false
 var attack_anim_timer := 0.0
 var was_in_air := false
@@ -171,6 +177,9 @@ func _ready() -> void:
 	_load_character_animation_folders()
 	add_child(SandevistanMenu.new())
 	add_child(SandevistanHUD.new(self))
+	camera.top_level = true
+	camera.position_smoothing_enabled = false
+	snap_camera()
 
 func _physics_process(raw_delta: float) -> void:
 	# Sandevistan : le joueur ne subit que 10 % du ralenti, ses recharges d'attaque 50 %.
@@ -194,10 +203,12 @@ func _physics_process(raw_delta: float) -> void:
 	_handle_dash(delta)
 	_handle_power_cast()
 	_handle_tools()
+	_update_camera(SandevistanTime.real_delta(raw_delta))
 	var speed_factor := SandevistanTime.share_velocity_factor(SandevistanTime.PLAYER_SHARE)
 	velocity *= speed_factor
 	move_and_slide()
 	velocity /= speed_factor
+	_clamp_to_camera_edges()
 	_try_yellow_stomp()
 	if was_in_air and is_on_floor():
 		sfx_land.play()
@@ -313,6 +324,42 @@ func _end_sandevistan() -> void:
 	GameState.sandevistan_cooldown_left = GameState.sandevistan_cooldown_total
 	Engine.time_scale = 1.0
 
+func snap_camera() -> void:
+	camera.global_position.x = global_position.x + CAMERA_OFFSET.x
+	camera.global_position.y = global_position.y + CAMERA_OFFSET.y
+
+## Vitesse max de la caméra (px/s réels) : 115 % de la vitesse de course
+## (bonus des vitraux compris), moins 80 % du ralenti du sandevistan.
+func _camera_max_speed() -> float:
+	var run_speed := move_speed * power_manager.green_speed_multiplier()
+	var ratio := SandevistanTime.CAMERA_SPEED_RATIO - SandevistanTime.CAMERA_SHARE * SandevistanTime.slow_amount()
+	return run_speed * maxf(ratio, 0.05)
+
+func _update_camera(real_dt: float) -> void:
+	var target_x := global_position.x + CAMERA_OFFSET.x
+	var diff := target_x - camera.global_position.x
+	if absf(diff) > CAMERA_SNAP_DISTANCE:
+		camera.global_position.x = target_x
+		return
+	var step := _camera_max_speed() * real_dt
+	camera.global_position.x += clampf(diff, -step, step)
+
+## Empêche le joueur d'aller à moins de ~2 m des bords de l'écran
+## (sauf si la caméra est en butée au bout du niveau).
+func _clamp_to_camera_edges() -> void:
+	var half_w := get_viewport_rect().size.x * 0.5 / camera.zoom.x
+	var center_x := camera.get_screen_center_position().x
+	var min_x := center_x - half_w + CAMERA_EDGE_MARGIN
+	var max_x := center_x + half_w - CAMERA_EDGE_MARGIN
+	var cam_at_left_limit := center_x - half_w <= camera.limit_left + 1.0
+	var cam_at_right_limit := center_x + half_w >= camera.limit_right - 1.0
+	if global_position.x > max_x and not cam_at_right_limit:
+		global_position.x = max_x
+		velocity.x = minf(velocity.x, 0.0)
+	elif global_position.x < min_x and not cam_at_left_limit:
+		global_position.x = min_x
+		velocity.x = maxf(velocity.x, 0.0)
+
 func is_sandevistan_active() -> bool:
 	return sandevistan_timer > 0.0
 
@@ -399,6 +446,7 @@ func _respawn() -> void:
 		current_health = 1
 	global_position = spawn_position
 	velocity = Vector2.ZERO
+	snap_camera()
 	invulnerability_timer = invulnerability_time
 	respawned.emit()
 

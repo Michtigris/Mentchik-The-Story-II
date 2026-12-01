@@ -6,7 +6,9 @@ extends RefCounted
 const PLAYER_SHARE := 0.10      # joueur : 10 % de l'effet (70 % -> 7 %)
 const COOLDOWN_SHARE := 0.50    # recharges d'attaque : 50 % (70 % -> 35 %)
 const PROJECTILE_SHARE := 0.25  # munitions juste tirées : 25 % (70 % -> 17,5 %)
-const PROJECTILE_GRACE := 0.5   # durée (temps réel) avant de subir le ralenti complet
+const CAMERA_SHARE := 0.80      # caméra : 80 % de l'effet
+const CAMERA_SPEED_RATIO := 1.15  # vitesse max caméra = 115 % de la vitesse de course
+const PROJECTILE_GRACE := 0.2   # durée (temps réel) avant de subir le ralenti complet
 
 ## Modèles de sandevistan (choix avec la touche M).
 ## slow = ralentissement du monde, duration / cooldown en secondes.
