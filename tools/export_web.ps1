@@ -1,4 +1,4 @@
-﻿# Export Mentchik The Story for browser, sync to web/ (Vercel root via GitHub).
+﻿# Export Mentchik The Story II for browser, sync to web/ (Vercel root via GitHub).
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 Set-Location $Root
@@ -35,9 +35,9 @@ Copy-Item (Join-Path $Root "img\favicon.png") (Join-Path $WebDir "favicon.png") 
 
 $htmlPath = Join-Path $WebDir "index.html"
 $html = Get-Content $htmlPath -Raw
-$html = $html -replace "<title>[^<]*</title>", "<title>Mentchik The Story</title>"
+$html = $html -replace "<title>[^<]*</title>", "<title>Mentchik The Story II</title>"
 if ($html -notmatch "coi-serviceworker") {
-	$html = $html -replace "<title>Mentchik The Story</title>", "<title>Mentchik The Story</title>`n`t`t<script src=`"coi-serviceworker.min.js`"></script>"
+	$html = $html -replace "<title>Mentchik The Story II</title>", "<title>Mentchik The Story II</title>`n`t`t<script src=`"coi-serviceworker.min.js`"></script>"
 }
 # Force Mentchik icons ahead of any leftover Godot defaults
 $iconBlock = @"
@@ -69,14 +69,14 @@ Set-Content -Path $htmlPath -Value $html -NoNewline
     }
   ]
 }
-'@ | Set-Content -Path (Join-Path $WebDir "vercel.json") -Encoding utf8
+'@ | ForEach-Object { [IO.File]::WriteAllText((Join-Path $WebDir "vercel.json"), $_) }
 
 @'
 /*
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
   Cross-Origin-Resource-Policy: same-origin
-'@ | Set-Content -Path (Join-Path $WebDir "_headers") -Encoding utf8
+'@ | ForEach-Object { [IO.File]::WriteAllText((Join-Path $WebDir "_headers"), $_) }
 
 Write-Host "Web build synced to: $WebDir"
 Write-Host "Push to GitHub to auto-deploy on Vercel (root directory = web)."
