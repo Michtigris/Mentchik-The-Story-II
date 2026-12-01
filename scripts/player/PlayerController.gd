@@ -440,6 +440,8 @@ func take_damage(amount: int, source_x: float) -> void:
 
 func _respawn() -> void:
 	GameState.register_death()
+	if is_sandevistan_active():
+		_end_sandevistan() # mort : le sandevistan s'arrête
 	GameState.reduce_sandevistan_cooldown(0.25) # mort : -25 % de la recharge totale
 	current_health = mini(max_health, 3)
 	if power_manager.black_forced_one_heart():
