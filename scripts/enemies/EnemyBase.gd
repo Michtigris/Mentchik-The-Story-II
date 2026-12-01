@@ -17,7 +17,7 @@ enum EnemyState { PATROL, ALERT, CHASE, ATTACK, RECOVER }
 @export var vision_range := 260.0
 @export var vision_height := 90.0
 @export var aggro_detection_range := 1400.0
-@export var max_simultaneous_aggro := 3
+@export var max_simultaneous_aggro := 5
 @export var aggro_start_delay := 2.0
 @export var attack_range := 34.0
 @export var attack_damage := 1
@@ -160,6 +160,16 @@ func _is_enemy_in_camera_frame() -> bool:
 	var pad := 40.0
 	return absf(global_position.x - center.x) <= half_size.x + pad and absf(global_position.y - center.y) <= half_size.y + pad
 
+## Ennemi déjà dépassé (plus tôt dans le niveau, derrière le joueur) :
+## il peut revenir te chercher même hors écran et de loin.
+func _is_passed_by(player: Node2D) -> bool:
+	return global_position.x < player.global_position.x
+
+## Peut prendre l'aggro : visible à l'écran, ou déjà dépassé.
+## Les ennemis hors écran PLUS LOIN dans le niveau ne viennent pas.
+func _can_engage(player: Node2D) -> bool:
+	return _is_enemy_in_camera_frame() or _is_passed_by(player)
+
 func _has_aggro_slot(player: Node2D) -> bool:
 	if aggro_lock_timer > 0.0:
 		return false
@@ -170,9 +180,9 @@ func _has_aggro_slot(player: Node2D) -> bool:
 		var enemy := enemy_node as EnemyBase
 		if enemy == null:
 			continue
-		if player.global_position.distance_to(enemy.global_position) > enemy.aggro_detection_range:
+		if not enemy._can_engage(player):
 			continue
-		if not enemy._is_enemy_in_camera_frame():
+		if not enemy._is_passed_by(player) and player.global_position.distance_to(enemy.global_position) > enemy.aggro_detection_range:
 			continue
 		ranked.append({
 			"enemy": enemy,
@@ -264,7 +274,7 @@ func _update_state_machine(player: Node2D) -> void:
 	var can_see := false
 	if player != null:
 		var has_slot := _has_aggro_slot(player)
-		can_see = has_slot and _is_enemy_in_camera_frame() and (_can_see_player(player) or _is_player_within_aggro_range(player))
+		can_see = has_slot and _can_engage(player) and (_is_passed_by(player) or _can_see_player(player) or _is_player_within_aggro_range(player))
 	match state:
 		EnemyState.PATROL:
 			if can_see:
