@@ -1,4 +1,4 @@
-# Incremente build/Mentchik The Story_vNN.exe, met a jour export_presets.cfg, lance l'export Windows.
+# Incremente build/Mentchik The Story II_vNN.exe, met a jour export_presets.cfg, lance l'export Windows.
 # Usage: .\export_next.ps1
 # Option: $env:GODOT = "C:\chemin\vers\Godot_v4.2-stable_win64_console.exe"
 
@@ -7,14 +7,14 @@ $ProjectRoot = $PSScriptRoot
 $BuildDir = Join-Path $ProjectRoot "build"
 $PresetFile = Join-Path $ProjectRoot "export_presets.cfg"
 $PresetName = "Windows Desktop"
-$BaseName = "Mentchik The Story"
+$BaseName = "Mentchik The Story II"
 
 if (-not (Test-Path $BuildDir)) { New-Item -ItemType Directory -Path $BuildDir | Out-Null }
 
 $maxN = 0
 # Continue numbering from both old and new exe names
 Get-ChildItem -Path $BuildDir -Filter "*_v*.exe" -ErrorAction SilentlyContinue | ForEach-Object {
-    if ($_.Name -match '(?:Mentchik The Story|LesEclatsDeChartres)_v(\d+)\.exe$') {
+    if ($_.Name -match 'Mentchik The Story II_v(\d+)\.exe$') {
         $n = [int]$Matches[1]
         if ($n -gt $maxN) { $maxN = $n }
     }
