@@ -69,7 +69,7 @@ var sandevistan_elapsed := 0.0
 
 # Caméra : suit le joueur avec une vitesse max (elle prend du retard en dash / sandevistan).
 const CAMERA_OFFSET := Vector2(160, -120)  # avant : 300 (joueur trop en arrière)
-const CAMERA_EDGE_MARGIN := 50.0           # ~2 m : le joueur ne peut pas s'approcher plus des bords
+const CAMERA_EDGE_MARGIN := 175.0          # ~7 m (25 px = 1 m) : le joueur ne peut pas s'approcher plus des bords
 const CAMERA_SNAP_DISTANCE := 900.0        # au-delà (téléportation, respawn) la caméra se recale direct
 @onready var camera: Camera2D = $Camera2D
 var is_attacking := false
@@ -344,7 +344,7 @@ func _update_camera(real_dt: float) -> void:
 	var step := _camera_max_speed() * real_dt
 	camera.global_position.x += clampf(diff, -step, step)
 
-## Empêche le joueur d'aller à moins de ~2 m des bords de l'écran
+## Empêche le joueur d'aller à moins de ~7 m des bords de l'écran
 ## (sauf si la caméra est en butée au bout du niveau).
 func _clamp_to_camera_edges() -> void:
 	var half_w := get_viewport_rect().size.x * 0.5 / camera.zoom.x
