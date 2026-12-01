@@ -66,6 +66,8 @@ var sandevistan_trail_timer := 0.0
 var sandevistan_active_model: Dictionary = {}
 var sandevistan_duration_total := 0.0
 var sandevistan_elapsed := 0.0
+const HURT_TINT_DURATION := 1.0
+var hurt_tint_timer := 0.0
 
 # Caméra : suit le joueur avec une vitesse max (elle prend du retard en dash / sandevistan).
 const CAMERA_OFFSET := Vector2(160, -120)  # avant : 300 (joueur trop en arrière)
@@ -442,6 +444,7 @@ func _respawn() -> void:
 	GameState.register_death()
 	if is_sandevistan_active():
 		_end_sandevistan() # mort : le sandevistan s'arrête
+	_clear_hurt_tint()
 	GameState.reduce_sandevistan_cooldown(0.25) # mort : -25 % de la recharge totale
 	current_health = mini(max_health, 3)
 	if power_manager.black_forced_one_heart():
@@ -466,16 +469,20 @@ func _play_attack_animation(force_left: bool = facing < 0.0) -> void:
 func _update_visuals(_delta: float) -> void:
 	visual_root.scale.x = 1.0
 	_update_sprite_animation(_delta)
-	if invulnerability_timer > 0.0:
+	# Teinte rouge après un coup : 1 s maximum, puis retour à la normale.
+	if hurt_tint_timer > 0.0:
+		hurt_tint_timer -= _delta
 		character_sprite.modulate = Color(1.0, 0.6, 0.6, 1.0)
+		if hurt_tint_timer <= 0.0:
+			_clear_hurt_tint()
 
 func _play_hurt_animation() -> void:
+	hurt_tint_timer = HURT_TINT_DURATION
 	character_sprite.modulate = Color(1.0, 0.4, 0.4, 1.0)
-	var tween := create_tween()
-	tween.tween_interval(0.12)
-	tween.finished.connect(func() -> void:
-		character_sprite.modulate = Color(1, 1, 1, 1)
-	)
+
+func _clear_hurt_tint() -> void:
+	hurt_tint_timer = 0.0
+	character_sprite.modulate = Color(1, 1, 1, 1)
 
 func _use_secondary_power() -> void:
 	if power_manager.has_power(POWER_IDS.GREEN_NATURE):
