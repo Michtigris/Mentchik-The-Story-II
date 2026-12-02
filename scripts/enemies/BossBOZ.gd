@@ -59,11 +59,17 @@ var aimed_ray_traveled := 0.0
 var aimed_ray_hit_this_burst := false
 var next_attack_is_laser := true
 var hit_flash_timer := 0.0
+# Interface commune des boss (barre de vie du niveau)
+var boss_name := "BOZ"
+var max_health := 30
+var gems: Dictionary = {}
 var laser_warning_visual: ColorRect
 var laser_warmup_active := false
 
 func _ready() -> void:
 	add_to_group("enemy")
+	add_to_group("boss")
+	max_health = health
 	base_x = global_position.x
 	min_y = global_position.y - 120.0
 	max_y = global_position.y + 120.0
@@ -108,10 +114,9 @@ func _physics_process(delta: float) -> void:
 
 func apply_hit(_power_id: int, force_kill: bool = false) -> bool:
 	hit_flash_timer = 0.3
-	if force_kill:
-		health = 0
-	else:
-		health -= 1
+	if health <= 0:
+		return false
+	health -= 3 if force_kill else 1 # un boss ne meurt pas en un coup
 	if health <= 0:
 		boss_defeated.emit()
 		queue_free()

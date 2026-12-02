@@ -27,6 +27,8 @@ var gem_levels: Dictionary = {}      # id -> niveau (1 à 3)
 var gem_choices: Dictionary = {}     # id -> option choisie pour le niveau actuel
 var pending_choices: Array[int] = [] # gemmes qui attendent un choix d'option
 var bonus_budget := 0                # +1 par succès de niveau
+var dev_session := false             # mode test : rien n'est sauvegardé
+var dev_snapshot: Dictionary = {}
 
 var unlocked_powers: Array[int] = []
 var equipped_powers: Array[int] = []
@@ -112,7 +114,9 @@ func grant_gem(power_id: int) -> void:
 		unlocked_powers.append(power_id)
 	if GemData.options(power_id, gem_level(power_id)).size() > 1 and not pending_choices.has(power_id):
 		pending_choices.append(power_id)
-	_enforce_budget()
+	# Tant que le choix d'option n'est pas fait, on ne déséquipe rien (le coût n'est pas encore connu).
+	if not pending_choices.has(power_id):
+		_enforce_budget(power_id)
 	powers_changed.emit()
 	progression_changed.emit()
 	SaveSystem.save_game()
@@ -121,14 +125,19 @@ func grant_gem(power_id: int) -> void:
 func choose_gem_option(power_id: int, choice: int) -> void:
 	gem_choices[power_id] = clampi(choice, 0, maxi(0, GemData.options(power_id, gem_level(power_id)).size() - 1))
 	pending_choices.erase(power_id)
-	_enforce_budget()
+	_enforce_budget(power_id)
 	powers_changed.emit()
 	progression_changed.emit()
 	SaveSystem.save_game()
 
-func _enforce_budget() -> void:
+## Si le coût dépasse le budget : retire d'abord `first` (la gemme qui vient de changer), puis les dernières.
+func _enforce_budget(first: int = -1) -> void:
 	while not equipped_powers.is_empty() and (equipped_cost() > cost_budget() or equipped_powers.size() > GemData.MAX_EQUIPPED):
-		equipped_powers.pop_back()
+		if first != -1 and equipped_powers.has(first):
+			equipped_powers.erase(first)
+			first = -1
+		else:
+			equipped_powers.pop_back()
 
 func is_power_unlocked(power_id: int) -> bool:
 	return unlocked_powers.has(power_id)
@@ -272,6 +281,12 @@ func import_save_data(data: Dictionary) -> void:
 	gem_choices = _to_int_dict(data.get("gem_choices", {}))
 	pending_choices = _to_int_array(data.get("pending_choices", []))
 	bonus_budget = maxi(0, int(data.get("bonus_budget", 0)))
+	# Sauvegarde abîmée : on ne garde que les choix qui ont vraiment plusieurs options.
+	var valid_pending: Array[int] = []
+	for id in pending_choices:
+		if GemData.options(id, int(gem_levels.get(id, 0))).size() > 1:
+			valid_pending.append(id)
+	pending_choices = valid_pending
 	# Ancienne sauvegarde (sans niveaux) : chaque gemme débloquée passe niveau 1.
 	for power_id in unlocked_powers:
 		if not gem_levels.has(power_id):
@@ -344,6 +359,7 @@ func ensure_valid_progression() -> bool:
 
 
 func reset_for_new_adventure() -> void:
+	dev_session = false
 	sandevistan_cooldown_left = 0.0
 	gem_levels.clear()
 	gem_choices.clear()
@@ -368,6 +384,10 @@ func reset_for_new_adventure() -> void:
 
 func prepare_dev_vitraux_selection() -> void:
 	# Mode test : toutes les gemmes au niveau 3 (option au hasard), gros budget.
+	# On garde une copie de la vraie partie : elle est restaurée en quittant le mode test.
+	if not dev_session:
+		dev_snapshot = export_save_data().duplicate(true)
+		dev_session = true
 	for power_id in ALL_POWERS:
 		if not unlocked_powers.has(power_id):
 			unlocked_powers.append(power_id)
@@ -401,6 +421,9 @@ func activate_dev_combat_modifiers() -> void:
 func clear_dev_combat_modifiers() -> void:
 	dev_infinite_health = false
 	dev_damage_multiplier = 1.0
+	if dev_session:
+		dev_session = false
+		import_save_data(dev_snapshot)
 
 ## Réduit la recharge restante du sandevistan d'une part de la recharge TOTALE.
 func reduce_sandevistan_cooldown(fraction_of_total: float) -> void:

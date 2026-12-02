@@ -11,6 +11,8 @@ var backdrop: ColorRect
 var box: VBoxContainer
 var current_gem := -1
 var option_count := 0
+var opened_at_ms := 0
+const INPUT_DELAY_MS := 700   # évite de valider par accident (touche de saut encore enfoncée)
 
 func _ready() -> void:
 	layer = 60
@@ -35,6 +37,7 @@ func _show_next() -> void:
 		queue_free()
 		return
 	get_tree().paused = true
+	opened_at_ms = Time.get_ticks_msec()
 	current_gem = int(GameState.pending_choices[0])
 	for child in box.get_children():
 		child.queue_free()
@@ -84,9 +87,8 @@ func _show_next() -> void:
 		desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		lines.add_child(desc)
 		b.pressed.connect(_choose.bind(i))
+		b.focus_mode = Control.FOCUS_NONE # pas de validation avec Espace / Entrée
 		box.add_child(b)
-		if i == 0:
-			b.grab_focus.call_deferred()
 
 	var hint := Label.new()
 	hint.text = "Touches 1-%d ou clic" % options.size()
@@ -96,13 +98,21 @@ func _show_next() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
-		var index: int = int(event.keycode - KEY_1)
+		var index := _digit_index(event)
 		if index >= 0 and index < option_count:
 			_choose(index)
 		get_viewport().set_input_as_handled()
 
+## Chiffre pressé (rangée du haut quel que soit le clavier, ou pavé numérique). -1 sinon.
+static func _digit_index(event: InputEventKey) -> int:
+	if event.physical_keycode >= KEY_1 and event.physical_keycode <= KEY_9:
+		return int(event.physical_keycode - KEY_1)
+	if event.keycode >= KEY_KP_1 and event.keycode <= KEY_KP_9:
+		return int(event.keycode - KEY_KP_1)
+	return -1
+
 func _choose(index: int) -> void:
-	if current_gem < 0:
+	if current_gem < 0 or Time.get_ticks_msec() - opened_at_ms < INPUT_DELAY_MS:
 		return
 	var gem := current_gem
 	current_gem = -1

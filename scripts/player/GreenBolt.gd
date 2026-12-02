@@ -65,8 +65,13 @@ func _on_area_entered(area: Area2D) -> void:
 		return
 	if area.is_in_group("player_wave_arc"):
 		return
-	reflect_to_origin()
-	area.call("reflect_to_origin")
+	if not pierce:
+		reflect_to_origin() # la Lance (perforante) continue tout droit
+	# Miroir : le projectile renvoyé blesse les ennemis.
+	if pm.reflect_damage() > 0 and area.has_method("reflect_by_player"):
+		area.reflect_by_player(pm.reflect_damage(), pm.reflect_pierces())
+	else:
+		area.call("reflect_to_origin")
 	reflection_cooldown = 0.08
 
 func reflect_to_origin() -> void:

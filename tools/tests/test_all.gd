@@ -1,0 +1,364 @@
+extends Node
+## Tests automatiques du jeu (gemmes, progression, sauvegarde, boss).
+## Lancement : tools/run_tests.ps1  (utilise une sauvegarde de test, jamais la vraie).
+
+const GemData = preload("res://scripts/core/GemData.gd")
+
+var failures := 0
+var checks := 0
+var main: Node
+
+func check(cond: bool, what: String) -> void:
+	checks += 1
+	if not cond:
+		failures += 1
+		print("  ECHEC: ", what)
+
+func section(title: String) -> void:
+	print("== ", title)
+
+func frames(n: int) -> void:
+	for _i in n:
+		await get_tree().physics_frame
+
+func wait(seconds: float) -> void:
+	await get_tree().create_timer(seconds).timeout
+
+func _ready() -> void:
+	if not OS.has_environment("MENTCHIK_TEST"):
+		print("Refus : lance les tests avec tools/run_tests.ps1 (variable MENTCHIK_TEST), sinon la vraie sauvegarde serait modifiee.")
+		get_tree().quit(2)
+		return
+	main = get_node("Main")
+	await get_tree().process_frame
+	test_gem_data()
+	test_progression()
+	test_save_round_trip()
+	test_review_regressions()
+	await test_boss_gem_roll()
+	await test_all_gem_options()
+	await test_boss_fight()
+	await test_death_in_arena()
+	await test_boss_with_all_gems()
+	GameState.reset_for_new_adventure()
+	print("")
+	print("RESULTAT: %d verifications, %d echec(s)" % [checks, failures])
+	get_tree().quit(1 if failures > 0 else 0)
+
+# ------------------------------------------------------------------ données
+
+func test_gem_data() -> void:
+	section("Donnees des gemmes")
+	check(GemData.ORDER.size() == 9, "9 gemmes")
+	for id in GameState.ALL_POWERS:
+		check(GemData.ORDER.has(id), "gemme %d presente dans GemData" % id)
+	for id in GemData.ORDER:
+		for level in [1, 2, 3]:
+			var opts := GemData.options(id, level)
+			check(opts.size() == level, "%s niveau %d : %d option(s)" % [GemData.gem_name(id), level, level])
+			for o in opts:
+				check(String(o.get("name", "")) != "" and String(o.get("desc", "")) != "", "%s : nom et description" % GemData.gem_name(id))
+				var cost := int(o.get("cost", 0))
+				check(cost >= 1 and cost <= 4, "%s / %s : cout entre 1 et 4" % [GemData.gem_name(id), o.get("name")])
+
+# ------------------------------------------------------------------ progression
+
+func test_progression() -> void:
+	section("Progression et budget")
+	GameState.reset_for_new_adventure()
+	check(GameState.cost_budget() == 0, "budget 0 au depart")
+	GameState.grant_gem(GemData.ORDER[0])
+	check(GameState.gem_level(GemData.ORDER[0]) == 1, "gemme niveau 1 apres le premier gain")
+	check(not GameState.equip_power(GemData.ORDER[0]), "impossible d'equiper avec un budget de 0")
+	GameState.complete_level("niveau_1")
+	check(GameState.cost_budget() == 1, "budget 1 apres un niveau")
+	check(GameState.equip_power(GemData.ORDER[0]), "equipement possible avec budget 1")
+	GameState.grant_gem(GemData.ORDER[0])
+	check(GameState.gem_level(GemData.ORDER[0]) == 2, "niveau 2 au deuxieme gain")
+	check(GameState.pending_choices.has(GemData.ORDER[0]), "choix d'option en attente au niveau 2")
+	GameState.choose_gem_option(GemData.ORDER[0], 1)
+	check(GameState.pending_choices.is_empty(), "plus de choix en attente apres le choix")
+	check(int(GameState.gem_choices[GemData.ORDER[0]]) == 1, "option 2 enregistree")
+	check(GameState.equipped_cost() <= GameState.cost_budget(), "le cout equipe ne depasse jamais le budget")
+	# 3 gemmes max
+	GameState.bonus_budget = 50
+	for i in range(1, 5):
+		GameState.grant_gem(GemData.ORDER[i])
+		GameState.equip_power(GemData.ORDER[i])
+	check(GameState.equipped_powers.size() <= GemData.MAX_EQUIPPED, "3 gemmes equipees au maximum")
+	# le tirage ne redonne jamais une gemme niveau 3
+	for id in GemData.ORDER:
+		GameState.gem_levels[id] = 3
+	GameState.gem_levels[GemData.ORDER[4]] = 2
+	var only_candidate := true
+	for _i in 60:
+		only_candidate = only_candidate and GameState.roll_gem() == GemData.ORDER[4]
+	check(only_candidate, "le tirage ignore les gemmes niveau 3")
+	GameState.gem_levels[GemData.ORDER[4]] = 3
+	check(GameState.roll_gem() == -1, "tout au niveau 3 : aucun tirage")
+	GameState.grant_gem(GemData.ORDER[4])
+	check(GameState.gem_level(GemData.ORDER[4]) == 3, "une gemme ne depasse pas le niveau 3")
+	GameState.reset_for_new_adventure()
+	check(GameState.gem_levels.is_empty() and GameState.bonus_budget == 0 and GameState.pending_choices.is_empty(), "nouvelle aventure : tout est remis a zero")
+
+func test_save_round_trip() -> void:
+	section("Sauvegarde")
+	GameState.reset_for_new_adventure()
+	GameState.complete_level("niveau_1")
+	GameState.bonus_budget = 2
+	GameState.grant_gem(GemData.ORDER[2])
+	GameState.grant_gem(GemData.ORDER[2])
+	GameState.choose_gem_option(GemData.ORDER[2], 1)
+	GameState.equip_power(GemData.ORDER[2])
+	GameState.grant_gem(GemData.ORDER[5])
+	GameState.grant_gem(GemData.ORDER[5]) # choix laisse en attente
+	var before_levels := GameState.gem_levels.duplicate()
+	var before_choices := GameState.gem_choices.duplicate()
+	var before_equipped := GameState.equipped_powers.duplicate()
+	var before_pending := GameState.pending_choices.duplicate()
+	var text := JSON.stringify(GameState.export_save_data())
+	GameState.reset_for_new_adventure()
+	GameState.import_save_data(JSON.parse_string(text))
+	check(GameState.gem_levels == before_levels, "niveaux de gemmes relus a l'identique")
+	check(GameState.gem_choices == before_choices, "choix d'options relus a l'identique")
+	check(GameState.equipped_powers == before_equipped, "gemmes equipees relues a l'identique")
+	check(GameState.pending_choices == before_pending, "choix en attente relus")
+	check(GameState.bonus_budget == 2 and GameState.cost_budget() == 3, "budget relu")
+	for key in GameState.gem_levels:
+		check(typeof(key) == TYPE_INT, "cles de gemmes en entier apres relecture")
+	GameState.reset_for_new_adventure()
+
+## Défauts trouvés à la relecture : ils ne doivent pas revenir.
+func test_review_regressions() -> void:
+	section("Regressions (relecture)")
+	var red: int = GameState.POWER_IDS.RED_MIGHT
+	var dash: int = GameState.POWER_IDS.VIOLET_SHADOW
+	var white: int = GameState.POWER_IDS.WHITE_LIGHT
+	# Monter une gemme équipée ne déséquipe pas les autres avant le choix d'option.
+	GameState.reset_for_new_adventure()
+	GameState.bonus_budget = 3
+	for id in [red, dash, white]:
+		GameState.grant_gem(id)
+		GameState.equip_power(id)
+	check(GameState.equipped_powers.size() == 3 and GameState.equipped_cost() == 3, "3 gemmes niveau 1 pour un budget de 3")
+	GameState.grant_gem(red) # niveau 2 : choix en attente (option 1 = cout 3)
+	check(GameState.equipped_powers.size() == 3, "rien n'est desequipe tant que le choix n'est pas fait")
+	GameState.choose_gem_option(red, 1) # Bouclier, cout 1
+	check(GameState.equipped_powers.size() == 3, "option a cout 1 : les 3 gemmes restent equipees")
+	GameState.grant_gem(dash)
+	GameState.choose_gem_option(dash, 0) # Fantome, cout 3 : depasse
+	check(not GameState.is_power_equipped(dash) and GameState.equipped_powers.size() == 2, "trop cher : c'est la gemme montee qui est retiree, pas les autres")
+	check(GameState.equipped_cost() <= GameState.cost_budget(), "budget respecte")
+	# Sauvegarde abîmée : un choix en attente impossible est ignoré.
+	var data := GameState.export_save_data()
+	data["pending_choices"] = [white, 99]
+	GameState.import_save_data(JSON.parse_string(JSON.stringify(data)))
+	check(GameState.pending_choices.is_empty(), "choix en attente invalides ignores au chargement")
+	# Mode test du menu : la vraie partie est restaurée et jamais sauvegardée.
+	var levels_before := GameState.gem_levels.duplicate()
+	GameState.prepare_dev_vitraux_selection()
+	check(GameState.dev_session and GameState.gem_level(white) == 3, "mode test : gemmes au niveau 3")
+	GameState.clear_dev_combat_modifiers()
+	check(not GameState.dev_session and GameState.gem_levels == levels_before, "sortie du mode test : vraie partie restauree")
+	GameState.reset_for_new_adventure()
+
+# ------------------------------------------------------------------ boss : règle des gemmes
+
+func test_boss_gem_roll() -> void:
+	section("Gemmes du boss")
+	GameState.reset_for_new_adventure()
+	main._start_level("niveau_1")
+	await frames(5)
+	var level: Node = main.current_level
+	for x in range(1, 9):
+		for _i in 150:
+			var gems: Dictionary = level._roll_boss_gems(x)
+			var total := 0
+			for id in gems:
+				var lvl := int(gems[id]["level"])
+				total += lvl
+				if lvl < 1 or lvl > 3:
+					check(false, "niveau %d : gemme de boss hors limites" % x)
+				if not GemData.options(id, lvl).has(gems[id]["opt"]):
+					check(false, "niveau %d : option de boss inconnue" % x)
+			if gems.size() > mini(x + 1, 5):
+				check(false, "niveau %d : trop de types de gemmes (%d)" % [x, gems.size()])
+			if total != x:
+				check(false, "niveau %d : %d niveaux de gemmes au lieu de %d" % [x, total, x])
+		check(true, "regle respectee au niveau %d" % x)
+
+# ------------------------------------------------------------------ joueur : toutes les options
+
+func test_all_gem_options() -> void:
+	section("Toutes les options de gemmes sur le joueur")
+	GameState.reset_for_new_adventure()
+	main._start_level("niveau_1")
+	await frames(8)
+	var p: Node = get_tree().get_nodes_in_group("player")[0]
+	GameState.bonus_budget = 99
+	var tested := 0
+	for id in GemData.ORDER:
+		for lvl in [1, 2, 3]:
+			for c in GemData.options(id, lvl).size():
+				GameState.equipped_powers.clear()
+				GameState.gem_levels[id] = lvl
+				GameState.gem_choices[id] = c
+				if not GameState.unlocked_powers.has(id):
+					GameState.unlocked_powers.append(id)
+				GameState.pending_choices.clear()
+				check(GameState.equip_power(id), "%s niv.%d option %d equipable" % [GemData.gem_name(id), lvl, c + 1])
+				p.global_position = Vector2(1000, 500)
+				p.snap_camera()
+				p.current_health = 3
+				p.invulnerability_timer = 0.0
+				GameState.sandevistan_cooldown_left = 0.0
+				for action in ["jump", "power_primary", "dash", "power_secondary", "sword_throw"]:
+					Input.action_press(action)
+					await frames(2)
+					Input.action_release(action)
+				p._activate_sandevistan()
+				await frames(10)
+				p._activate_sandevistan()
+				p.take_damage(1, p.global_position.x + 5)
+				p.on_enemy_killed()
+				p.on_enemy_killed()
+				p._try_yellow_stomp()
+				p._damage_enemies_around(p.global_position, 300.0, 1)
+				p.gem_status(id)
+				await frames(14)
+				check(p.current_health >= 0 and p.current_health <= 8, "points de vie coherents")
+				check(is_equal_approx(Engine.time_scale, 1.0), "le temps revient a la normale")
+				tested += 1
+	check(tested == 54, "54 options testees (%d)" % tested)
+	GameState.equipped_powers.clear()
+
+# ------------------------------------------------------------------ combat de boss complet
+
+func _enter_arena(p: Node) -> void:
+	p.global_position.x = 4450
+	p.snap_camera()
+	await frames(20)
+
+func test_boss_fight() -> void:
+	section("Combat de boss complet (niveau 1)")
+	GameState.reset_for_new_adventure()
+	main._start_level("niveau_1")
+	await frames(8)
+	var level: Node = main.current_level
+	var p: Node = get_tree().get_nodes_in_group("player")[0]
+	var boss: Node = level.boss_ref
+	check(boss != null and not boss.is_awake(), "le boss dort au debut")
+	check(boss.gems.size() == 1, "boss du niveau 1 : une gemme")
+	check(not boss.apply_hit(-1) and boss.health == boss.max_health, "endormi : aucun degat")
+	GameState.dev_infinite_health = true
+	await _enter_arena(p)
+	check(level.arena_active, "l'arene se ferme")
+	check(boss.is_awake(), "le boss se reveille")
+	check(p.spawn_position.x > 3900.0, "point de reapparition dans l'arene")
+	check(absf(p.camera.get_screen_center_position().x - 4560.0) < 12.0, "camera fixe sur l'arene (a la secousse pres)")
+	var seen := {}
+	for _i in 16:
+		await wait(1.0)
+		seen[boss.last_attack] = true
+	seen.erase("")
+	check(seen.size() >= 2, "le boss varie ses attaques (%s)" % str(seen.keys()))
+	check(boss.global_position.x >= boss.arena_min_x - 1.0 and boss.global_position.x <= boss.arena_max_x + 1.0, "le boss reste dans l'arene")
+	var hits := 0
+	while is_instance_valid(boss) and boss.state != boss.State.DEAD and hits < 300:
+		boss.apply_hit(-1)
+		hits += 1
+	check(hits <= boss.max_health, "le boss meurt en %d coups au plus" % boss.max_health)
+	await wait(1.1)
+	check(not is_instance_valid(boss), "le boss disparait")
+	check(not level.arena_active and level.arena_wall == null, "l'arene se rouvre")
+	var pickups := level.get_children().filter(func(c: Node) -> bool: return c.has_method("interact"))
+	check(pickups.size() == 1, "une gemme apparait")
+	check(not level.level_completed, "la gemme ne peut pas etre ramassee tout de suite")
+	await wait(1.4)
+	check(get_tree().get_nodes_in_group("enemy").is_empty(), "tous les ennemis sont balayes")
+	GameState.dev_infinite_health = false
+	if not level.level_completed and pickups.size() == 1 and is_instance_valid(pickups[0]):
+		p.global_position = pickups[0].global_position
+	await frames(20)
+	check(level.level_completed, "ramasser la gemme termine le niveau")
+	check(GameState.gem_levels.size() == 1, "une gemme gagnee")
+	check(GameState.cost_budget() == 2, "budget : 1 niveau + 1 succes")
+	check(GameState.equipped_powers.size() == 1, "la gemme niveau 1 est equipee d'office")
+	check(GameState.unlocked_levels.has("niveau_2"), "niveau 2 debloque")
+
+func test_death_in_arena() -> void:
+	section("Mort du joueur pendant le boss")
+	GameState.reset_for_new_adventure()
+	main._start_level("niveau_1")
+	await frames(8)
+	var level: Node = main.current_level
+	var p: Node = get_tree().get_nodes_in_group("player")[0]
+	var boss: Node = level.boss_ref
+	var gems_before: Dictionary = boss.gems
+	GameState.dev_infinite_health = true
+	await _enter_arena(p)
+	for _i in 5:
+		boss.apply_hit(-1)
+	GameState.dev_infinite_health = false
+	p.invulnerability_timer = 0.0
+	p.take_damage(99, p.global_position.x + 5)
+	await frames(30)
+	var boss2: Node = level.boss_ref
+	check(p.global_position.x > 3900.0 and p.global_position.x < 4300.0, "reapparition dans l'arene (x=%d)" % int(p.global_position.x))
+	check(p.current_health == 3, "3 coeurs a la reapparition")
+	check(boss2 != boss and is_instance_valid(boss2), "le boss est remplace")
+	check(boss2.health == boss2.max_health, "le boss repart avec toute sa vie")
+	check(boss2.gems == gems_before, "le boss garde les memes gemmes")
+	check(boss2.is_awake() and level.arena_active, "le combat reprend tout de suite")
+	check(GameState.total_deaths == 1, "la mort est comptee")
+	# Mort du joueur pendant l'effondrement du boss : pas de deuxième boss.
+	GameState.dev_infinite_health = true
+	while is_instance_valid(boss2) and boss2.state != boss2.State.DEAD:
+		boss2.apply_hit(-1)
+	check(level.final_boss_defeated, "boss compte comme vaincu des que sa vie tombe a 0")
+	level._respawn_all_enemies()
+	check(get_tree().get_nodes_in_group("boss").size() == 1, "pas de deuxieme boss pendant son effondrement")
+	await wait(1.2)
+	# Sandevistan interdit quand le jeu est figé (écran de victoire, menu).
+	GameState.grant_gem(GameState.POWER_IDS.TIME)
+	GameState.bonus_budget = 5
+	GameState.equip_power(GameState.POWER_IDS.TIME)
+	GameState.sandevistan_cooldown_left = 0.0
+	p.set_physics_process(false)
+	p._activate_sandevistan()
+	check(is_equal_approx(Engine.time_scale, 1.0), "sandevistan refuse quand le jeu est fige")
+	p.set_physics_process(true)
+	GameState.dev_infinite_health = false
+
+func test_boss_with_all_gems() -> void:
+	section("Boss avec les 9 gemmes au niveau 3")
+	GameState.reset_for_new_adventure()
+	main._start_level("niveau_1")
+	await frames(8)
+	var level: Node = main.current_level
+	var p: Node = get_tree().get_nodes_in_group("player")[0]
+	var boss: Node = level.boss_ref
+	var all := {}
+	for id in GemData.ORDER:
+		var opts := GemData.options(id, 3)
+		all[id] = {"level": 3, "opt": opts[randi() % opts.size()]}
+	boss.gems = all
+	GameState.dev_infinite_health = true
+	await _enter_arena(p)
+	for attack_name in ["claw", "dive", "rocks", "cry", "chrono", "guard", "volley", "charge", "hops"]:
+		while boss.state != boss.State.IDLE:
+			await frames(2)
+		boss._start(attack_name)
+		var guard := 0
+		while boss.state == boss.State.ATTACK and guard < 900:
+			await frames(1)
+			guard += 1
+		check(guard < 900, "l'attaque « %s » se termine" % attack_name)
+	check(p.external_slow_timer > 0.0 or p.external_slow > 0.0, "la gemme du Temps du boss ralentit le joueur")
+	check(boss.minions_alive >= 0, "compteur d'invocations coherent")
+	boss._start("guard")
+	await frames(10)
+	var hp: int = boss.health
+	boss.apply_hit(-1)
+	check(boss.health == hp, "en garde : le coup est bloque")
+	GameState.dev_infinite_health = false

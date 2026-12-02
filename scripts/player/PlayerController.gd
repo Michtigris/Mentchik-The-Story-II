@@ -90,6 +90,9 @@ const CAMERA_OFFSET := Vector2(160, -120)  # avant : 300 (joueur trop en arrièr
 const CAMERA_EDGE_MARGIN := 175.0          # ~7 m (25 px = 1 m) : le joueur ne peut pas s'approcher plus des bords
 const CAMERA_SNAP_DISTANCE := 900.0        # au-delà (téléportation, respawn) la caméra se recale direct
 @onready var camera: Camera2D = $Camera2D
+var shake_strength := 0.0
+var shake_time := 0.0
+var shake_duration := 0.0
 var is_attacking := false
 var attack_anim_timer := 0.0
 var was_in_air := false
@@ -194,6 +197,7 @@ func _ready() -> void:
 	sfx_lightning.stream = AudioSynth.make_lightning_sfx()
 	_load_character_animation_folders()
 	add_child(SandevistanHUD.new(self))
+	power_manager.powers_refreshed.connect(_on_gems_changed)
 	camera.top_level = true
 	camera.position_smoothing_enabled = false
 	snap_camera()
@@ -394,6 +398,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_activate_sandevistan()
 
 func _activate_sandevistan() -> void:
+	if not is_physics_processing():
+		return # jeu figé (menu, écran de victoire)
 	if sandevistan_timer > 0.0:
 		_end_sandevistan() # re-appui sur U : annulation
 		return
@@ -432,6 +438,13 @@ func _end_sandevistan() -> void:
 	GameState.sandevistan_cooldown_left = GameState.sandevistan_cooldown_total
 	Engine.time_scale = 1.0
 
+## Secousse de caméra (impacts de boss, coups reçus).
+func shake_camera(strength: float, duration: float) -> void:
+	if strength >= shake_strength or shake_time <= 0.0:
+		shake_strength = strength
+		shake_duration = maxf(0.01, duration)
+		shake_time = duration
+
 func snap_camera() -> void:
 	camera.global_position.x = global_position.x + CAMERA_OFFSET.x
 	camera.global_position.y = global_position.y + CAMERA_OFFSET.y
@@ -445,6 +458,13 @@ func _camera_max_speed() -> float:
 	return run_speed * maxf(ratio, 0.05)
 
 func _update_camera(real_dt: float) -> void:
+	if shake_time > 0.0:
+		shake_time -= real_dt
+		var power := shake_strength * clampf(shake_time / shake_duration, 0.0, 1.0)
+		camera.offset = Vector2(randf_range(-power, power), randf_range(-power, power))
+	else:
+		shake_strength = 0.0
+		camera.offset = Vector2.ZERO
 	var target_x := global_position.x + CAMERA_OFFSET.x
 	var diff := target_x - camera.global_position.x
 	if absf(diff) > CAMERA_SNAP_DISTANCE:
@@ -525,6 +545,13 @@ func _outgoing_damage_multiplier() -> float:
 	var frenzy := 1.0 + power_manager.frenzy_step() * float(frenzy_stacks)
 	return power_manager.black_corruption_attack_bonus() * frenzy * GameState.get_dev_damage_multiplier()
 
+## Gemmes changées en cours de niveau : les cœurs bonus ne restent pas.
+func _on_gems_changed() -> void:
+	var limit := maxi(_heart_cap() + power_manager.white_overheal(), GameState.get_level_start_health())
+	if power_manager.black_heart_cap() > 0:
+		limit = _heart_cap()
+	current_health = mini(current_health, limit)
+
 ## Cœurs max selon les gemmes (3 de base).
 func _heart_cap() -> int:
 	var cap := maxi(1, 3 + power_manager.max_health_bonus())
@@ -533,10 +560,38 @@ func _heart_cap() -> int:
 		cap = mini(cap, black)
 	return cap
 
+## Petit texte d'état d'une gemme équipée, affiché dans le HUD (charges, recharge…).
+func gem_status(power_id: int) -> String:
+	match power_id:
+		POWER_IDS.RED_MIGHT:
+			if power_manager.shield_interval() > 0.0:
+				return "bouclier pret" if shield_timer <= 0.0 else "bouclier %ds" % ceili(shield_timer)
+		POWER_IDS.GREEN_NATURE:
+			return "soin [L] pret" if heal_power_timer <= 0.0 else "soin %ds" % ceili(heal_power_timer)
+		POWER_IDS.VIOLET_SHADOW:
+			var max_charges := int(power_manager.dash_option().get("charges", 1))
+			if max_charges > 1:
+				return "dash %d/%d" % [dash_charges, max_charges]
+			return "dash pret" if dash_charges > 0 else "dash %.1fs" % dash_cooldown_timer
+		POWER_IDS.WHITE_LIGHT:
+			var text := "%d/%d" % [white_kill_counter, power_manager.white_heal_kill_threshold()]
+			if power_manager.has_phoenix():
+				text += "  phenix " + ("utilise" if phoenix_used else "pret")
+			return text
+		POWER_IDS.BLACK_CORRUPTION:
+			if power_manager.frenzy_step() > 0.0:
+				return "frenesie x%d" % frenzy_stacks
+		POWER_IDS.YELLOW_TIME:
+			if stomp_combo > 1:
+				return "combo x%d" % stomp_combo
+		POWER_IDS.BLUE_VISION:
+			return "sauts %d" % jumps_left
+	return ""
+
 ## Réflexion « Riposte » : attaquer renvoie les projectiles ennemis proches.
 func _riposte_projectiles() -> void:
 	for proj in get_tree().get_nodes_in_group("enemy_projectile"):
-		if proj is Node2D and proj.has_method("reflect_by_player") and proj.global_position.distance_to(global_position) <= 130.0:
+		if proj is Node2D and proj.has_method("reflect_by_player") and int(proj.get("reflected_damage")) == 0 and proj.global_position.distance_to(global_position) <= 130.0:
 			proj.reflect_by_player(3, false)
 
 ## Réflexion « Bouclier » : bloque un projectile si le bouclier est prêt.
@@ -571,6 +626,7 @@ func take_damage(amount: int, source_x: float) -> void:
 	current_health -= amount
 	damage_taken_count += 1
 	frenzy_stacks = 0
+	shake_camera(5.0, 0.2)
 	invulnerability_timer = invulnerability_time
 	var knockback_direction := -1.0 if source_x > global_position.x else 1.0
 	velocity.x = knockback_direction * hurt_knockback

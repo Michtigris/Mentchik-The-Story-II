@@ -5,20 +5,22 @@ extends CharacterBody2D
 
 signal boss_dying(pos: Vector2)   # il vient d'éclater : onde de choc, gemme
 signal minion_requested
+signal awakened
+signal death_started              # dès que sa vie tombe à 0 (avant l'effondrement)
+signal phase_changed(new_phase: int)
 
 const POWER_IDS = preload("res://scripts/powers/StainedGlassPower.gd").PowerId
 const GemData = preload("res://scripts/core/GemData.gd")
 const AudioSynth = preload("res://scripts/audio/AudioSynth.gd")
+const UIThemeBuilder = preload("res://scripts/ui/UITheme.gd")
 const PROJECTILE_SCENE = preload("res://scenes/enemies/EnemyProjectile.tscn")
-const FRAMES := [
-	"res://animation/gargouille/gargouille1.webp",
-	"res://animation/gargouille/gargouille2.webp",
-	"res://animation/gargouille/gargouille3.webp",
-	"res://animation/gargouille/gargouille4.webp",
-]
+const Anims = preload("res://scripts/enemies/ColossusAnims.gd")
+const PixelFx = preload("res://scripts/fx/PixelFx.gd")
+const StripSprite = preload("res://scripts/fx/StripSprite.gd")
+const BASE_SCALE := Vector2(2.64, 2.64)   # même taille de pixel que le décor
 const GEM_FACTOR := 0.8          # ses gemmes : -20 % de durée et de recharge
-const STONE := Color(0.78, 0.74, 0.68)
-const BODY_SIZE := Vector2(70, 90)
+const STONE := Color(1, 1, 1)
+const BODY_SIZE := Vector2(80, 116)
 
 enum State { SLEEP, IDLE, ATTACK, RECOVER, DEAD }
 
@@ -56,9 +58,13 @@ var minions_alive := 0
 var ghosted_player := false
 
 var sprite: Sprite2D
-var frames: Array[Texture2D] = []
-var shield: Polygon2D
-var marker: Polygon2D
+var anim_textures: Dictionary = {}   # nom d'animation -> bande d'images
+var anim := ""                       # animation en cours
+var anim_t := 0.0
+var once_anim := ""                  # animation jouée une fois, prioritaire sur l'état
+var dust_timer := 0.0
+var shield: Sprite2D
+var marker: Sprite2D
 var tint := STONE
 var sfx: AudioStreamPlayer
 
@@ -75,23 +81,18 @@ func _ready() -> void:
 	var col := CollisionShape2D.new()
 	col.shape = shape
 	add_child(col)
-	for p in FRAMES:
-		if ResourceLoader.exists(p):
-			var tex := load(p)
-			if tex is Texture2D:
-				frames.append(tex)
+	for anim_name in Anims.ANIMS:
+		anim_textures[anim_name] = load("res://img/colosse/%s.png" % anim_name)
 	sprite = Sprite2D.new()
-	if not frames.is_empty():
-		sprite.texture = frames[0]
-	sprite.scale = Vector2(5.0, 5.0)
-	sprite.position = Vector2(0, -10)
+	sprite.centered = false
+	sprite.offset = -Anims.ORIGIN            # l'origine du sprite = le sol entre ses pieds
+	sprite.position = Vector2(0, BODY_SIZE.y * 0.5)
+	sprite.scale = BASE_SCALE
 	add_child(sprite)
-	shield = Polygon2D.new()
-	var pts := PackedVector2Array()
-	for i in 20:
-		pts.append(Vector2(cos(TAU * i / 20.0), sin(TAU * i / 20.0)) * 78.0)
-	shield.polygon = pts
-	shield.color = Color(1.0, 0.25, 0.25, 0.3)
+	_play("sleep")
+	shield = PixelFx.make("shield", Color(1.0, 0.35, 0.35, 0.85))
+	shield.position = Vector2(0, -10)
+	shield.z_index = 1
 	shield.visible = false
 	add_child(shield)
 	sfx = AudioStreamPlayer.new()
@@ -116,10 +117,14 @@ func is_awake() -> bool:
 func wake() -> void:
 	if state != State.SLEEP:
 		return
-	state = State.IDLE
-	idle_timer = 1.4
-	hit_flash = 0.5
+	state = State.RECOVER   # il se redresse : petit temps avant la première attaque
+	t = 1.1
+	idle_timer = 0.8
 	sfx.play()
+	_play_once("wake")
+	_spawn_ring(global_position, 240.0, Color(1.0, 0.55, 0.2, 0.8))
+	_shake(9.0, 0.5)
+	awakened.emit()
 
 func _player() -> Node2D:
 	return get_tree().get_first_node_in_group("player") as Node2D
@@ -174,7 +179,7 @@ func _physics_process(delta: float) -> void:
 		if is_on_floor() and floor_y == 0.0:
 			floor_y = global_position.y
 	global_position.x = clampf(global_position.x, arena_min_x, arena_max_x)
-	_update_visuals()
+	_update_visuals(delta)
 
 func _idle(delta: float, player: Node2D) -> void:
 	tint = STONE
@@ -272,8 +277,10 @@ func _atk_claw(delta: float, player: Node2D) -> void:
 		var d := player.global_position - global_position
 		if d.x * facing > -20.0 and absf(d.x) <= 165.0 and absf(d.y) <= 95.0:
 			_hurt_player(player, 1)
-		_spawn_ring(global_position + Vector2(facing * 90.0, 10.0), 70.0, Color(1.0, 0.6, 0.25, 0.8))
+		PixelFx.spawn(get_parent(), "slash", global_position + Vector2(facing * 78.0, 4.0), Color.WHITE, facing < 0.0)
+		_shake(4.0, 0.15)
 		_finish(0.9)
+		_play_once("claw_hit")
 
 ## Plongeon : il s'envole et retombe là où tu étais (ombre au sol).
 func _atk_dive(delta: float, player: Node2D) -> void:
@@ -281,7 +288,6 @@ func _atk_dive(delta: float, player: Node2D) -> void:
 	match step:
 		0:
 			tint = Color(1.0, 0.9, 0.4)
-			sprite.scale = Vector2(5.4, 4.5)
 			if t >= (0.22 if quick_hop else 0.45):
 				flying = true
 				fly_from = global_position
@@ -308,7 +314,9 @@ func _atk_dive(delta: float, player: Node2D) -> void:
 				var d := player.global_position - global_position
 				if absf(d.x) <= radius and absf(d.y) <= 100.0:
 					_hurt_player(player, 1 + (1 if has_gem(POWER_IDS.YELLOW_TIME) else 0))
-				_spawn_ring(global_position + Vector2(0, BODY_SIZE.y * 0.5), radius, Color(1.0, 0.9, 0.4, 0.8))
+				_spawn_impact(global_position + Vector2(0, BODY_SIZE.y * 0.5), radius)
+				_play_once("land")
+				_shake(8.0, 0.3)
 				sfx.play()
 				_clear_marker()
 				hops_left -= 1
@@ -339,7 +347,6 @@ func _atk_rocks(delta: float, player: Node2D) -> void:
 func _atk_cry(delta: float, _player_node: Node2D) -> void:
 	t += delta
 	tint = Color(0.8, 0.5, 1.0)
-	sprite.scale = Vector2(5.0 + sin(t * 40.0) * 0.25, 5.0)
 	if t >= 0.7:
 		cries_left -= 1
 		minion_requested.emit()
@@ -379,6 +386,7 @@ func _atk_volley(delta: float, player: Node2D) -> void:
 	var dir := (player.global_position - global_position).normalized()
 	for i in count:
 		_fire(dir.rotated((float(i) - float(count - 1) * 0.5) * 0.22))
+	_play_once("spit")
 	bursts_left -= 1
 	if bursts_left > 0:
 		step = 1
@@ -400,6 +408,10 @@ func _atk_charge(delta: float, player: Node2D) -> void:
 				_next()
 		1:
 			velocity.x = facing * 720.0
+			dust_timer -= delta
+			if dust_timer <= 0.0:
+				dust_timer = 0.1
+				PixelFx.spawn(get_parent(), "impact_small", global_position + Vector2(-facing * 30.0, BODY_SIZE.y * 0.5 - PixelFx.size_of("impact_small").y * 0.5), Color(0.9, 0.86, 0.78, 0.8))
 			var d := player.global_position - global_position
 			if not charge_hit and absf(d.x) <= 62.0 and absf(d.y) <= 80.0:
 				charge_hit = true
@@ -415,77 +427,102 @@ func _atk_charge(delta: float, player: Node2D) -> void:
 
 # ---------------------------------------------------------------- outils
 
+func _shake(strength: float, duration: float) -> void:
+	var player := _player()
+	if player != null and player.has_method("shake_camera"):
+		player.shake_camera(strength, duration)
+
+## Chiffre de dégâts qui s'envole.
+func _spawn_damage_number(amount: int, strong: bool) -> void:
+	var label := Label.new()
+	label.text = str(amount)
+	label.add_theme_font_override("font", UIThemeBuilder.make_menu_title_font())
+	label.add_theme_font_size_override("font_size", 16 if strong else 11)
+	label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3) if strong else Color(1, 1, 1))
+	label.add_theme_color_override("font_outline_color", Color.BLACK)
+	label.add_theme_constant_override("outline_size", 5)
+	label.z_index = 60
+	label.position = global_position + Vector2(randf_range(-30.0, 20.0), -90.0)
+	get_parent().add_child(label)
+	var tw := label.create_tween()
+	tw.parallel().tween_property(label, "position:y", label.position.y - 46.0, 0.6).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(label, "modulate:a", 0.0, 0.6).set_ease(Tween.EASE_IN)
+	tw.tween_callback(label.queue_free)
+
+## Boule de feu (projectile ennemi habillé d'un sprite animé).
 func _fire(dir: Vector2) -> void:
 	var proj := PROJECTILE_SCENE.instantiate()
-	proj.global_position = global_position + Vector2(48.0 * signf(dir.x), -10.0)
+	proj.global_position = global_position + Vector2(52.0 * signf(dir.x), -24.0)
 	proj.direction = dir.normalized()
 	proj.damage = _damage_mult()
 	get_parent().add_child(proj)
+	if proj.has_node("Visual"):
+		proj.get_node("Visual").visible = false
+	var ball := PixelFx.make("fireball")
+	ball.z_index = 0
+	proj.add_child(ball)
+	proj.fx_sprite = ball
 
+## Anneau d'énergie (réveil, changement de phase, gemme du Temps, soin).
 func _spawn_ring(at: Vector2, radius: float, color: Color) -> void:
-	var ring := Line2D.new()
-	var pts := PackedVector2Array()
-	for i in 25:
-		pts.append(Vector2(cos(TAU * i / 24.0), sin(TAU * i / 24.0) * 0.45) * radius)
-	ring.points = pts
-	ring.width = 5.0
-	ring.default_color = color
-	ring.global_position = at
-	ring.scale = Vector2(0.2, 0.2)
-	ring.z_index = 30
-	get_parent().add_child(ring)
-	var tw := ring.create_tween()
-	tw.parallel().tween_property(ring, "scale", Vector2.ONE, 0.22)
-	tw.parallel().tween_property(ring, "modulate:a", 0.0, 0.3)
-	tw.tween_callback(ring.queue_free)
+	var fx_name := "ring_small" if radius < 75.0 else ("ring_medium" if radius < 170.0 else "ring_large")
+	PixelFx.spawn(get_parent(), fx_name, at, color)
+
+## Choc au sol : nuages de poussière qui s'écartent.
+func _spawn_impact(ground_at: Vector2, radius: float) -> void:
+	var fx_name := "impact_large" if radius > 110.0 else "impact_small"
+	PixelFx.spawn(get_parent(), fx_name, ground_at - Vector2(0, PixelFx.size_of(fx_name).y * 0.5), Color(0.92, 0.88, 0.8))
 
 func _show_marker(at: Vector2, radius: float) -> void:
 	_clear_marker()
-	marker = _make_shadow(radius)
-	marker.global_position = at
+	marker = _make_warning(radius)
 	get_parent().add_child(marker)
+	marker.global_position = at
 
 func _clear_marker() -> void:
 	if marker != null and is_instance_valid(marker):
 		marker.queue_free()
 	marker = null
 
-static func _make_shadow(radius: float) -> Polygon2D:
-	var shadow := Polygon2D.new()
-	var pts := PackedVector2Array()
-	for i in 18:
-		pts.append(Vector2(cos(TAU * i / 18.0) * radius, sin(TAU * i / 18.0) * 9.0))
-	shadow.polygon = pts
-	shadow.color = Color(0.9, 0.1, 0.1, 0.45)
-	shadow.z_index = 5
-	return shadow
+## Marque rouge au sol qui annonce où une attaque va tomber.
+static func _make_warning(radius: float) -> Sprite2D:
+	var fx_name := "warning_small" if radius < 60.0 else ("warning_medium" if radius < 125.0 else "warning_large")
+	var warning := PixelFx.make(fx_name, Color(1.0, 0.2, 0.2, 0.85))
+	warning.z_index = 5
+	warning.add_to_group("boss_marker")
+	return warning
 
-## Pierre qui tombe après un délai (ombre d'abord). Ne dépend plus du boss une fois lancée.
+## Pierre qui tombe après un délai (marque au sol d'abord). Ne dépend plus du boss une fois lancée.
 func _spawn_rock(ground_pos: Vector2, delay: float, damage: int) -> void:
 	var parent := get_parent()
-	var shadow := _make_shadow(34.0)
-	shadow.global_position = ground_pos
+	var shadow := _make_warning(34.0)
 	shadow.modulate.a = 0.0
 	parent.add_child(shadow)
-	var rock := Polygon2D.new()
-	rock.polygon = PackedVector2Array([Vector2(-18, -12), Vector2(-6, -22), Vector2(14, -16), Vector2(20, 2), Vector2(8, 18), Vector2(-14, 14)])
-	rock.color = Color(0.56, 0.52, 0.43)
-	rock.global_position = ground_pos + Vector2(0, -620.0)
+	shadow.global_position = ground_pos
+	var rock := Sprite2D.new()
+	rock.texture = load("res://img/fx/rock.png")
+	rock.hframes = 3
+	rock.frame = randi() % 3
+	rock.scale = Vector2(PixelFx.PIXEL, PixelFx.PIXEL)
 	rock.z_index = 20
 	parent.add_child(rock)
+	rock.global_position = ground_pos + Vector2(0, -620.0)
 	var tw := rock.create_tween()
-	tw.tween_property(shadow, "modulate:a", 1.0, 0.2).set_delay(delay)
+	tw.tween_property(shadow, "modulate:a", 0.85, 0.2).set_delay(delay)
 	tw.tween_interval(0.55)
-	tw.tween_property(rock, "global_position", ground_pos + Vector2(0, -16.0), 0.32).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	tw.tween_property(rock, "global_position", ground_pos + Vector2(0, -20.0), 0.32).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 	tw.parallel().tween_property(rock, "rotation", 2.5, 0.32)
 	tw.tween_callback(func() -> void:
 		var player := rock.get_tree().get_first_node_in_group("player") as Node2D
-		if player != null and absf(player.global_position.x - ground_pos.x) <= 44.0 and player.global_position.y > ground_pos.y - 110.0 and player.has_method("take_damage"):
+		if player != null and absf(player.global_position.x - ground_pos.x) <= 44.0 and player.global_position.y > ground_pos.y - 110.0 and player.has_method("take_damage") and player.is_physics_processing():
 			player.take_damage(damage, ground_pos.x)
 		shadow.queue_free()
+		# La pierre éclate en morceaux.
+		var burst := PixelFx.spawn(rock.get_parent(), "rock_break", ground_pos)
+		if burst != null:
+			burst.position.y -= PixelFx.size_of("rock_break").y * 0.5
+		rock.queue_free()
 	)
-	tw.tween_property(rock, "modulate:a", 0.0, 0.25)
-	tw.tween_callback(rock.queue_free)
 
 # ---------------------------------------------------------------- dégâts
 
@@ -505,6 +542,7 @@ func apply_hit(_power_id: int, force_kill: bool = false) -> bool:
 		damage *= 2
 	health -= damage
 	hit_flash = 0.14
+	_spawn_damage_number(damage, state == State.RECOVER)
 	var new_phase := 0
 	if health <= int(max_health * 0.33):
 		new_phase = 2
@@ -513,6 +551,10 @@ func apply_hit(_power_id: int, force_kill: bool = false) -> bool:
 	if new_phase > phase:
 		phase = new_phase
 		cries_left = 1 + (1 if has_gem(POWER_IDS.WHITE_LIGHT) else 0)
+		if health > 0:
+			_spawn_ring(global_position, 200.0, Color(1.0, 0.3, 0.2, 0.85))
+			_shake(7.0, 0.35)
+			phase_changed.emit(phase)
 	if health <= 0:
 		_die()
 		return true
@@ -533,60 +575,116 @@ func _die() -> void:
 	shield.visible = false
 	_clear_marker()
 	remove_from_group("enemy")
-	# 1) Il s'effondre.
-	var tw := create_tween()
-	tw.tween_property(sprite, "rotation", facing * -1.45, 0.55).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
-	tw.parallel().tween_property(sprite, "position", Vector2(0, 24), 0.55).set_ease(Tween.EASE_IN)
-	tw.parallel().tween_property(sprite, "modulate", Color(0.5, 0.48, 0.45), 0.55)
-	tw.tween_interval(0.25)
+	death_started.emit()
+	# 1) Il vacille, tombe à genoux et s'effondre (animation « death »).
+	once_anim = ""
+	_play("death")
 	# 2) Il éclate en morceaux.
+	var tw := create_tween()
+	tw.tween_interval(0.95)
 	tw.tween_callback(_shatter)
 
 func _shatter() -> void:
 	var parent := get_parent()
-	var origin := global_position + Vector2(0, 20)
-	for i in 26:
-		var shard := Polygon2D.new()
-		var s := randf_range(6.0, 16.0)
-		shard.polygon = PackedVector2Array([Vector2(-s, -s * 0.6), Vector2(s * 0.7, -s), Vector2(s, s * 0.5), Vector2(-s * 0.4, s)])
-		shard.color = [Color(0.67, 0.62, 0.52), Color(0.56, 0.52, 0.43), Color(0.4, 0.37, 0.3)][i % 3]
-		shard.global_position = origin + Vector2(randf_range(-40, 40), randf_range(-40, 20))
+	var ground := global_position + Vector2(facing * 40.0, BODY_SIZE.y * 0.5)
+	var origin := ground + Vector2(0, -30)
+	var shard_texture: Texture2D = load("res://img/fx/shard.png")
+	for i in 30:
+		var shard := Sprite2D.new()
+		shard.texture = shard_texture
+		shard.hframes = 4
+		shard.frame = i % 4
+		shard.scale = Vector2(PixelFx.PIXEL, PixelFx.PIXEL)
 		shard.z_index = 25
 		parent.add_child(shard)
+		shard.global_position = origin + Vector2(randf_range(-70, 70), randf_range(-30, 20))
 		var angle := randf_range(-PI, 0.0)
-		var target := shard.global_position + Vector2(cos(angle), sin(angle)) * randf_range(90.0, 260.0)
+		var target := shard.global_position + Vector2(cos(angle), sin(angle)) * randf_range(90.0, 280.0)
 		var tw := shard.create_tween()
 		tw.tween_property(shard, "global_position", target, 0.45).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
 		tw.parallel().tween_property(shard, "rotation", randf_range(-6.0, 6.0), 0.9)
-		tw.tween_property(shard, "global_position", Vector2(target.x, origin.y + 26.0), 0.4).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+		tw.tween_property(shard, "global_position", Vector2(target.x, ground.y - 8.0), 0.4).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 		tw.tween_property(shard, "modulate:a", 0.0, 0.5)
 		tw.tween_callback(shard.queue_free)
+	_spawn_impact(ground, 150.0)
 	sprite.visible = false
 	sfx.reparent(parent)
 	sfx.finished.connect(sfx.queue_free)
 	sfx.play()
+	_shake(14.0, 0.7)
 	boss_dying.emit(origin)
 	queue_free()
 
+func _exit_tree() -> void:
+	_clear_marker() # pas de marque de plongeon oubliée au sol
+
 # ---------------------------------------------------------------- visuel
 
-func _update_visuals() -> void:
-	if state == State.DEAD:
+func _play(anim_name: String) -> void:
+	if anim == anim_name:
 		return
-	if not frames.is_empty():
-		var speed := 3.0 if state == State.SLEEP else 8.0
-		sprite.texture = frames[int(anim_time * speed) % frames.size()]
-	sprite.flip_h = facing < 0.0
-	if not (state == State.ATTACK and (attack == "dive" or attack == "cry")):
-		sprite.scale = sprite.scale.lerp(Vector2(5.0, 5.0), 0.25)
-	var color := tint
+	anim = anim_name
+	anim_t = 0.0
+	sprite.texture = anim_textures[anim_name]
+	sprite.hframes = int(Anims.ANIMS[anim_name]["frames"])
+	sprite.frame = 0
+
+## Joue une animation une fois, en priorité sur celle de l'état (coup de griffe, atterrissage…).
+func _play_once(anim_name: String) -> void:
+	anim = ""
+	_play(anim_name)
+	once_anim = anim_name
+
+## Animation qui correspond à ce que fait le boss.
+func _state_anim() -> String:
+	match state:
+		State.SLEEP:
+			return "sleep"
+		State.IDLE:
+			return "walk" if absf(velocity.x) > 5.0 else "idle"
+		State.RECOVER:
+			return "recover"
+		State.ATTACK:
+			match attack:
+				"claw":
+					return "claw_ready"
+				"dive":
+					return ["jump_ready", "jump_up", "hover", "fall"][clampi(step, 0, 3)]
+				"rocks", "cry", "chrono":
+					return "roar"
+				"guard":
+					return "guard"
+				"volley":
+					return "inhale"
+				"charge":
+					return "charge_ready" if step == 0 else "charge"
+	return "idle"
+
+func _update_visuals(delta: float) -> void:
+	if state != State.DEAD:
+		if once_anim != "":
+			var once: Dictionary = Anims.ANIMS[once_anim]
+			if anim_t * float(once["fps"]) >= float(once["frames"]):
+				once_anim = ""
+		if once_anim == "":
+			_play(_state_anim())
+	var info: Dictionary = Anims.ANIMS[anim]
+	anim_t += delta
+	var index := int(anim_t * float(info["fps"]))
+	var count := int(info["frames"])
+	sprite.frame = index % count if bool(info["loop"]) else mini(index, count - 1)
+	sprite.scale = Vector2(BASE_SCALE.x * (1.0 if facing >= 0.0 else -1.0), BASE_SCALE.y)
+	if state == State.DEAD:
+		sprite.modulate = Color(1, 1, 1).lerp(Color(0.6, 0.6, 0.66), clampf(anim_t / 0.7, 0.0, 1.0))
+		return
+	# La couleur annonce l'attaque (jaune : plongeon, orange : griffe, violet : charge…).
+	var color := Color(1, 1, 1).lerp(tint, 0.32)
 	if state == State.SLEEP:
-		color = Color(0.42, 0.42, 0.44)
-	elif state == State.RECOVER:
-		color = Color(1.0, 0.98, 0.9) if int(anim_time * 10.0) % 2 == 0 else STONE
+		color = Color(0.62, 0.64, 0.72)
+	elif state == State.RECOVER and once_anim == "":
+		color = Color(1.25, 1.2, 1.05) if int(anim_time * 10.0) % 2 == 0 else Color(1, 1, 1)
 	elif _raging():
-		color = color.lerp(Color(0.5, 0.2, 0.7), 0.5)
+		color = color.lerp(Color(0.7, 0.3, 0.9), 0.45)
 	if hit_flash > 0.0:
-		color = Color(1.6, 0.6, 0.6)
+		color = Color(1.8, 0.7, 0.7)
 	sprite.modulate = color
-	shield.scale = Vector2.ONE * (1.0 + 0.05 * sin(anim_time * 12.0))

@@ -9,6 +9,7 @@ var reflection_cooldown := 0.0
 var reflected_damage := 0     # > 0 : renvoyé par le joueur, blesse les ennemis
 var reflected_pierce := false
 var hit_targets: Dictionary = {}
+var fx_sprite: Node2D          # habillage animé (boule de feu du boss), orienté dans le sens du tir
 
 func _ready() -> void:
 	add_to_group("enemy_projectile")
@@ -18,6 +19,8 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	reflection_cooldown = maxf(0.0, reflection_cooldown - delta)
+	if fx_sprite != null:
+		fx_sprite.rotation = direction.angle()
 	var time_scale := 1.0
 	var player := get_tree().get_first_node_in_group("player")
 	if player != null and player.has_node("PowerManager"):
@@ -58,6 +61,8 @@ func _on_body_entered(body: Node) -> void:
 
 ## Renvoyé par le joueur : repart en arrière et blesse les ennemis.
 func reflect_by_player(reflect_damage: int, pierce: bool) -> void:
+	if reflected_damage > 0:
+		return # déjà renvoyé : on ne le retourne pas vers le joueur
 	direction = -direction
 	life_time = maxf(life_time, 1.5)
 	reflected_damage = maxi(1, reflect_damage)

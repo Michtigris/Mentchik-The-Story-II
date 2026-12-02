@@ -1,77 +1,78 @@
-# Les Eclats de Chartres - Base jouable Godot 4
+# Mentchik The Story II
 
-Base 2D plateforme/aventure avec hub, niveau jouable, systeme de vitraux, UI d'equipement et sauvegarde.
+Jeu de plateforme / action 2D (Godot 4.2.2). Suite de Mentchik The Story : gemmes à niveaux, sandevistan et boss de fin de niveau.
 
-## Lancement
+## Lancer le jeu
 
-1. Ouvrir le dossier dans Godot 4.2+.
-2. Lancer la scene principale `res://scenes/main/Main.tscn` (definie dans `project.godot`).
-3. Tester:
-   - `A/D`: deplacement
-   - `Q` ou `A`: gauche (selon clavier)
-   - `Fleches gauche/droite`: deplacement alternatif
-   - `Espace`: saut (double saut si Vitrail Orange equipe)
-   - `Shift`: dash
-   - `J`: utiliser pouvoir principal / attaquer
-   - `E`: interagir (recuperer fragment)
-   - `I`: ouvrir/fermer l'equipement
-   - `1..8`: equiper/desequiper les vitraux de la liste
-   - `Entree`: entrer dans le niveau depuis le hub
-   - `Echap`: retour au hub
+- **Jouer** : `build/Mentchik The Story II_vNN.exe` (le numéro le plus grand).
+- **Ouvrir dans Godot** : double-clic sur `Ouvrir dans Godot.bat`, puis F5.
+- **Nouvel .exe** : `export_next.ps1`. **Version web** : `tools/export_web.ps1`.
 
-## Structure du projet
+## Touches
 
-- `scripts/core`
-  - `GameState.gd`: progression, inventaire vitraux, slots, events
-  - `SaveSystem.gd`: sauvegarde JSON dans `user://save_game.json`
-- `scripts/player`
-  - `PlayerController.gd`: mouvement, saut, dash, interaction
-- `scripts/powers`
-  - `StainedGlassPower.gd`: definition des IDs de vitraux
-  - `PowerManager.gd`: activation des effets de vitraux equipes
-- `scripts/enemies`
-  - `EnemyBase.gd`: IA patrouille simple + degats/faiblesses
-  - `ShadowEnemy.gd`: ennemi faible a certains vitraux
-- `scripts/interactables`
-  - `BreakableWall.gd`: obstacle cassable via Rouge
-  - `InvisiblePlatform.gd`: visible avec Bleu
-  - `FragmentPickup.gd`: fragment principal du niveau
-- `scripts/ui`
-  - `EquipmentUI.gd`: interface equipement vitraux (slots 2 puis 3)
-- `scripts/main`
-  - `Main.gd`: hub cathedrale + chargement du niveau
-- `scripts/levels`
-  - `LevelController.gd`: logique locale de niveau
+| Touche | Action |
+|---|---|
+| Q / D ou flèches | Se déplacer |
+| Espace | Sauter |
+| J | Tir |
+| K | Onde (aura) |
+| H | Grenade |
+| L | Pouvoir secondaire (soin de la gemme verte) |
+| Shift | Dash (gemme violette) |
+| U | Sandevistan (gemme du Temps), U à nouveau pour annuler |
+| S / bas en l'air | Plongée (Écrasement « Météore ») |
+| I | Menu des gemmes |
+| Échap | Retour au hub |
 
-- `scenes/main/Main.tscn`: hub + conteneur de niveau + UI
-- `scenes/player/Player.tscn`: personnage jouable
-- `scenes/levels/Level_VieilleVille.tscn`: niveau jouable de base
-- `scenes/enemies/ShadowEnemy.tscn`: ennemi de base
-- `scenes/interactables/*.tscn`: objets puzzle/collecte
-- `scenes/ui/EquipmentUI.tscn`: menu equipement
+## Gemmes
 
-## Ce qui est implemente
+- 9 gemmes, 3 niveaux chacune. Niveau 1 : un effet. Niveau 2 : choix entre 2 options. Niveau 3 : choix entre 3. Le choix est définitif pour la partie.
+- À la fin de chaque niveau, le boss lâche une gemme au hasard : elle se débloque, ou monte d'un niveau si tu l'as déjà. Une gemme niveau 3 ne retombe plus.
+- 3 gemmes équipées au maximum, et la somme de leurs coûts ne doit pas dépasser le **budget** : +1 par niveau terminé, +1 par succès (finir le niveau sans mourir, ou battre le boss sans prendre de coup).
 
-- Hub principal cathedrale avec progression visible
-- 1 niveau jouable (Vieille ville)
-- Joueur fonctionnel: deplacement, saut, dash, interaction
-- 3 vitraux jouables:
-  - Bleu: revele plateformes invisibles
-  - Rouge: casse les murs destructibles
-  - Orange: boost dash + double saut
-- UI equipement avec limite de slots
-- Systeme de sauvegarde progression
-- Ennemi simple + faiblesse de vitrail
+| Gemme | Niveau 1 |
+|---|---|
+| Temps (turquoise) | Sandevistan : ralentit le monde |
+| Impulsion (rose) | +1 saut en l'air, révèle les plateformes invisibles |
+| Réflexion (rouge) | Tes tirs renvoient les projectiles ennemis |
+| Tir croisé (orange) | Tire aussi derrière toi |
+| Accélération (verte) | Course et recharges plus rapides, soin |
+| Écrasement (jaune) | Retomber sur un ennemi le blesse |
+| Dash (violette) | Débloque le dash |
+| Régénération (blanche) | Soin en tuant des ennemis |
+| Corruption (noire) | Dégâts x2, mais 1 cœur |
 
-## Extension rapide vers la version complete
+Toutes les valeurs (effets, durées, coûts) sont dans `scripts/core/GemData.gd`.
 
-- Ajouter de nouvelles scenes de zones:
-  - `BordsEure`, `Souterrains`, `ZoneCorrompue`, `ZoneNaturelle`
-- Ajouter des classes derivees pour les autres vitraux:
-  - Temps, Ombre, Lumiere, Nature, Corruption
-- Ajouter boss par zone:
-  - heriter de `EnemyBase.gd` avec patterns specifiques
-- Ajouter synergies:
-  - verifier paires de vitraux dans `PowerManager.gd`
-- Ajouter feedback visuel/sonore:
-  - particles, shader glow, AudioStreamPlayer2D
+## Boss
+
+- Niveaux 1 à 7 : le **Colosse Gargouille**. Niveau 8 : **BOZ**.
+- Le boss du niveau x reçoit x+1 types de gemmes (5 max), puis x tirages parmi eux (niveau 3 max), avec une option au hasard. Ses gemmes ont -20 % de durée et de recharge.
+- Chaque attaque est annoncée (couleur, ombre rouge au sol). Après une attaque, il clignote : il prend double dégâts.
+- Si tu meurs, tu réapparais dans l'arène et le boss repart avec toute sa vie.
+
+## Code
+
+| Fichier | Rôle |
+|---|---|
+| `scripts/core/GemData.gd` | Données des gemmes (niveaux, options, coûts) |
+| `scripts/core/GameState.gd` | Progression, budget, tirage, sauvegarde |
+| `scripts/powers/PowerManager.gd` | Effets des gemmes équipées |
+| `scripts/player/PlayerController.gd` | Joueur, sandevistan, caméra |
+| `scripts/core/SandevistanTime.gd` | Parts de ralenti (joueur, recharges, munitions, caméra) |
+| `scripts/enemies/BossColossus.gd` | Boss : attaques, phases, mort |
+| `scripts/levels/LevelController.gd` | Niveau, arène, barre de vie du boss, récompense |
+| `scripts/ui/` | Menu des gemmes, choix d'option, HUD |
+
+## Tests
+
+- `tools/run_tests.ps1` : tests automatiques (données, budget, sauvegarde, combat de boss complet, toutes les options de gemmes). Environ 1 minute.
+- `tools/run_balance.ps1` : un bot combat le boss de chaque niveau sans gemme et affiche la durée et les coups reçus. Environ 10 minutes.
+
+Les deux utilisent une sauvegarde de test : la vraie partie n'est jamais modifiée.
+
+## Images générées
+
+- `tools/make_platform_texture.py` → `img/plateforme.png`
+- `tools/make_crate_texture.py` → `img/caisse.png`, `img/caisse_relief.png`
+- `tools/make_colossus_sprites.py` → `img/colosse/`

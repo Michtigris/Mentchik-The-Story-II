@@ -84,15 +84,15 @@ const GEMS := {
 	POWER_IDS.GREEN_NATURE: {
 		"name": "Accélération", "color": Color(0.38, 0.95, 0.45),
 		"levels": [
-			[{"name": "Accélération", "desc": "Course +35 %, recharges -30 %. K : rend 1 cœur.", "cost": 1, "speed": 1.35, "cd": 0.7}],
+			[{"name": "Accélération", "desc": "Course +35 %, recharges -30 %. L : rend 1 cœur (25 s).", "cost": 1, "speed": 1.35, "cd": 0.7}],
 			[
-				{"name": "Sprint", "desc": "Course +50 %, recharges -15 %.", "cost": 2, "speed": 1.5, "cd": 0.85},
-				{"name": "Flux", "desc": "Course +15 %, recharges -45 %.", "cost": 2, "speed": 1.15, "cd": 0.55},
+				{"name": "Sprint", "desc": "Course +50 %, recharges -15 %. L : soin.", "cost": 2, "speed": 1.5, "cd": 0.85},
+				{"name": "Flux", "desc": "Course +15 %, recharges -45 %. L : soin.", "cost": 2, "speed": 1.15, "cd": 0.55},
 			],
 			[
-				{"name": "Éclair", "desc": "Course +70 %, recharges -15 %, mais -1 cœur max.", "cost": 2, "speed": 1.7, "cd": 0.85, "max_hp": -1},
-				{"name": "Flux+", "desc": "Course +15 %, recharges -60 %.", "cost": 3, "speed": 1.15, "cd": 0.4},
-				{"name": "Équilibre", "desc": "Course +40 %, recharges -40 %.", "cost": 3, "speed": 1.4, "cd": 0.6},
+				{"name": "Éclair", "desc": "Course +70 %, recharges -15 %, mais -1 cœur max. L : soin.", "cost": 2, "speed": 1.7, "cd": 0.85, "max_hp": -1},
+				{"name": "Flux+", "desc": "Course +15 %, recharges -60 %. L : soin.", "cost": 3, "speed": 1.15, "cd": 0.4},
+				{"name": "Équilibre", "desc": "Course +40 %, recharges -40 %. L : soin.", "cost": 3, "speed": 1.4, "cd": 0.6},
 			],
 		],
 	},

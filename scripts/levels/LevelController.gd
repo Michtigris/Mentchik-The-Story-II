@@ -34,6 +34,7 @@ var breakable_wall_scene := preload("res://scenes/interactables/BreakableWall.ts
 var fragment_scene := preload("res://scenes/interactables/FragmentPickup.tscn")
 var boss_boz_scene := preload("res://scenes/enemies/BossBOZ.tscn")
 const BossColossus = preload("res://scripts/enemies/BossColossus.gd")
+const PixelFx = preload("res://scripts/fx/PixelFx.gd")
 
 # --- Arène du boss de fin de niveau ---
 const ARENA_LEFT := 3920.0       # bord gauche de l'arène (= bord de l'écran quand la caméra est en butée)
@@ -89,6 +90,7 @@ var enemy_upgrade_stacks := {
 }
 var owned_shard_texture: Texture2D
 var owned_shard_container: HFlowContainer
+var gem_status_labels: Dictionary = {}   # id de gemme -> Label du HUD
 var power_shard_colors := {
 	GameState.POWER_IDS.BLUE_VISION: Color(0.45, 0.75, 1.0, 1.0),
 	GameState.POWER_IDS.RED_MIGHT: Color(1.0, 0.35, 0.35, 1.0),
@@ -227,6 +229,7 @@ func _process(delta: float) -> void:
 	if player_ref == null or not is_instance_valid(player_ref):
 		return
 	_update_boss_arena()
+	_refresh_gem_status()
 	var hp: int = int(player_ref.get("current_health"))
 	var max_hp: int = int(player_ref.get("max_health"))
 	if intro_timer <= 0.0 and death_message_timer <= 0.0:
@@ -339,6 +342,8 @@ func _register_enemy_spawn(scene: PackedScene, pos: Vector2) -> void:
 	enemy_spawn_defs.append({"scene": scene, "pos": pos})
 
 func _respawn_all_enemies() -> void:
+	if final_boss_defeated:
+		return # le boss est vaincu : plus rien ne réapparaît
 	for enemy in get_tree().get_nodes_in_group("enemy"):
 		if enemy != null and enemy.get_parent() == self:
 			enemy.queue_free()
@@ -425,11 +430,12 @@ func _spawn_colossus() -> void:
 	var floor_top := float($Ground.global_position.y) - 40.0
 	var boss := BossColossus.new()
 	boss.setup(level_index, boss_gems)
-	boss.position = Vector2(BOSS_SPAWN_X, floor_top - 46.0)
+	boss.position = Vector2(BOSS_SPAWN_X, floor_top - BossColossus.BODY_SIZE.y * 0.5 - 1.0)
 	boss.arena_min_x = ARENA_LEFT + 50.0
 	boss.arena_max_x = ARENA_RIGHT - 50.0
 	add_child(boss)
-	boss.boss_dying.connect(_on_colossus_dying)
+	boss.boss_dying.connect(_on_boss_dying)
+	boss.death_started.connect(func() -> void: final_boss_defeated = true)
 	boss.minion_requested.connect(_spawn_boss_minions.bind(boss))
 	boss_ref = boss
 	if arena_active:
@@ -462,9 +468,9 @@ func _start_arena() -> void:
 	# Point de réapparition dans l'arène : pas besoin de refaire tout le niveau.
 	player_ref.spawn_position = Vector2(ARENA_LEFT + 150.0, player_ref.spawn_position.y)
 	player_ref.damage_taken_count = 0
-	boss_ref.wake()
-	hint_label.text = "%s !" % boss_ref.boss_name
-	intro_timer = 2.5
+	if boss_ref.has_method("wake"):
+		boss_ref.wake()
+	_show_banner(String(boss_ref.boss_name), Color(1.0, 0.82, 0.55))
 
 func _end_arena() -> void:
 	arena_active = false
@@ -529,34 +535,23 @@ func _spawn_boss_minions(boss: Node) -> void:
 		minion.tree_exited.connect(_on_boss_minion_gone)
 
 func _on_boss_minion_gone() -> void:
-	if boss_ref != null and is_instance_valid(boss_ref):
+	if not is_inside_tree() or is_queued_for_deletion():
+		return # le niveau est en train d'être quitté
+	if boss_ref != null and is_instance_valid(boss_ref) and boss_ref.is_inside_tree() and not boss_ref.is_queued_for_deletion():
 		boss_ref.on_minion_died()
 
 ## Le boss vient d'éclater : onde de choc qui balaie tous les ennemis, puis la gemme apparaît.
-func _on_colossus_dying(pos: Vector2) -> void:
+func _on_boss_dying(pos: Vector2) -> void:
 	final_boss_defeated = true
 	boss_ref = null
 	_end_arena()
 	_play_vitrail_reward_sound()
 	# Onde de choc
-	var ring := Line2D.new()
-	var pts := PackedVector2Array()
-	for i in 41:
-		pts.append(Vector2(cos(TAU * i / 40.0), sin(TAU * i / 40.0)) * 60.0)
-	ring.points = pts
-	ring.width = 8.0
-	ring.default_color = Color(1.0, 0.95, 0.8, 0.9)
-	ring.position = pos
-	ring.z_index = 40
-	add_child(ring)
-	var rtw := ring.create_tween()
-	rtw.parallel().tween_property(ring, "scale", Vector2(24, 24), 0.9).set_ease(Tween.EASE_OUT)
-	rtw.parallel().tween_property(ring, "modulate:a", 0.0, 0.9)
-	rtw.tween_callback(ring.queue_free)
+	PixelFx.spawn(self, "ring_huge", pos, Color(1.0, 0.95, 0.8))
 	# Les ennemis se désagrègent quand l'onde les atteint.
 	for enemy in get_tree().get_nodes_in_group("enemy"):
 		if enemy is Node2D and enemy.get_parent() == self:
-			_disintegrate(enemy, pos.distance_to(enemy.global_position) / 1500.0)
+			_disintegrate(enemy, pos.distance_to(enemy.global_position) / 900.0)
 	for projectile in get_tree().get_nodes_in_group("enemy_projectile"):
 		projectile.queue_free()
 	_spawn_level_fragment(pos + Vector2(0, -30.0))
@@ -592,10 +587,14 @@ func _spawn_final_boss() -> void:
 	add_child(boss)
 	if boss.has_signal("boss_defeated"):
 		boss.boss_defeated.connect(_on_final_boss_defeated)
+	boss_ref = boss
+	_build_boss_bar(boss)
 
 func _on_final_boss_defeated() -> void:
-	final_boss_defeated = true
-	_spawn_level_fragment(Vector2(4870, 420))
+	var pos := Vector2(4870, 420)
+	if boss_ref != null and is_instance_valid(boss_ref):
+		pos = boss_ref.global_position
+	_on_boss_dying(pos)
 
 func _compute_enemy_upgrade_stacks(current_level: int) -> Dictionary:
 	var stacks := {
@@ -770,30 +769,80 @@ func _resolve_heart_texture() -> Texture2D:
 					return tex
 	return null
 
+## HUD en haut à droite : gemmes équipées (nom, niveau, état), puis les autres en petit.
 func _update_owned_vitraux() -> void:
+	owned_list_label.visible = false
 	if owned_shard_container == null:
-		owned_list_label.text = ""
 		return
 	for child in owned_shard_container.get_children():
 		child.queue_free()
-	if GameState.unlocked_powers.is_empty():
-		owned_list_label.visible = false
-		return
-	owned_list_label.visible = false
-	for power_id in GameState.unlocked_powers:
+	gem_status_labels.clear()
+	for power_id in GameState.equipped_powers:
+		var pid := int(power_id)
+		var chip := HBoxContainer.new()
+		chip.add_theme_constant_override("separation", 4)
 		var icon := TextureRect.new()
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		icon.custom_minimum_size = Vector2(34, 34)
+		icon.custom_minimum_size = Vector2(30, 30)
 		icon.texture = owned_shard_texture
-		var pid := int(power_id)
 		icon.modulate = GemData.gem_color(pid)
+		chip.add_child(icon)
+		var label := Label.new()
+		label.add_theme_font_size_override("font_size", 13)
+		label.add_theme_color_override("font_color", GemData.gem_color(pid).lightened(0.3))
+		label.add_theme_color_override("font_outline_color", Color.BLACK)
+		label.add_theme_constant_override("outline_size", 4)
+		chip.add_child(label)
+		owned_shard_container.add_child(chip)
+		gem_status_labels[pid] = label
+	for power_id in GameState.unlocked_powers:
+		var pid := int(power_id)
 		if GameState.is_power_equipped(pid):
-			icon.modulate.a = 1.0
-			icon.scale = Vector2(1.18, 1.18)
-		else:
-			icon.modulate.a = 0.65
+			continue
+		var icon := TextureRect.new()
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.custom_minimum_size = Vector2(20, 20)
+		icon.texture = owned_shard_texture
+		icon.modulate = GemData.gem_color(pid)
+		icon.modulate.a = 0.45
 		owned_shard_container.add_child(icon)
+	_refresh_gem_status()
+
+func _refresh_gem_status() -> void:
+	for pid in gem_status_labels:
+		var label: Label = gem_status_labels[pid]
+		if not is_instance_valid(label):
+			continue
+		var text := "%s %d" % [String(GameState.gem_option(pid).get("name", GemData.gem_name(pid))), GameState.gem_level(pid)]
+		if player_ref != null and is_instance_valid(player_ref) and player_ref.has_method("gem_status"):
+			var status: String = player_ref.gem_status(pid)
+			if status != "":
+				text += "  " + status
+		label.text = text
+
+## Grand titre au centre de l'écran (arrivée du boss…).
+func _show_banner(text: String, color: Color) -> void:
+	var banner := Label.new()
+	banner.text = text
+	banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	banner.add_theme_font_override("font", UIThemeBuilder.make_menu_title_font())
+	banner.add_theme_font_size_override("font_size", 34)
+	banner.add_theme_color_override("font_color", color)
+	banner.add_theme_color_override("font_outline_color", Color.BLACK)
+	banner.add_theme_constant_override("outline_size", 10)
+	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	banner.modulate.a = 0.0
+	$UILayer.add_child(banner)
+	banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
+	banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	banner.position.y -= 110.0
+	var tw := banner.create_tween()
+	tw.tween_property(banner, "modulate:a", 1.0, 0.25)
+	tw.tween_interval(1.6)
+	tw.tween_property(banner, "modulate:a", 0.0, 0.6)
+	tw.tween_callback(banner.queue_free)
 
 func _setup_owned_shard_ui() -> void:
 	if not ResourceLoader.exists("res://img/shard.png"):

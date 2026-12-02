@@ -71,7 +71,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if event is InputEventKey and event.pressed:
-		var number: int = int(event.keycode - KEY_1)
+		var number := -1
+		if event.physical_keycode >= KEY_1 and event.physical_keycode <= KEY_9:
+			number = int(event.physical_keycode - KEY_1)
+		elif event.keycode >= KEY_KP_1 and event.keycode <= KEY_KP_9:
+			number = int(event.keycode - KEY_KP_1)
 		if number >= 0 and number <= 8:
 			_toggle_by_index(number)
 
