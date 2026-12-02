@@ -1105,6 +1105,13 @@ func test_level_recap() -> void:
 	check(ui._equipment_key() == "I", "la touche du menu des Vitraux est lue dans les reglages (I)")
 	var LC = load("res://scripts/levels/LevelController.gd")
 	check(LC.stars_for(0, 10) == 1 and LC.stars_for(600, 10) == 2 and LC.stars_for(1019, 10) == 2 and LC.stars_for(1020, 10) == 3, "etoiles : 1 niveau fini, 2 a la moitie du score de reference, 3 a 85 %")
+	var bridge = LC.new()
+	bridge.level_index = 4
+	check(bridge.bridge_style() == 0 and bridge._stone("slab") == LC.PLATFORM_TEXTURE, "niveaux 1 a 4 : le pont de calcaire")
+	bridge.level_index = 5
+	check(bridge.bridge_style() == 1 and bridge._stone("slab") != LC.PLATFORM_TEXTURE and bridge._stone_tint() == Color(1, 1, 1, 1), "niveaux 5 a 8 : le pont d'ardoise, dalles assorties, sans la teinte rouge")
+	check(bridge._ground_texture().get_size() == LC.GROUND_TEXTURE.get_size(), "le pont d'ardoise a le meme gabarit que le premier")
+	bridge.free()
 	var got := {"replay": 0, "next": 0}
 	ui.replay_pressed.connect(func() -> void: got["replay"] += 1)
 	ui.next_pressed.connect(func() -> void: got["next"] += 1)

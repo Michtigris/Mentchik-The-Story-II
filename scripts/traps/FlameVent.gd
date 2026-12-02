@@ -22,6 +22,7 @@ const MOUTHS := [-20.0, 8.0]     # les deux grilles, du fond du tablier vers le 
 const LIP_ROW := 7                # img/trou.png : à partir de cette ligne, c'est le rebord avant
 const FOOT_Y := 9.0               # le pied du jet, caché derrière ce rebord
 
+var grid_texture: Texture2D        # la grille, dans la pierre du pont (fixée par le niveau avant l'ajout)
 var power := 1                    # 0 faible, 1 moyenne, 2 forte (fixée par le niveau avant l'ajout)
 var flame_height := BASE_HEIGHT * 1.4
 var time := 0.0                   # décalage de départ : toutes les bouches ne s'allument pas ensemble
@@ -35,7 +36,7 @@ var enemy_tick := 0.5             # les flammes brûlent aussi les ennemis : 0,2
 func _ready() -> void:
 	z_index = -4                  # derrière les personnages
 	add_to_group("flame_vent")
-	var texture: Texture2D = load("res://img/trou.png")
+	var texture: Texture2D = grid_texture if grid_texture != null else load("res://img/trou.png")
 	for i in MOUTHS.size():
 		var front := i == MOUTHS.size() - 1
 		var grid := Sprite2D.new()

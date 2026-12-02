@@ -75,6 +75,14 @@ const PLATFORM_TEXTURE = preload("res://img/plateforme.png")
 const FRAGILE_TEXTURE = preload("res://img/plateforme_fragile.png")
 const PEDESTAL_TEXTURE = preload("res://img/socle.png")
 const PEDESTAL_TOP_TEXTURE = preload("res://img/socle_dessus.png")
+## Le second pont (niveaux 5 a 8) : ardoise gris-bleu, arches brisees. Meme gabarit que le premier.
+const SLATE_FROM_LEVEL := 5
+const BRIDGE_STYLES := [
+	{"ground": GROUND_TEXTURE, "slab": PLATFORM_TEXTURE, "fragile": FRAGILE_TEXTURE, "pedestal": PEDESTAL_TEXTURE, "pedestal_top": PEDESTAL_TOP_TEXTURE,
+		"vent": preload("res://img/trou.png")},
+	{"ground": preload("res://img/sol_2.png"), "slab": preload("res://img/plateforme_2.png"), "fragile": preload("res://img/plateforme_fragile_2.png"),
+		"pedestal": preload("res://img/socle_2.png"), "pedestal_top": preload("res://img/socle_dessus_2.png"), "vent": preload("res://img/trou_2.png")},
+]
 const FlameVent = preload("res://scripts/traps/FlameVent.gd")
 const FallingPlatform = preload("res://scripts/traps/FallingPlatform.gd")
 const TiltPlatform = preload("res://scripts/traps/TiltPlatform.gd")
@@ -354,7 +362,7 @@ func _add_platform(pos: Vector2, width: float) -> void:
 	# Dalle de pierre (img/plateforme.png, palette du pont), même taille de pixel que le sol.
 	var px_scale := get_viewport_rect().size.y * GROUND_SPRITE_VIEWPORT_FRACTION / maxf(1.0, float(GROUND_TEXTURE.get_height()))
 	var visual := NinePatchRect.new()
-	visual.texture = PLATFORM_TEXTURE
+	visual.texture = _stone("slab")
 	visual.patch_margin_left = 8
 	visual.patch_margin_right = 8
 	visual.axis_stretch_horizontal = NinePatchRect.AXIS_STRETCH_MODE_TILE
@@ -362,8 +370,7 @@ func _add_platform(pos: Vector2, width: float) -> void:
 	visual.scale = Vector2(px_scale, px_scale)
 	visual.position = Vector2(-width * 0.5, -10.0)
 	visual.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var danger := _danger_intensity()
-	visual.modulate = Color(lerpf(1.0, 1.2, danger), lerpf(1.0, 0.55, danger), lerpf(1.0, 0.55, danger), 1.0)
+	visual.modulate = _stone_tint()
 	_add_slab_shadow(visual)
 	platform.add_child(visual)
 	bridge_nodes.append(visual)
@@ -381,8 +388,7 @@ func _make_slab(width: float, texture: Texture2D) -> NinePatchRect:
 	visual.scale = Vector2(px_scale, px_scale)
 	visual.position = Vector2(-width * 0.5, -10.0)
 	visual.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var danger := _danger_intensity()
-	visual.modulate = Color(lerpf(1.0, 1.2, danger), lerpf(1.0, 0.55, danger), lerpf(1.0, 0.55, danger), 1.0)
+	visual.modulate = _stone_tint()
 	_add_slab_shadow(visual)
 	return visual
 
@@ -413,7 +419,7 @@ func _add_pedestal(x: float, width: float, height: float, floor_top: float, soli
 		collision.position = Vector2(0.0, (height - 10.0) * 0.5)
 		body.add_child(collision)
 	var visual := NinePatchRect.new()
-	visual.texture = PEDESTAL_TEXTURE
+	visual.texture = _stone("pedestal")
 	visual.patch_margin_left = 8
 	visual.patch_margin_right = 8
 	visual.patch_margin_top = 8
@@ -426,7 +432,7 @@ func _add_pedestal(x: float, width: float, height: float, floor_top: float, soli
 		visual.size = Vector2(width, height) / px_scale
 		visual.position = Vector2(-width * 0.5, PEDESTAL_DEPTH)
 		var top := NinePatchRect.new()
-		top.texture = PEDESTAL_TOP_TEXTURE
+		top.texture = _stone("pedestal_top")
 		top.patch_margin_left = 8
 		top.patch_margin_right = 8
 		top.patch_margin_top = 8
@@ -437,7 +443,7 @@ func _add_pedestal(x: float, width: float, height: float, floor_top: float, soli
 		top.position = Vector2(-width * 0.5, -PEDESTAL_BACK)
 		top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		top.z_index = -3                      # sous les personnages : ils marchent dessus
-		top.modulate = Color(lerpf(1.0, 1.2, _danger_intensity()), lerpf(1.0, 0.55, _danger_intensity()), lerpf(1.0, 0.55, _danger_intensity()), 1.0)
+		top.modulate = _stone_tint()
 		body.add_child(top)
 		bridge_nodes.append(top)
 	else:
@@ -446,8 +452,7 @@ func _add_pedestal(x: float, width: float, height: float, floor_top: float, soli
 	visual.scale = Vector2(px_scale, px_scale)
 	visual.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visual.z_index = 2 if solid else -3      # le bloc barre tout le tablier : il passe devant les personnages
-	var danger := _danger_intensity()
-	visual.modulate = Color(lerpf(1.0, 1.2, danger), lerpf(1.0, 0.55, danger), lerpf(1.0, 0.55, danger), 1.0)
+	visual.modulate = _stone_tint()
 	if solid:
 		visual.modulate = visual.modulate.darkened(0.12)     # la face avant, moins éclairée que le dessus
 	body.add_child(visual)
@@ -458,6 +463,7 @@ func _add_pedestal(x: float, width: float, height: float, floor_top: float, soli
 ## `power` : 0 faible, 1 moyenne, 2 forte ; -1 = tirée au sort à la création du niveau.
 func _add_flame_vent(x: float, floor_top: float, phase: float = 0.0, power: int = -1) -> void:
 	var vent := FlameVent.new()
+	vent.grid_texture = _stone("vent")
 	vent.power = power if power >= 0 else randi() % 3
 	vent.position = Vector2(x, floor_top + 8.0)
 	vent.time = phase
@@ -467,7 +473,7 @@ func _add_flame_vent(x: float, floor_top: float, phase: float = 0.0, power: int 
 func _add_falling_platform(pos: Vector2, width: float) -> void:
 	var platform := FallingPlatform.new()
 	platform.position = pos
-	platform.setup(width, _make_slab(width, FRAGILE_TEXTURE))
+	platform.setup(width, _make_slab(width, _stone("fragile")))
 	add_child(platform)
 
 ## Dalle fixée à gauche sur une colonne, qui bascule vers la droite. `left` : la charnière.
@@ -475,7 +481,7 @@ func _add_tilt_platform(left: Vector2, width: float, floor_top: float) -> void:
 	_add_pedestal(left.x - 6.0, 44.0, floor_top - left.y - 10.0, floor_top, false)   # la colonne qui la porte
 	var platform := TiltPlatform.new()
 	platform.position = left
-	platform.setup(width, _make_slab(width, PLATFORM_TEXTURE))
+	platform.setup(width, _make_slab(width, _stone("slab")))
 	add_child(platform)
 
 ## Ce qui remplit le niveau entre les ennemis : marches vers les dalles hautes, bouches à feu,
@@ -1516,13 +1522,29 @@ func _build_bg_tiles() -> void:
 
 ## Le pont, avec son parapet repoussé dans la brume du fond : il est derrière le tablier, les dalles
 ## basses et les ennemis qui passent devant doivent s'en détacher.
-static var hazed_ground: ImageTexture
+static var hazed_grounds := {}        # un pont embrume par style
 const RAIL_ROWS := 24                 # img/sol.png : les lignes du parapet, au-dessus du tablier
 const RAIL_HAZE := Color(0.42, 0.5, 0.54)
 
+## 0 : le pont de calcaire clair (niveaux 1 a 4). 1 : le pont d'ardoise (niveaux 5 a 8).
+func bridge_style() -> int:
+	return 1 if level_index >= SLATE_FROM_LEVEL else 0
+
+## La texture d'un element de pierre ("slab", "fragile", "pedestal", "pedestal_top") dans la pierre du pont.
+func _stone(part: String) -> Texture2D:
+	return BRIDGE_STYLES[bridge_style()][part]
+
+## La teinte de la pierre : le pont clair rougit avec le danger, l'ardoise reste froide (sinon elle vire au rose).
+func _stone_tint() -> Color:
+	if bridge_style() == 1:
+		return Color(1, 1, 1, 1)
+	var danger := _danger_intensity()
+	return Color(lerpf(1.0, 1.2, danger), lerpf(1.0, 0.55, danger), lerpf(1.0, 0.55, danger), 1.0)
+
 func _ground_texture() -> Texture2D:
-	if hazed_ground == null:
-		var image := GROUND_TEXTURE.get_image()
+	var style := bridge_style()
+	if not hazed_grounds.has(style):
+		var image: Image = BRIDGE_STYLES[style]["ground"].get_image()
 		image.convert(Image.FORMAT_RGBA8)
 		for y in mini(RAIL_ROWS, image.get_height()):
 			for x in image.get_width():
@@ -1531,8 +1553,8 @@ func _ground_texture() -> Texture2D:
 					var hazed := c.lerp(RAIL_HAZE, 0.42)
 					hazed.a = c.a
 					image.set_pixel(x, y, hazed)
-		hazed_ground = ImageTexture.create_from_image(image)
-	return hazed_ground
+		hazed_grounds[style] = ImageTexture.create_from_image(image)
+	return hazed_grounds[style]
 
 func _danger_intensity() -> float:
 	return clampf(float(level_index - 1) / float(GameState.MAX_LEVEL - 1), 0.0, 1.0)
@@ -1593,8 +1615,9 @@ func _apply_level_visual_intensity() -> void:
 	if has_node("Background"):
 		var base := Color(0.06, 0.08, 0.16, 1)
 		$Background.color = Color(lerpf(base.r, 0.16, danger), lerpf(base.g, 0.03, danger), lerpf(base.b, 0.05, danger), 1.0)
+	# Le pont clair rougit avec le danger ; l'ardoise reste froide (sinon elle vire au rose).
 	for spr in ground_sprites:
-		spr.modulate = Color(lerpf(1.0, 1.2, danger), lerpf(1.0, 0.55, danger), lerpf(1.0, 0.55, danger), 1.0)
+		spr.modulate = _stone_tint()
 
 func _add_progressive_enemy_spawns(floor_top: float) -> void:
 	var extra_ground_positions: Array[Vector2] = [
