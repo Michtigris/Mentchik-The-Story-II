@@ -60,6 +60,7 @@ func _ready() -> void:
 	await test_traps()
 	await test_random_corridor()
 	await test_shot_blockers()
+	await test_restart_prompt()
 	await test_tutorial()
 	GameState.reset_for_new_adventure()
 	print("")
@@ -276,6 +277,32 @@ func test_shot_blockers() -> void:
 	p.snap_camera()
 	await frames(3)
 	check(p._shot_blocked(Vector2(310.0, floor_top - 21.0)), "un bloc entre le joueur et sa cible : le coup ne passe pas")
+	main._return_to_hub()
+	await frames(4)
+
+func test_restart_prompt() -> void:
+	section("Deux morts en moins de 5 s : maintenir R pour recommencer")
+	GameState.reset_for_new_adventure()
+	GameState.dev_infinite_health = false
+	main._start_level("niveau_1")
+	await frames(8)
+	var level: Node = main.current_level
+	level._on_player_respawned()
+	await frames(2)
+	check(level.restart_prompt == null or not level.restart_prompt.visible, "une seule mort : pas d'invite")
+	level.last_death_ms = Time.get_ticks_msec() - 6000
+	level._on_player_respawned()
+	await frames(2)
+	check(level.restart_prompt == null or not level.restart_prompt.visible, "deux morts espacees de plus de 5 s : pas d'invite")
+	level._on_player_respawned()
+	await frames(2)
+	check(level.restart_prompt != null and level.restart_prompt.visible, "deux morts en moins de 5 s : l'invite R apparait")
+	level.restart_key_forced = true
+	await wait(0.6)
+	check(main.current_level == level and level.restart_prompt.fill > 0.3 and level.restart_prompt.fill < 0.8, "R maintenu 0,6 s : la jauge est a moitie, rien ne repart")
+	await wait(1.0)
+	await wait(1.2)
+	check(main.current_level != level and main.current_level != null, "R maintenu 1,2 s : le niveau recommence")
 	main._return_to_hub()
 	await frames(4)
 

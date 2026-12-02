@@ -105,6 +105,59 @@ var bridge_nodes: Array[CanvasItem] = []
 var procedural := not OS.has_environment("MENTCHIK_TEST")
 var corridor_nodes: Array[Node] = []     # tout ce que le couloir a posé : à libérer avant de le refaire
 var corridor_seed := 0
+# Deux morts en moins de 5 s : on propose de recommencer le niveau (maintenir R pendant 1,2 s).
+const RESTART_WINDOW_MS := 5000
+const RESTART_HOLD := 1.2
+var last_death_ms := -1000000
+var restart_prompt: RestartPrompt
+var restart_hold := 0.0
+var restart_until_ms := 0
+var restart_tick_ms := 0
+var restart_key_forced := false     # tests : comme si R etait maintenu
+
+## Touche R dans un carré, la jauge fait le tour et se remplit tant qu'on maintient.
+class RestartPrompt extends Control:
+	const SIDE := 44.0
+	const RING := 5.0
+	var fill := 0.0
+	var font: Font = preload("res://fonts/PressStart2P-Regular.ttf")
+	var text_font: Font = preload("res://fonts/NotoSans-Regular.ttf")
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _draw() -> void:
+		var total := SIDE + 2.0 * (RING + 3.0)
+		var o := RING + 3.0
+		var inner := Rect2(Vector2(o, o), Vector2(SIDE, SIDE))
+		draw_rect(inner, Color(0.1, 0.1, 0.14, 0.75))
+		draw_rect(inner, Color(0.9, 0.9, 0.95, 0.9), false, 1.0)
+		var h := RING * 0.5
+		var a := h
+		var b := total - h
+		var mid := total * 0.5
+		var path := [Vector2(mid, a), Vector2(b, a), Vector2(b, b), Vector2(a, b), Vector2(a, a), Vector2(mid, a)]
+		draw_polyline(PackedVector2Array(path), Color(0, 0, 0, 0.5), RING)
+		if fill > 0.0:                                        # portion de la jauge, dans le sens horaire
+			var lengths: Array = []
+			var whole := 0.0
+			for i in path.size() - 1:
+				lengths.append(path[i].distance_to(path[i + 1]))
+				whole += lengths[i]
+			var left := whole * clampf(fill, 0.0, 1.0)
+			var part := PackedVector2Array([path[0]])
+			for i in lengths.size():
+				if left >= lengths[i]:
+					part.append(path[i + 1])
+					left -= lengths[i]
+				else:
+					part.append(path[i].lerp(path[i + 1], left / lengths[i]))
+					break
+			if part.size() >= 2:
+				draw_polyline(part, Color(1.0, 0.82, 0.3), RING)
+		var ts := font.get_string_size("R", HORIZONTAL_ALIGNMENT_LEFT, -1, 20)
+		draw_string(font, Vector2(mid - ts.x * 0.5, mid + 9.0), "R", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(1, 1, 1))
+		var pos := Vector2(total + 12.0, mid + 8.0)
+		draw_string_outline(text_font, pos, "Recommencer", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, 6, Color(0.02, 0.02, 0.06))
+		draw_string(text_font, pos, "Recommencer", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(1, 1, 1))
 var enemy_upgrade_stacks := {
 	"health": 0,
 	"move_speed": 0,
@@ -233,6 +286,7 @@ func setup_for_player(player: Node2D, requested_level_index: int = 1) -> void:
 
 func _process(delta: float) -> void:
 	time_accum += delta
+	_update_restart_prompt()
 	if camera_ref != null:
 		camera_ref.global_position.y = locked_camera_y
 	_update_bg_parallax()
@@ -605,7 +659,42 @@ func _respawn_all_enemies() -> void:
 	elif level_index < GameState.MAX_LEVEL and not final_boss_defeated:
 		_spawn_colossus()
 
+## Affiche / met à jour l'invite « R : recommencer ». Temps réel : elle marche aussi pendant un ralenti.
+func _update_restart_prompt() -> void:
+	var now := Time.get_ticks_msec()
+	var dt := float(now - restart_tick_ms) / 1000.0
+	restart_tick_ms = now
+	if restart_prompt == null or not restart_prompt.visible:
+		return
+	if Input.is_key_pressed(KEY_R) or restart_key_forced:
+		restart_hold += dt
+	else:
+		restart_hold = maxf(0.0, restart_hold - dt * 2.0)
+	restart_prompt.fill = restart_hold / RESTART_HOLD
+	restart_prompt.queue_redraw()
+	if restart_hold >= RESTART_HOLD:
+		restart_prompt.visible = false
+		restart_hold = 0.0
+		request_replay.emit()
+	elif now > restart_until_ms and restart_hold <= 0.0:
+		restart_prompt.visible = false
+
+func _show_restart_prompt() -> void:
+	if restart_prompt == null:
+		restart_prompt = RestartPrompt.new()
+		restart_prompt.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		restart_prompt.position = Vector2(18.0, get_viewport_rect().size.y - 150.0)
+		$UILayer.add_child(restart_prompt)
+	restart_hold = 0.0
+	restart_prompt.fill = 0.0
+	restart_prompt.visible = true
+	restart_until_ms = Time.get_ticks_msec() + 12000
+
 func _on_player_respawned() -> void:
+	var now_ms := Time.get_ticks_msec()
+	if now_ms - last_death_ms < RESTART_WINDOW_MS and not final_boss_defeated:
+		_show_restart_prompt()
+	last_death_ms = now_ms
 	# Mort pendant le boss : retour au début du niveau, l'arène se rouvre et le boss se rendort.
 	if arena_active:
 		_end_arena()
