@@ -49,7 +49,7 @@ Toutes les valeurs (effets, durées, coûts) sont dans `scripts/core/GemData.gd`
 - Niveaux 1 à 7 : le **Colosse Gargouille**. Niveau 8 : **BOZ**.
 - Le boss du niveau x reçoit x+1 types de gemmes (5 max), puis x tirages parmi eux (niveau 3 max), avec une option au hasard. Ses gemmes ont -20 % de durée et de recharge.
 - Chaque attaque est annoncée (couleur, ombre rouge au sol). Après une attaque, il clignote : il prend double dégâts.
-- Si tu meurs, tu réapparais dans l'arène et le boss repart avec toute sa vie.
+- Si tu meurs, tu repars du début du niveau : l'arène se rouvre et le boss se rendort avec toute sa vie (et les mêmes gemmes).
 
 ## Code
 

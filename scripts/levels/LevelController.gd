@@ -357,6 +357,9 @@ func _respawn_all_enemies() -> void:
 		_spawn_colossus()
 
 func _on_player_respawned() -> void:
+	# Mort pendant le boss : retour au début du niveau, l'arène se rouvre et le boss se rendort.
+	if arena_active:
+		_end_arena()
 	_respawn_all_enemies()
 	death_message_timer = 1.4
 
@@ -465,8 +468,6 @@ func _start_arena() -> void:
 	add_child(arena_wall)
 	if camera_ref != null:
 		camera_ref.limit_left = int(ARENA_LEFT)
-	# Point de réapparition dans l'arène : pas besoin de refaire tout le niveau.
-	player_ref.spawn_position = Vector2(ARENA_LEFT + 150.0, player_ref.spawn_position.y)
 	player_ref.damage_taken_count = 0
 	if boss_ref.has_method("wake"):
 		boss_ref.wake()

@@ -254,7 +254,7 @@ func test_boss_fight() -> void:
 	await _enter_arena(p)
 	check(level.arena_active, "l'arene se ferme")
 	check(boss.is_awake(), "le boss se reveille")
-	check(p.spawn_position.x > 3900.0, "point de reapparition dans l'arene")
+	check(p.spawn_position.x < 300.0, "le point de reapparition reste au debut du niveau")
 	check(absf(p.camera.get_screen_center_position().x - 4560.0) < 12.0, "camera fixe sur l'arene (a la secousse pres)")
 	var seen := {}
 	for _i in 16:
@@ -304,12 +304,15 @@ func test_death_in_arena() -> void:
 	p.take_damage(99, p.global_position.x + 5)
 	await frames(30)
 	var boss2: Node = level.boss_ref
-	check(p.global_position.x > 3900.0 and p.global_position.x < 4300.0, "reapparition dans l'arene (x=%d)" % int(p.global_position.x))
+	check(p.global_position.x < 300.0, "reapparition au debut du niveau (x=%d)" % int(p.global_position.x))
 	check(p.current_health == 3, "3 coeurs a la reapparition")
 	check(boss2 != boss and is_instance_valid(boss2), "le boss est remplace")
 	check(boss2.health == boss2.max_health, "le boss repart avec toute sa vie")
 	check(boss2.gems == gems_before, "le boss garde les memes gemmes")
-	check(boss2.is_awake() and level.arena_active, "le combat reprend tout de suite")
+	check(not boss2.is_awake() and not level.arena_active and level.arena_wall == null, "l'arene se rouvre et le boss se rendort")
+	check(p.camera.limit_left < 0, "la camera n'est plus bloquee sur l'arene")
+	await _enter_arena(p)
+	check(boss2.is_awake() and level.arena_active, "le combat reprend en revenant dans l'arene")
 	check(GameState.total_deaths == 1, "la mort est comptee")
 	# Mort du joueur pendant l'effondrement du boss : pas de deuxième boss.
 	GameState.dev_infinite_health = true
