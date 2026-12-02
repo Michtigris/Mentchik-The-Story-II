@@ -276,7 +276,7 @@ func _start_tutorial() -> void:
 	current_level.add_child(player)
 	current_level.setup_for_player(player)
 	current_level.finished.connect(_on_tutorial_finished)
-	_play_level_music()
+	_play_level_music(true)
 	await _iris(true, Vector2(0.25, 0.7))
 
 ## Fin du tutoriel : l'iris se referme sur Mentchik, puis s'ouvre sur le menu.
@@ -886,9 +886,28 @@ func _toggle_menu_panel(target_panel: Panel) -> void:
 	_hide_all_menu_panels()
 	target_panel.visible = should_open
 
+var level_stream: AudioStream
+var meadow_stream: AudioStream
+
+## Une musique déposée dans le dossier audio/ du projet (menu.ogg, menu.mp3 ou menu.wav) remplace celle du menu.
+func _custom_music(base_name: String) -> AudioStream:
+	for ext in ["ogg", "mp3", "wav"]:
+		var path := "res://audio/%s.%s" % [base_name, ext]
+		if ResourceLoader.exists(path):
+			var stream: AudioStream = load(path)
+			if stream is AudioStreamOggVorbis or stream is AudioStreamMP3:
+				stream.loop = true
+			elif stream is AudioStreamWAV:
+				stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			return stream
+	return null
+
 func _configure_audio_streams() -> void:
-	menu_music.stream = AudioSynth.make_menu_music()
-	level_music.stream = AudioSynth.make_level_music()
+	var custom_menu := _custom_music("menu")
+	menu_music.stream = custom_menu if custom_menu != null else AudioSynth.make_menu_music()
+	level_stream = AudioSynth.make_level_music()
+	meadow_stream = AudioSynth.make_meadow_music()
+	level_music.stream = level_stream
 	menu_music.pitch_scale = 1.0
 	level_music.pitch_scale = 1.0
 	ui_click_sfx.stream = AudioSynth.make_ui_open()
@@ -905,9 +924,11 @@ func _stop_menu_music() -> void:
 	if menu_music.playing:
 		menu_music.stop()
 
-func _play_level_music() -> void:
-	if level_music.playing:
+func _play_level_music(meadow: bool = false) -> void:
+	var wanted := meadow_stream if meadow else level_stream
+	if level_music.playing and level_music.stream == wanted:
 		return
+	level_music.stream = wanted
 	level_music.play()
 
 func _stop_level_music() -> void:
