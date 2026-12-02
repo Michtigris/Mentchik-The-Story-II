@@ -244,6 +244,7 @@ static func all_entries() -> Array:
 func _ready() -> void:
 	add_to_group("enemy")
 	add_to_group("boss")
+	z_index = 35   # le boss passe devant les effets d'attaque (lave, marques, ondes, anneaux)
 	var shape := RectangleShape2D.new()
 	shape.size = BODY_SIZE
 	var col := CollisionShape2D.new()
