@@ -9,10 +9,10 @@ const SKINS := {
 	"impulsion": "COLOSSE AILÉ",
 	"reflexion": "COLOSSE MIROIR",
 	"tir": "COLOSSE BICÉPHALE",
-	"acceleration": "COLOSSE VÉLOCE",
+	"acceleration": "MOLOSSE DE PIERRE",
 	"ecrasement": "COLOSSE TITAN",
 	"dash": "COLOSSE FAUCHEUR",
-	"regeneration": "COLOSSE BLANC",
+	"regeneration": "COLOSSE DE MARBRE",
 	"corruption": "COLOSSE DÉMON"
 }
 const ANIMS := {

@@ -118,6 +118,15 @@ const ABILITIES := {
 	],
 }
 
+## Vitesse de marche selon l'apparence : le buste de marbre n'a pas de jambes, il se traîne avec ses bras.
+const SKIN_WALK_SPEED := {
+	"regeneration": 0.22,
+	"ecrasement": 0.8,
+	"acceleration": 1.4,
+	"impulsion": 1.15,
+	"dash": 1.2,
+}
+
 enum State { SLEEP, IDLE, ATTACK, RECOVER, DEAD }
 
 var boss_name := "COLOSSE"
@@ -366,7 +375,7 @@ func _idle(delta: float, player: Node2D) -> void:
 		return
 	var dx := player.global_position.x - global_position.x
 	facing = 1.0 if dx >= 0.0 else -1.0
-	velocity.x = facing * 70.0 * _speed_mult() if absf(dx) > 170.0 else 0.0
+	velocity.x = facing * 70.0 * _speed_mult() * float(SKIN_WALK_SPEED.get(skin, 1.0)) if absf(dx) > 170.0 else 0.0
 	idle_timer -= delta
 	if idle_timer <= 0.0 and is_on_floor():
 		_choose_attack(player)

@@ -4,8 +4,11 @@ Le boss est un pantin : torse, tête(s), bras, jambes, ailes, queue. Chaque imag
 d'animation est une pose (angles des membres), dessinée en pixels sans lissage,
 avec contour noir et ombrage par pièce (lumière en haut à gauche).
 
-Il existe une apparence par gemme (SKINS) : pierre, carrure, ailes, cornes, détails.
-La gemme principale du boss choisit son apparence dans le jeu.
+Il existe une apparence par gemme (SKINS), avec une vraie silhouette à chacune :
+bras flottant, bras-canon, bras-bouclier, bras-lames, quatre bras, quatre pattes,
+pas de jambes (bloc de marbre non sculpté), pattes d'oiseau, deux têtes, tête plate…
+La pierre reste naturelle (gris, beige, marbre, obsidienne) ; la couleur de la gemme
+n'apparaît qu'en touches : yeux, rune, mousse, cristaux, tranchant des lames.
 
 Sortie : img/boss/<apparence>/<animation>.png (bandes horizontales d'images 128 x 104)
          scripts/enemies/ColossusAnims.gd (animations + liste des apparences)
@@ -29,7 +32,7 @@ CLEAR = (0, 0, 0, 0)
 
 
 def make_ramp(dark, light, steps=7):
-    """7 tons de pierre du plus sombre au plus clair."""
+    """7 tons du plus sombre au plus clair."""
     out = []
     for i in range(steps):
         t = (i / (steps - 1)) ** 0.9
@@ -37,30 +40,44 @@ def make_ramp(dark, light, steps=7):
     return out
 
 
-# Une apparence par gemme. bulk = carrure, wing = taille des ailes (0 = pas d'ailes),
-# leg = longueur des jambes, fist = taille des poings, horns / back / rune = détails.
+# Une apparence par gemme.
+#   body : "biped", "quad" (quatre pattes), "block" (pas de jambes : socle de pierre brute)
+#   legs : "normal", "bird" (longues pattes fines)
+#   arm  : "normal", "float" (avant-bras détaché qui flotte), "cannon", "shield", "blade"
+#   head : "normal", "flat" (large et plate), "beak", "long" (museau de molosse)
 SKINS = {
-    "temps": dict(title="COLOSSE DU TEMPS", dark=(20, 40, 48), light=(190, 226, 224), glow=(64, 235, 210), core=(214, 255, 246),
-                  bulk=0.9, wing=0.8, leg=1.08, fist=6, horns="swept", back="shards", rune="hourglass", tail=1.0),
-    "impulsion": dict(title="COLOSSE AILÉ", dark=(46, 34, 56), light=(234, 214, 234), glow=(255, 110, 190), core=(255, 224, 242),
-                      bulk=0.88, wing=1.45, leg=1.0, fist=6, horns="short", back=None, rune="diamond", tail=1.2),
-    "reflexion": dict(title="COLOSSE MIROIR", dark=(28, 34, 52), light=(222, 232, 246), glow=(255, 70, 60), core=(255, 214, 196),
-                      bulk=1.0, wing=0.7, leg=1.0, fist=7, horns="crown", back="plates", rune="ring", tail=0.9),
-    "tir": dict(title="COLOSSE BICÉPHALE", dark=(46, 32, 26), light=(226, 202, 170), glow=(255, 150, 40), core=(255, 236, 170),
-                bulk=1.05, wing=0.85, leg=1.0, fist=7, horns="classic", back="spikes", rune="cross", tail=1.0, heads=2),
-    "acceleration": dict(title="COLOSSE VÉLOCE", dark=(24, 40, 30), light=(196, 224, 188), glow=(110, 240, 110), core=(224, 255, 214),
-                         bulk=0.8, wing=0.95, leg=1.22, fist=5, horns="swept", back=None, rune="arrow", tail=1.4),
-    "ecrasement": dict(title="COLOSSE TITAN", dark=(50, 38, 22), light=(238, 216, 150), glow=(255, 224, 70), core=(255, 250, 200),
-                       bulk=1.28, wing=0.0, leg=0.92, fist=10, horns="short", back="boulders", rune="diamond", tail=0.7),
-    "dash": dict(title="COLOSSE FAUCHEUR", dark=(22, 20, 46), light=(178, 172, 224), glow=(190, 120, 255), core=(238, 220, 255),
-                 bulk=0.9, wing=0.0, leg=1.12, fist=6, horns="blade", back="fin", rune="arrow", tail=1.7),
-    "regeneration": dict(title="COLOSSE BLANC", dark=(92, 98, 112), light=(252, 252, 254), glow=(255, 226, 120), core=(255, 252, 226),
-                         bulk=1.0, wing=0.9, leg=1.0, fist=7, horns="antler", back="crystals", rune="ring", tail=1.0),
-    "corruption": dict(title="COLOSSE DÉMON", dark=(10, 8, 14), light=(128, 116, 140), glow=(255, 46, 104), core=(255, 190, 210),
-                       bulk=1.08, wing=1.2, leg=1.0, fist=8, horns="demon", back="spikes", rune="cross", tail=1.5),
+    "temps": dict(title="COLOSSE DU TEMPS", dark=(52, 54, 60), light=(206, 208, 206), glow=(64, 235, 210), core=(214, 255, 246),
+                  bulk=0.92, wing=0.75, leg=1.05, fist=7, horns="swept", back="shards", rune="hourglass", tail=1.0,
+                  arm="float", head="normal"),
+    "impulsion": dict(title="COLOSSE AILÉ", dark=(84, 80, 76), light=(234, 228, 216), glow=(255, 110, 190), core=(255, 224, 242),
+                      bulk=0.72, wing=1.55, leg=1.4, fist=4, horns="crest", back=None, rune="diamond", tail=1.3,
+                      legs="bird", head="beak"),
+    "reflexion": dict(title="COLOSSE MIROIR", dark=(28, 32, 40), light=(168, 176, 190), glow=(255, 70, 60), core=(255, 214, 196),
+                      bulk=1.05, wing=0.0, leg=0.95, fist=7, horns="none", back="plates", rune="ring", tail=0.8,
+                      arm="shield", head="flat"),
+    "tir": dict(title="COLOSSE BICÉPHALE", dark=(50, 46, 42), light=(206, 196, 182), glow=(255, 150, 40), core=(255, 236, 170),
+                bulk=1.05, wing=0.8, leg=1.0, fist=7, horns="classic", back="spikes", rune="cross", tail=1.0, heads=2,
+                arm="cannon", head="normal"),
+    "acceleration": dict(title="MOLOSSE DE PIERRE", dark=(46, 50, 48), light=(198, 202, 194), glow=(110, 240, 110), core=(224, 255, 214),
+                         bulk=0.9, wing=0.0, leg=1.0, fist=5, horns="short", back="moss", rune="arrow", tail=1.5,
+                         body="quad", head="long"),
+    "ecrasement": dict(title="COLOSSE TITAN", dark=(56, 48, 36), light=(228, 212, 170), glow=(255, 224, 70), core=(255, 250, 200),
+                       bulk=1.28, wing=0.0, leg=0.92, fist=10, horns="short", back="boulders", rune="diamond", tail=0.7,
+                       head="normal", forehead=True),
+    "dash": dict(title="COLOSSE FAUCHEUR", dark=(24, 24, 30), light=(150, 150, 164), glow=(190, 120, 255), core=(238, 220, 255),
+                 bulk=0.82, wing=0.0, leg=1.15, fist=5, horns="blade", back="fin", rune="arrow", tail=1.8,
+                 arm="blade", head="normal"),
+    "regeneration": dict(title="COLOSSE DE MARBRE", dark=(120, 124, 136), light=(252, 252, 254), glow=(255, 214, 90), core=(255, 250, 220),
+                         bulk=1.1, wing=0.0, leg=1.0, fist=8, horns="antler", back="crystals", rune="ring", tail=0.0,
+                         body="block", head="normal", veins=True),
+    "corruption": dict(title="COLOSSE DÉMON", dark=(10, 8, 14), light=(112, 102, 122), glow=(255, 46, 104), core=(255, 190, 210),
+                       bulk=1.08, wing=1.25, leg=1.0, fist=7, horns="ram", back="spikes", rune="cross", tail=1.6,
+                       arm="normal", head="normal", extra_arms=True, hooves=True),
 }
 CRYSTAL = make_ramp((40, 110, 150), (220, 252, 255))
 MIRROR = make_ramp((70, 90, 130), (255, 255, 255))
+MOSS = [(52, 92, 44, 255), (84, 138, 60, 255), (128, 182, 84, 255)]
+VEIN = (150, 156, 176, 255)
 
 S = SKINS["temps"]
 RAMP = make_ramp(S["dark"], S["light"])
@@ -128,7 +145,7 @@ class Part:
         self.mask = Image.new("1", (W, H), 0)
         self.d = ImageDraw.Draw(self.mask)
         self.tone = tone
-        self.extra = []   # (x, y, couleur) posés après l'ombrage
+        self.extra = []   # (x, y, couleur) posés après l'ombrage, seulement dans la pièce
 
     def circle(self, c, r):
         self.d.ellipse([c[0] - r, c[1] - r, c[0] + r, c[1] + r], fill=1)
@@ -140,12 +157,26 @@ class Part:
         self.d.polygon([(round(x), round(y)) for x, y in pts], fill=1)
 
     def bone(self, a, b, width):
-        self.d.line([a, b], fill=1, width=width)
+        self.d.line([a, b], fill=1, width=max(1, round(width)))
         self.circle(a, width / 2 - 0.5)
         self.circle(b, width / 2 - 0.5)
 
+    def curve(self, base, ctrl, tip, r0, r1=0.6, steps=14):
+        """Corne courbe : disques de plus en plus petits le long d'une courbe."""
+        for i in range(steps + 1):
+            t = i / steps
+            x = (1 - t) ** 2 * base[0] + 2 * (1 - t) * t * ctrl[0] + t * t * tip[0]
+            y = (1 - t) ** 2 * base[1] + 2 * (1 - t) * t * ctrl[1] + t * t * tip[1]
+            self.circle((x, y), r0 + (r1 - r0) * t)
+
     def px(self, x, y, color):
         self.extra.append((round(x), round(y), color))
+
+    def line_px(self, a, b, color):
+        steps = int(max(abs(b[0] - a[0]), abs(b[1] - a[1]))) + 1
+        for i in range(steps + 1):
+            t = i / max(1, steps)
+            self.px(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, color)
 
 
 def paint(img, part):
@@ -216,16 +247,20 @@ def wing(tone, root, angle, spread, scale):
 
 
 HORNS = {
-    # listes de polygones, relatifs au centre de la tête (x vers l'avant, y vers le bas)
+    # polygones relatifs au centre de la tête (x vers l'avant, y vers le bas)
+    "none": [],
     "classic": [[(-5, -4), (-13, -15), (-1, -7)], [(1, -6), (-2, -17), (5, -6)]],
     "short": [[(-5, -5), (-8, -11), (-1, -7)], [(1, -6), (1, -12), (5, -6)]],
     "swept": [[(-4, -5), (-20, -13), (-24, -9), (-8, -4)], [(0, -6), (-12, -16), (-17, -15), (-4, -6)]],
     "blade": [[(-4, -5), (-26, -14), (-28, -10), (-2, -3)]],
-    "crown": [[(-6, -5), (-7, -12), (-3, -7)], [(-2, -6), (-1, -14), (2, -7)], [(2, -6), (5, -12), (6, -5)]],
+    "crest": [[(-7, -3), (-16, -10), (-9, -9), (-14, -16), (-5, -10), (-6, -18), (0, -8), (3, -5)]],
     "antler": [[(-4, -5), (-9, -18), (-7, -18), (-2, -7)], [(-8, -13), (-15, -17), (-14, -14), (-7, -10)],
                [(1, -6), (0, -19), (2, -19), (4, -6)], [(1, -13), (7, -18), (8, -16), (3, -11)]],
-    "demon": [[(-6, -4), (-14, -12), (-12, -22), (-4, -25), (-8, -19), (-8, -12), (-2, -7)],
-              [(0, -6), (-2, -14), (3, -22), (9, -22), (5, -17), (4, -12), (5, -6)]],
+}
+# Cornes courbes (base, point de contrôle, pointe, épaisseur) : grandes cornes de bélier du démon.
+CURVED_HORNS = {
+    "ram": [((-4, -5), (-20, -16), (-9, -28), 3.6), ((-9, -28), (-2, -31), (1, -24), 1.6),
+            ((2, -6), (-6, -20), (7, -27), 3.0), ((7, -27), (12, -27), (12, -21), 1.4)],
 }
 RUNES = {
     "diamond": [(0, -2), (-1, -1), (1, -1), (-2, 0), (2, 0), (-1, 1), (1, 1), (0, 2)],
@@ -234,79 +269,219 @@ RUNES = {
     "cross": [(0, -2), (0, -1), (-2, 0), (-1, 0), (0, 0), (1, 0), (2, 0), (0, 1), (0, 2)],
     "arrow": [(-2, -2), (-1, -1), (0, 0), (1, 0), (2, 0), (-1, 1), (-2, 2), (0, -2), (1, -1), (1, 1), (0, 2)],
 }
+# Formes de tête : (rayon x, rayon y, longueur du museau, demi-hauteur du museau)
+HEADS = {"normal": (8, 7, 12, 4), "flat": (12, 5, 14, 4), "beak": (6, 6, 15, 3), "long": (7, 6, 17, 4)}
 
 
 def draw_head(img, hx, hy, p, scale=1.0, tone=4):
-    """Crâne, museau, mâchoire, cornes, yeux."""
+    """Crâne, museau ou bec, mâchoire, cornes, yeux."""
     k = scale
+    shape = S.get("head", "normal")
+    rx, ry, snout, sh = HEADS[shape]
     head = Part(tone, shadow_from=round(hy + 3 * k))
-    head.ellipse((hx, hy), 8 * k, 7 * k)
-    head.poly([(hx + 2 * k, hy - 4 * k), (hx + 12 * k, hy - 1 * k), (hx + 12 * k, hy + 3 * k), (hx + 2 * k, hy + 4 * k)])   # museau
-    for horn in HORNS[S["horns"]]:
+    head.ellipse((hx, hy), rx * k, ry * k)
+    if shape == "beak":
+        head.poly([(hx + 2 * k, hy - 4 * k), (hx + snout * k, hy + 1 * k), (hx + 2 * k, hy + 2 * k)])
+    else:
+        head.poly([(hx + 2 * k, hy - sh * k), (hx + snout * k, hy - 1 * k), (hx + snout * k, hy + 3 * k), (hx + 2 * k, hy + sh * k)])
+    if shape == "flat":                           # casque : visière qui avance
+        head.poly([(hx - rx * k, hy - 3 * k), (hx + (snout + 2) * k, hy - 4 * k), (hx + (snout + 2) * k, hy - 2 * k), (hx - rx * k, hy)])
+    for horn in HORNS.get(S["horns"], []):
         head.poly([(hx + x * k, hy + y * k) for x, y in horn])
-    head.poly([(hx - 7 * k, hy + 1 * k), (hx - 12 * k, hy - 1 * k), (hx - 7 * k, hy - 3 * k)])                               # oreille
+    for base, ctrl, tip, r0 in CURVED_HORNS.get(S["horns"], []):
+        head.curve((hx + base[0] * k, hy + base[1] * k), (hx + ctrl[0] * k, hy + ctrl[1] * k), (hx + tip[0] * k, hy + tip[1] * k), r0 * k)
+    if shape != "flat":
+        head.poly([(hx - 7 * k, hy + 1 * k), (hx - 12 * k, hy - 1 * k), (hx - 7 * k, hy - 3 * k)])       # oreille
+    if S.get("veins"):
+        head.line_px((hx - 5, hy - 4), (hx - 1, hy + 2), VEIN)
+    if S["back"] == "moss":
+        for dx, dy in ((-4, -5), (-3, -6), (-2, -6), (-5, -4), (-1, -5)):
+            head.px(hx + dx, hy + dy, MOSS[(dx + dy) % 3])
     paint(img, head)
     jaw = Part(tone - 1)
     j = p["jaw"] * k
-    jaw.poly([(hx - 1, hy + 4 * k + j * 0.4), (hx + 11 * k, hy + 4 * k + j), (hx + 10 * k, hy + 7 * k + j), (hx - 1, hy + 7 * k + j * 0.5)])
-    if j >= 2:
-        for dx in range(1, int(10 * k)):
+    if shape == "beak":
+        jaw.poly([(hx + 1, hy + 2 * k + j * 0.3), (hx + (snout - 3) * k, hy + 2 * k + j), (hx + 1, hy + 5 * k + j * 0.5)])
+    else:
+        jaw.poly([(hx - 1, hy + sh * k + j * 0.4), (hx + (snout - 1) * k, hy + sh * k + j), (hx + (snout - 2) * k, hy + (sh + 3) * k + j), (hx - 1, hy + (sh + 3) * k + j * 0.5)])
+    if j >= 2 and shape != "beak":
+        for dx in range(1, int((snout - 2) * k)):
             for dy in range(0, max(1, int(j * 0.6))):
-                jaw.px(hx + dx, hy + 4 * k + dy, MOUTH)
-        jaw.px(hx + 9 * k, hy + 3 * k + j, RAMP[6])       # crocs
-        jaw.px(hx + 6 * k, hy + 3 * k + j * 0.8, RAMP[6])
-        jaw.px(hx + 8 * k, hy + 4 * k, RAMP[6])
+                jaw.px(hx + dx, hy + sh * k + dy, MOUTH)
+        jaw.px(hx + (snout - 3) * k, hy + (sh - 1) * k + j, RAMP[6])       # crocs
+        jaw.px(hx + (snout - 6) * k, hy + (sh - 1) * k + j * 0.8, RAMP[6])
+        jaw.px(hx + (snout - 4) * k, hy + sh * k, RAMP[6])
     paint(img, jaw)
     px = img.load()
     eye = {0: RAMP[0], 1: GLOW, 2: GLOW_CORE}[p["eyes"]]
-    ex, ey = round(hx + 3 * k), round(hy - 2 * k)
-    for dx, dy in ((0, 0), (1, 0), (2, 0), (3, 0), (1, 1), (2, 1)):
+    ex, ey = round(hx + (5 if shape == "flat" else 3) * k), round(hy - (1 if shape == "flat" else 2) * k)
+    cells = ((0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (5, 0)) if shape == "flat" else ((0, 0), (1, 0), (2, 0), (3, 0), (1, 1), (2, 1))
+    for dx, dy in cells:
         px[ex + dx, ey + dy] = eye
     if p["eyes"] >= 1:
         px[ex + 2, ey] = GLOW_CORE
     if p["eyes"] == 2:
-        px[ex + 4, ey] = GLOW
+        px[ex + (6 if shape == "flat" else 4), ey] = GLOW
         px[ex - 1, ey] = GLOW
-        px[ex + 1, ey + 2] = GLOW
-    for dx in range(-1, 5):                          # arcade sourcilière
-        px[ex + dx, ey - 1 - (1 if dx < 1 else 0)] = OUT
+        if shape != "flat":
+            px[ex + 1, ey + 2] = GLOW
+    if shape != "flat":
+        for dx in range(-1, 5):                      # arcade sourcilière
+            px[ex + dx, ey - 1 - (1 if dx < 1 else 0)] = OUT
+    if S.get("forehead"):                            # gemme incrustée dans le front
+        for dx, dy in ((0, -5), (1, -5), (0, -4), (1, -4), (-1, -4), (2, -4), (0, -3), (1, -3)):
+            px[round(hx + dx), round(hy + dy)] = GLOW if (dx + dy) % 2 else GLOW_CORE
+
+
+def draw_foot(part, ankle, y0, lift, long_toes=False, hoof=False):
+    if hoof:                                         # sabot fendu
+        part.poly([(ankle[0] - 3, y0 - 5 - lift), (ankle[0] + 4, y0 - 5 - lift), (ankle[0] + 6, y0 - lift), (ankle[0] - 4, y0 - lift)])
+    elif long_toes:                                  # serres d'oiseau
+        part.poly([(ankle[0] - 2, y0 - 3 - lift), (ankle[0] + 3, y0 - 3 - lift), (ankle[0] + 11, y0 - lift), (ankle[0] - 5, y0 - lift)])
+    else:
+        part.poly([(ankle[0] - 4, y0 - 4 - lift), (ankle[0] + 8, y0 - 3 - lift), (ankle[0] + 9, y0 - lift), (ankle[0] - 4, y0 - lift)])
+
+
+def draw_arm(img, tone, shoulder, angles, front, lengths, width_k):
+    """Bras selon l'apparence. Renvoie (coude, main)."""
+    style = S.get("arm", "normal")
+    if not front and style in ("float", "cannon", "shield"):
+        style = "normal"                             # ces bras spéciaux ne concernent que le bras avant
+    w1, w2 = (10 if front else 9) * width_k, (11 if front else 10) * width_k
+    fist = S["fist"] if front else S["fist"] - 1
+    d1 = direction(angles[0])
+    elbow = (shoulder[0] + d1[0] * lengths[0], shoulder[1] + d1[1] * lengths[0])
+    d2 = direction(angles[0] + angles[1])
+    hand = (elbow[0] + d2[0] * lengths[1], elbow[1] + d2[1] * lengths[1])
+    perp = (-d2[1], d2[0])
+    draw = ImageDraw.Draw(img)
+
+    if style == "float":
+        # Le haut du bras a disparu : l'avant-bras flotte, retenu par des éclats suspendus.
+        part = Part(tone)
+        part.bone(elbow, hand, w2)
+        part.circle(hand, fist)
+        paint(img, part)
+        shards = Part(tone + 1)
+        for t, off in ((0.3, -2), (0.62, 2)):
+            cx = shoulder[0] + (elbow[0] - shoulder[0]) * t + off
+            cy = shoulder[1] + (elbow[1] - shoulder[1]) * t
+            shards.poly([(cx, cy - 3), (cx + 3, cy), (cx, cy + 3), (cx - 3, cy)])
+        paint(img, shards)
+        px = img.load()
+        for t in (0.15, 0.47, 0.8):                  # lueur entre les morceaux
+            gx = round(shoulder[0] + (elbow[0] - shoulder[0]) * t)
+            gy = round(shoulder[1] + (elbow[1] - shoulder[1]) * t)
+            if 0 <= gx < W and 0 <= gy < H:
+                px[gx, gy] = GLOW
+    elif style == "cannon":
+        part = Part(tone)
+        part.bone(shoulder, elbow, w1)
+        paint(img, part)
+        tube = Part(tone - 1)
+        end = (elbow[0] + d2[0] * (lengths[1] + 5), elbow[1] + d2[1] * (lengths[1] + 5))
+        tube.d.line([elbow, end], fill=1, width=14)
+        tube.circle(elbow, 7)
+        paint(img, tube)
+        ring = Part(tone + 2)                        # cerclage du canon
+        for t in (0.35, 0.92):
+            c = (elbow[0] + (end[0] - elbow[0]) * t, elbow[1] + (end[1] - elbow[1]) * t)
+            ring.d.line([(c[0] + perp[0] * 8, c[1] + perp[1] * 8), (c[0] - perp[0] * 8, c[1] - perp[1] * 8)], fill=1, width=3)
+        paint(img, ring)
+        muzzle = (end[0] + d2[0] * 1.5, end[1] + d2[1] * 1.5)
+        draw.ellipse([muzzle[0] - 4, muzzle[1] - 4, muzzle[0] + 4, muzzle[1] + 4], fill=OUT)
+        draw.ellipse([muzzle[0] - 2, muzzle[1] - 2, muzzle[0] + 1, muzzle[1] + 1], fill=GLOW)
+        hand = end
+    elif style == "blade":
+        part = Part(tone)
+        part.bone(shoulder, elbow, w1 * 0.8)
+        paint(img, part)
+        tip = (elbow[0] + d2[0] * (lengths[1] + 14), elbow[1] + d2[1] * (lengths[1] + 14))
+        blade = Part(5)
+        blade.poly([(elbow[0] + perp[0] * 5, elbow[1] + perp[1] * 5), tip, (elbow[0] - perp[0] * 3, elbow[1] - perp[1] * 3)])
+        paint(img, blade)
+        draw.line([(elbow[0] + perp[0] * 4, elbow[1] + perp[1] * 4), tip], fill=GLOW, width=1)     # tranchant
+        hand = tip
+    else:
+        part = Part(tone)
+        part.bone(shoulder, elbow, w1)
+        part.bone(elbow, hand, w2)
+        part.circle(hand, fist)
+        if S["back"] == "moss" and front:
+            for dx, dy in ((-2, -3), (-1, -4), (0, -4), (1, -3), (-3, -2)):
+                part.px(elbow[0] + dx, elbow[1] + dy, MOSS[(dx - dy) % 3])
+        if S.get("veins"):
+            part.line_px((shoulder[0] - 2, shoulder[1] + 3), (elbow[0] + 2, elbow[1] - 1), VEIN)
+        paint(img, part)
+        if style == "shield" and front:              # grand bouclier-miroir porté à l'avant-bras
+            mid = ((elbow[0] + hand[0]) / 2 + 2, (elbow[1] + hand[1]) / 2)
+            disc = Part(4, ramp=MIRROR)
+            disc.ellipse(mid, 12, 14)
+            paint(img, disc)
+            draw.line([(mid[0] - 5, mid[1] + 6), (mid[0] + 3, mid[1] - 7)], fill=MIRROR[6], width=1)
+            draw.line([(mid[0] - 2, mid[1] + 8), (mid[0] + 5, mid[1] - 3)], fill=MIRROR[5], width=1)
+            draw.ellipse([mid[0] - 2, mid[1] - 2, mid[0] + 2, mid[1] + 2], fill=GLOW)
+        elif front:
+            for off in (-3, 0, 3):                   # griffes
+                cxp = hand[0] + d2[0] * fist - d2[1] * off
+                cyp = hand[1] + d2[1] * fist + d2[0] * off
+                draw.line([(cxp, cyp), (cxp + d2[0] * 3, cyp + d2[1] * 3)], fill=RAMP[6], width=1)
+    return elbow, hand
 
 
 def render(p):
     img = Image.new("RGBA", (W, H), CLEAR)
     b = S["bulk"]
     leg = S["leg"]
+    body = S.get("body", "biped")
+    bird = S.get("legs") == "bird"
     y0 = OY + p["y"] + p["drop"]
-    hip = (OX - 3, y0 - 17 * leg)
-    chest = (OX + 1 + p["lean"], hip[1] - 17)
+    ground = OY + p["drop"]
+    if body == "quad":
+        hip = (OX - 16, y0 - 17 * leg)
+        chest = (OX + 9 + p["lean"] * 0.6, hip[1] - 3)
+    elif body == "block":
+        hip = (OX - 2, y0 - 22)
+        chest = (OX + 1 + p["lean"], hip[1] - 14)
+    else:
+        hip = (OX - 3, y0 - 17 * leg)
+        chest = (OX + 1 + p["lean"], hip[1] - 17)
     shoulder_f = (chest[0] + 5 * b, chest[1] - 3)
     shoulder_b = (chest[0] - 3, chest[1] - 4)
     head_c = (chest[0] + 12 * b + p["head"][0], chest[1] - 11 * b + p["head"][1])
     wing_root = (chest[0] - 9 * b, chest[1] - 5)
+    arm_len = (15, 14) if body == "quad" else (13, 12)
+    leg_w = (0.5, 0.5) if bird else (1.0, 1.0)
 
     # --- queue
-    tl = S["tail"]
-    tail = Part(1)
-    t0 = (hip[0] - 7 * b, hip[1] + 2)
-    t1 = (t0[0] - 9 * tl, t0[1] + 5 - p["tail"])
-    t2 = (t1[0] - 7 * tl, t1[1] - 5 - p["tail"] * 1.5)
-    tail.bone(t0, t1, 5)
-    tail.bone(t1, t2, 3)
-    tip = 1.6 if S["back"] in ("spikes", "fin") else 1.0
-    tail.poly([(t2[0] - 1 * tip, t2[1] - 4 * tip), (t2[0] + 3 * tip, t2[1]), (t2[0] - 4 * tip, t2[1] + 1 * tip)])
-    paint(img, tail)
+    if S["tail"] > 0:
+        tl = S["tail"]
+        tail = Part(1)
+        t0 = (hip[0] - 7 * b, hip[1] + 2)
+        t1 = (t0[0] - 9 * tl, t0[1] + 5 - p["tail"])
+        t2 = (t1[0] - 7 * tl, t1[1] - 5 - p["tail"] * 1.5)
+        tail.bone(t0, t1, 5)
+        tail.bone(t1, t2, 3)
+        tip = 1.6 if S["back"] in ("spikes", "fin") else 1.0
+        tail.poly([(t2[0] - 1 * tip, t2[1] - 4 * tip), (t2[0] + 3 * tip, t2[1]), (t2[0] - 4 * tip, t2[1] + 1 * tip)])
+        paint(img, tail)
 
-    # --- aile arrière, bras arrière, jambe arrière
+    # --- aile arrière
     if S["wing"] > 0:
         wb = wing(1, (wing_root[0] + 4, wing_root[1] + 1), p["wing"] + 10, p["spread"] * 0.9, p["wing_len"] * 0.92 * S["wing"])
         paint(img, wb)
-    leg_b, knee_b, ankle_b = limb(1, (hip[0] - 2, hip[1]), p["leg_b"][0], 9 * leg, p["leg_b"][1], 8 * leg, round(10 * b), round(8 * b))
-    ankle_b = (ankle_b[0], min(ankle_b[1], y0 - 3) - p["foot_b"])
-    leg_b.poly([(ankle_b[0] - 4, y0 - 4 - p["foot_b"]), (ankle_b[0] + 7, y0 - 3 - p["foot_b"]), (ankle_b[0] + 8, y0 - p["foot_b"]), (ankle_b[0] - 4, y0 - p["foot_b"])])
-    paint(img, leg_b)
-    arm_b, elbow_b, hand_b = limb(2, shoulder_b, p["arm_b"][0], 13, p["arm_b"][1], 12, round(9 * b), round(10 * b))
-    arm_b.circle(hand_b, S["fist"] - 1)
-    paint(img, arm_b)
+
+    # --- jambe arrière
+    if body != "block":
+        leg_b, knee_b, ankle_b = limb(1, (hip[0] - 2, hip[1]), p["leg_b"][0], 9 * leg, p["leg_b"][1], 8 * leg, round(10 * b * leg_w[0]), round(8 * b * leg_w[1]))
+        ankle_b = (ankle_b[0], min(ankle_b[1], y0 - 3) - p["foot_b"])
+        draw_foot(leg_b, ankle_b, y0, p["foot_b"], bird, S.get("hooves", False))
+        paint(img, leg_b)
+
+    # --- bras arrière (et bras supplémentaire arrière du démon)
+    if S.get("extra_arms"):
+        draw_arm(img, 1, (shoulder_b[0] - 1, shoulder_b[1] + 8), (p["arm_b"][0] + 34, p["arm_b"][1] - 8), False, (11, 10), b * 0.8)
+    draw_arm(img, 2, shoulder_b, p["arm_b"], False, arm_len, b)
 
     # --- détails du dos (derrière le torse)
     back = S["back"]
@@ -319,7 +494,7 @@ def render(p):
         paint(img, part)
     elif back == "crystals":
         part = Part(4, ramp=CRYSTAL)
-        for i, (dx, hgt) in enumerate(((-6, 15), (0, 21), (6, 13), (11, 9))):
+        for dx, hgt in ((-6, 15), (0, 22), (6, 14), (11, 9)):
             x = bx + dx
             part.poly([(x - 3, by + 6), (x - 1, by - hgt), (x + 2, by - hgt + 3), (x + 3, by + 6)])
         paint(img, part)
@@ -328,6 +503,11 @@ def render(p):
         for dx, dy in ((-9, -16), (-16, -6), (-3, -22), (-19, -18)):
             part.poly([(bx + dx, by + dy - 3), (bx + dx + 3, by + dy), (bx + dx, by + dy + 3), (bx + dx - 3, by + dy)])
         paint(img, part)
+        px0 = img.load()
+        for dx, dy in ((-9, -16), (-16, -6), (-3, -22), (-19, -18)):
+            gx, gy = round(bx + dx), round(by + dy)
+            if 0 <= gx < W and 0 <= gy < H:
+                px0[gx, gy] = GLOW
     elif back == "boulders":                            # dos chargé de gros blocs
         part = Part(3)
         part.ellipse((bx - 1, by + 1), 8, 7)
@@ -338,16 +518,47 @@ def render(p):
         part.poly([(bx + 14, by - 2), (bx - 16, by - 14), (bx - 8, by + 2), (bx - 20, by + 6), (bx + 2, by + 10)])
         paint(img, part)
 
-    # --- torse (bosse du dos, poitrine, bassin)
+    # --- socle de pierre brute (pas de jambes : la statue n'est pas finie)
+    if body == "block":
+        base = Part(2, shadow_from=round(ground - 9))
+        base.poly([(hip[0] - 19, ground), (hip[0] - 16, hip[1] - 1), (hip[0] - 8, hip[1] - 5), (hip[0] + 10, hip[1] - 4),
+                   (hip[0] + 15, hip[1] + 2), (hip[0] + 19, ground)])
+        base.line_px((hip[0] - 11, hip[1] + 3), (hip[0] - 3, ground - 4), VEIN)
+        base.line_px((hip[0] + 4, hip[1] + 1), (hip[0] + 10, ground - 6), VEIN)
+        base.line_px((hip[0] - 3, ground - 4), (hip[0] + 3, ground - 2), VEIN)
+        for dx, dy in ((-13, 8), (-12, 9), (9, 11), (10, 12), (0, 6), (1, 7)):     # coups de ciseau
+            base.px(hip[0] + dx, hip[1] + dy, RAMP[0])
+        paint(img, base)
+        rubble = Part(3)                                # éclats tombés au pied
+        rubble.poly([(hip[0] - 25, ground), (hip[0] - 23, ground - 4), (hip[0] - 19, ground)])
+        rubble.poly([(hip[0] + 20, ground), (hip[0] + 23, ground - 5), (hip[0] + 26, ground)])
+        paint(img, rubble)
+
+    # --- torse
     torso = Part(3, shadow_from=round(chest[1] + 4))
-    torso.ellipse((chest[0] - 5 * b, chest[1] - 4), 13 * b, 10 * b)      # dos voûté
-    torso.ellipse(chest, 14 * b, 12 * b)
-    torso.ellipse(((chest[0] + hip[0]) / 2, (chest[1] + hip[1]) / 2 + 1), 11 * b, 10)
-    torso.ellipse((hip[0], hip[1]), 10 * b, 8)
+    if body == "quad":
+        torso.ellipse(((chest[0] + hip[0]) / 2, (chest[1] + hip[1]) / 2 + 1), abs(chest[0] - hip[0]) / 2 + 7, 9 * b)
+        torso.ellipse(chest, 11 * b, 11 * b)
+        torso.ellipse(hip, 9 * b, 8 * b)
+    else:
+        torso.ellipse((chest[0] - 5 * b, chest[1] - 4), 13 * b, 10 * b)      # dos voûté
+        torso.ellipse(chest, 14 * b, 12 * b)
+        torso.ellipse(((chest[0] + hip[0]) / 2, (chest[1] + hip[1]) / 2 + 1), 11 * b, 10)
+        torso.ellipse((hip[0], hip[1]), 10 * b, 8)
     # fissures de la pierre (deviennent de la lave en fureur)
     for dx, dy in ((-6, -4), (-5, -3), (-5, -2), (-4, -1), (-3, 0), (-2, 1), (-7, 6), (-6, 7), (-6, 8), (-5, 9), (-4, 10),
                    (2, 10), (3, 11), (0, 7), (1, 8), (1, 9), (-8, 2), (-9, 3), (-9, 4), (-10, -6), (-9, -5), (-3, 13), (-2, 14)):
-        torso.px(chest[0] + dx * b, chest[1] + dy, CRACK)
+        torso.px(chest[0] + dx * b, chest[1] + dy * (0.6 if body == "quad" else 1.0), CRACK)
+    if S.get("veins"):
+        torso.line_px((chest[0] - 10, chest[1] - 9), (chest[0] - 2, chest[1] + 2), VEIN)
+        torso.line_px((chest[0] - 2, chest[1] + 2), (chest[0] + 4, chest[1] + 12), VEIN)
+        torso.line_px((chest[0] + 6, chest[1] - 8), (chest[0] + 9, chest[1] + 3), VEIN)
+    if back == "moss":                                  # mousse sur le dos
+        for i in range(26):
+            mx = hip[0] - 4 + (i * 7) % 30
+            my = min(chest[1], hip[1]) - 8 + (i * 5) % 6
+            torso.px(mx, my, MOSS[i % 3])
+            torso.px(mx + 1, my, MOSS[(i + 1) % 3])
     paint(img, torso)
 
     # --- tête(s)
@@ -356,36 +567,33 @@ def render(p):
     draw_head(img, head_c[0], head_c[1], p)
     px = img.load()
 
-    # --- jambe avant, aile avant, bras avant
-    leg_f, knee_f, ankle_f = limb(3, (hip[0] + 3, hip[1] + 1), p["leg_f"][0], 9 * leg, p["leg_f"][1], 8 * leg, round(11 * b), round(9 * b))
-    ankle_f = (ankle_f[0], min(ankle_f[1], y0 - 3) - p["foot_f"])
-    leg_f.poly([(ankle_f[0] - 4, y0 - 4 - p["foot_f"]), (ankle_f[0] + 8, y0 - 3 - p["foot_f"]), (ankle_f[0] + 9, y0 - p["foot_f"]), (ankle_f[0] - 4, y0 - p["foot_f"])])
-    paint(img, leg_f)
-    for k in (3, 6, 9):                               # griffes du pied
-        fx, fy = round(ankle_f[0] + k), round(y0 - p["foot_f"])
-        if 0 <= fx < W and 0 <= fy < H:
-            px[fx, fy] = RAMP[6]
+    # --- jambe avant
+    if body != "block":
+        leg_f, knee_f, ankle_f = limb(3, (hip[0] + 3, hip[1] + 1), p["leg_f"][0], 9 * leg, p["leg_f"][1], 8 * leg, round(11 * b * leg_w[0]), round(9 * b * leg_w[1]))
+        ankle_f = (ankle_f[0], min(ankle_f[1], y0 - 3) - p["foot_f"])
+        draw_foot(leg_f, ankle_f, y0, p["foot_f"], bird, S.get("hooves", False))
+        paint(img, leg_f)
+        for k in ((4, 8, 11) if bird else (3, 6, 9)):   # griffes du pied
+            fx, fy = round(ankle_f[0] + k), round(y0 - p["foot_f"])
+            if 0 <= fx < W and 0 <= fy < H and not S.get("hooves"):
+                px[fx, fy] = RAMP[6]
+
+    # --- aile avant
     if S["wing"] > 0:
         wf = wing(2, wing_root, p["wing"], p["spread"], p["wing_len"] * S["wing"])
         paint(img, wf)
-        for root, tip in wf.bones:                    # os de l'aile, plus clairs
-            ImageDraw.Draw(img).line([root, tip], fill=RAMP[4], width=1)
-    arm_f, elbow_f, hand_f = limb(4, shoulder_f, p["arm_f"][0], 13, p["arm_f"][1], 12, round(10 * b), round(11 * b))
-    arm_f.circle(hand_f, S["fist"])
-    paint(img, arm_f)
-    if back == "plates":                              # plaque-miroir sur l'avant-bras
-        mirror = Part(4, ramp=MIRROR)
-        mid = ((elbow_f[0] + hand_f[0]) / 2, (elbow_f[1] + hand_f[1]) / 2)
-        mirror.ellipse(mid, 7, 8)
-        paint(img, mirror)
-        ImageDraw.Draw(img).line([(mid[0] - 3, mid[1] + 3), (mid[0] + 2, mid[1] - 4)], fill=MIRROR[6], width=1)
-    hand_dir = direction(p["arm_f"][0] + p["arm_f"][1])
-    for off in (-3, 0, 3):                            # griffes
-        cxp = hand_f[0] + hand_dir[0] * S["fist"] - hand_dir[1] * off
-        cyp = hand_f[1] + hand_dir[1] * S["fist"] + hand_dir[0] * off
-        tip_pt = (cxp + hand_dir[0] * 3, cyp + hand_dir[1] * 3)
-        ImageDraw.Draw(img).line([(cxp, cyp), tip_pt], fill=RAMP[6], width=1)
-    # épaule : plaque de pierre gravée d'une rune lumineuse
+        for root, tip_pt in wf.bones:                 # os de l'aile, plus clairs
+            ImageDraw.Draw(img).line([root, tip_pt], fill=RAMP[4], width=1)
+        if S["horns"] == "crest":                     # bout des ailes teinté par la gemme
+            for root, tip_pt in wf.bones:
+                px[max(0, min(W - 1, round(tip_pt[0]))), max(0, min(H - 1, round(tip_pt[1])))] = GLOW
+
+    # --- bras avant (et bras supplémentaire avant du démon)
+    if S.get("extra_arms"):
+        draw_arm(img, 3, (shoulder_f[0] - 2, shoulder_f[1] + 9), (p["arm_f"][0] + 30, p["arm_f"][1] - 6), False, (11, 10), b * 0.85)
+    draw_arm(img, 4, shoulder_f, p["arm_f"], True, arm_len, b)
+
+    # --- épaule : plaque de pierre gravée d'une rune lumineuse
     plate = Part(5, ramp=MIRROR if back == "plates" else None)
     plate.ellipse((shoulder_f[0] - 1, shoulder_f[1] - 1), 7 * max(1.0, b), 6 * max(1.0, b))
     core = {0: RAMP[2], 1: GLOW, 2: GLOW_CORE}[p["core"]]

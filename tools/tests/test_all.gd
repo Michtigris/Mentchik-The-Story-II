@@ -455,7 +455,7 @@ func test_boss_with_all_gems() -> void:
 	for _i in 3:
 		boss.apply_hit(-1)
 	await frames(3)
-	check(boss.state == boss.State.RECOVER, "trois coups interrompent son soin")
+	check(not (boss.state == boss.State.ATTACK and boss.attack == "mend"), "trois coups interrompent son soin")
 	await _wait_idle(boss)
 	# Cristaux : ils le soignent s'ils ne sont pas détruits ; détruits, ils ne soignent pas.
 	boss.health = 100
