@@ -6,6 +6,8 @@
   img/tuto/souche.png     tronc couché à sauter (40 x 18)
   img/tuto/automate.png   automate de fer (9 images de 64 x 72)
   img/tuto/rouage.png     rouage de laiton (9 x 9)
+  img/tuto/poteau.png     poteau de bois d'une pancarte (8 x 46)
+  img/tuto/fleche.png     panneau en forme de flèche rouge, contour noir, pointe à droite (31 x 21, le clou en 11, 10)
   img/enemies/boar.png    sanglier (4 images de 44 x 40, pieds à y = 37)
   img/enemies/bird.png    rapace (4 images de 44 x 40)
 Usage : python tools/make_tuto_sprites.py
@@ -307,7 +309,50 @@ def gear():
     img.save(TUTO / "rouage.png")
 
 
+def signs():
+    """La pancarte : un poteau, et un panneau en flèche rouge cloué dessus (il pivote autour du clou)."""
+    wood, wood_light, wood_dark = (143, 97, 56, 255), (184, 133, 79, 255), (92, 60, 36, 255)
+    post = Image.new("RGBA", (8, 46), CLEAR)
+    for y in range(46):
+        for x in range(8):
+            c = wood
+            if x in (0, 7) or y == 0:
+                c = OUT
+            elif x == 1:
+                c = wood_light
+            elif x >= 5:
+                c = wood_dark
+            elif (y * 7 + x * 3) % 17 == 0:
+                c = wood_dark                              # veines du bois
+            post.putpixel((x, y), c)
+    post.save(TUTO / "poteau.png")
+
+    red, red_light, red_dark = (214, 38, 44, 255), (244, 96, 84, 255), (150, 20, 36, 255)
+    w, h = 31, 21
+    inside = [[False] * w for _ in range(h)]
+    for y in range(h):
+        for x in range(w):
+            dy = abs(y - 10)
+            shaft = 1 <= x <= 15 and dy <= 4
+            head = 15 <= x <= 29 and dy <= 29 - x - (1 if x > 26 else 0) and dy <= 9
+            inside[y][x] = shaft or head
+    arrow = Image.new("RGBA", (w, h), CLEAR)
+    for y in range(h):
+        for x in range(w):
+            if inside[y][x]:
+                edge = any(not (0 <= y + j < h and 0 <= x + i < w and inside[y + j][x + i]) for i, j in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+                up = not inside[y - 2][x] if y >= 2 else True
+                down = not inside[y + 2][x] if y + 2 < h else True
+                c = OUT if edge else red_light if up else red_dark if down else red
+                arrow.putpixel((x, y), c)
+    for x, y in ((11, 10), (4, 10)):                       # les clous
+        arrow.putpixel((x, y), (228, 226, 214, 255))
+        arrow.putpixel((x, y + 1), red_dark)
+    arrow.save(TUTO / "fleche.png")
+
+
 if __name__ == "__main__":
+    signs()
     sky()
     hills()
     grass()

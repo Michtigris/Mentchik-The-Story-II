@@ -458,6 +458,7 @@ func test_tutorial() -> void:
 	p.snap_camera()
 	await wait(0.9)
 	check(level.phase == 6 and level.wave.size() == 3, "visee : trois betes se posent sur les trois dalles")
+	check(is_equal_approx(level.aim_sign.rotation, PI * 0.5) and is_equal_approx(level.aim_sign.position.x, level.AIM_X), "visee : la pancarte sous la dalle du milieu montre le sol")
 	var perched := true
 	for beast in level.wave:
 		if beast.global_position.y > level.AIM_TOP + 4.0:
@@ -475,6 +476,8 @@ func test_tutorial() -> void:
 	check(level._wave_cleared(), "haut, diagonale gauche, diagonale droite : les trois ondes font mouche")
 	await frames(4)
 	check(level.phase == 7 and level.gate_left == -INF, "visee reussie : on repart")
+	await wait(1.0)
+	check(absf(level.aim_sign.rotation) < 0.01, "visee reussie : la pancarte a pivote vers la droite")
 	p.global_position.x = 3720.0
 	p.snap_camera()
 	await wait(0.7)

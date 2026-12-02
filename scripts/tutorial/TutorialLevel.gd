@@ -20,6 +20,8 @@ const ARENA_RIGHT := 6080.0
 const AIM_X := 3200.0               # la leçon de visée : le joueur est retenu ici, sous la dalle du milieu
 const AIM_SPREAD := 150.0           # écart entre les trois dalles
 const AIM_TOP := FLOOR_TOP - 150.0  # dessus des dalles : trop haut pour y sauter
+const SIGNS := [220.0, 1300.0, 2180.0, 3600.0, 4520.0]     # pancartes « par là » le long du chemin
+const SIGN_HEIGHT := 46.0          # hauteur du poteau, en pixels du décor
 const SLOW := 0.05                  # explication d'une rencontre : le temps tourne à 5 %
 const HIT_SLOW := 0.5               # touché : simple ralenti de moitié, bord rouge, le jeu continue
 const HIT_TIME := 2.6               # durée (réelle) de ce ralenti
@@ -48,6 +50,7 @@ var overlay: Overlay
 var hud: CanvasLayer
 var hearts: Array = []
 var arrow: Polygon2D
+var aim_sign: Node2D                # le panneau de la leçon de visée : il montre le sol, puis la suite
 var boss_bar: Control
 var boss_fill: ColorRect
 var time := 0.0
@@ -228,6 +231,9 @@ func _ready() -> void:
 	_build_background()
 	_build_ground()
 	_build_hints()
+	for x in SIGNS:
+		_add_sign(x, 0.0)
+	aim_sign = _add_sign(AIM_X, PI * 0.5)      # sous la dalle du milieu : « mets-toi ici »
 	overlay = Overlay.new()
 	add_child(overlay)
 	_build_hud()
@@ -342,6 +348,35 @@ func _add_plank(center: Vector2, width: float) -> void:
 		rope.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		rope.z_index = -1
 		body.add_child(rope)
+
+## Pancarte : un poteau planté dans l'herbe, et un panneau en flèche rouge cloué en haut.
+## `angle` : 0 = la flèche montre la droite, PI/2 = le sol. Renvoie le panneau, qui pivote autour de son clou.
+func _add_sign(x: float, angle: float) -> Node2D:
+	var post := Sprite2D.new()
+	post.texture = load("res://img/tuto/poteau.png")
+	post.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	post.centered = false
+	post.scale = Vector2(PX, PX)
+	post.position = Vector2(x - 4.0 * PX, FLOOR_TOP - (SIGN_HEIGHT - 2.0) * PX)
+	post.z_index = -8                                  # derrière les personnages
+	add_child(post)
+	var board := Node2D.new()
+	board.position = Vector2(x, FLOOR_TOP - (SIGN_HEIGHT - 10.0) * PX)
+	board.rotation = angle
+	board.z_index = -8
+	add_child(board)
+	var sprite := Sprite2D.new()
+	sprite.texture = load("res://img/tuto/fleche.png")
+	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	sprite.scale = Vector2(PX, PX)
+	sprite.offset = Vector2(4.0, 0.0)                  # le clou n'est pas au milieu du panneau : la pointe dépasse du poteau
+	board.add_child(sprite)
+	return board
+
+## Le panneau pivote sur son poteau pour montrer la droite : la leçon est finie, on continue.
+func _turn_sign(board: Node2D) -> void:
+	var tween := create_tween()
+	tween.tween_property(board, "rotation", 0.0, 0.8).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 func _add_block(center: Vector2, size: Vector2) -> StaticBody2D:
 	var body := StaticBody2D.new()
@@ -593,6 +628,8 @@ func _physics_process(delta: float) -> void:
 				_start_boss()
 		2, 4, 6, 8:
 			if encounter_ready and _wave_cleared():
+				if phase == 6:
+					_turn_sign(aim_sign)
 				phase += 1
 				gate_x = INF
 				gate_left = -INF
