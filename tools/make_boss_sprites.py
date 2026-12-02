@@ -34,6 +34,8 @@ GLOW = (255, 140, 40, 255)
 GLOW_CORE = (255, 236, 150, 255)
 GLOW_DIM = (150, 70, 40, 255)
 MOUTH = (60, 20, 24, 255)
+CRACKS = [RAMP[0]]          # couleurs des fissures (version furieuse : lave)
+FURY = False
 CLEAR = (0, 0, 0, 0)
 
 BASE = dict(
@@ -211,8 +213,11 @@ def render(p):
     torso.ellipse(((chest[0] + hip[0]) / 2, (chest[1] + hip[1]) / 2 + 1), 11, 10)
     torso.ellipse((hip[0], hip[1]), 10, 8)
     # fissures de la pierre
-    for dx, dy in ((-6, -4), (-5, -3), (-5, -2), (-4, -1), (-7, 6), (-6, 7), (-6, 8), (2, 10), (3, 11)):
-        torso.px(chest[0] + dx, chest[1] + dy, RAMP[0])
+    cracks = [(-6, -4), (-5, -3), (-5, -2), (-4, -1), (-7, 6), (-6, 7), (-6, 8), (2, 10), (3, 11)]
+    if FURY:                                          # la pierre se fend : la lave apparaît
+        cracks += [(-3, 0), (-2, 1), (-8, 2), (-9, 3), (-9, 4), (-5, 9), (-4, 10), (0, 7), (1, 8), (1, 9), (-10, -6), (-9, -5), (-3, 13), (-2, 14)]
+    for i, (dx, dy) in enumerate(cracks):
+        torso.px(chest[0] + dx, chest[1] + dy, CRACKS[i % len(CRACKS)])
     paint(img, torso)
 
     # --- tête : crâne, museau, mâchoire, cornes, yeux
@@ -236,7 +241,7 @@ def render(p):
         jaw.px(hx + 8, hy + 4, RAMP[6])
     paint(img, jaw)
     px = img.load()
-    eye = {0: RAMP[0], 1: GLOW, 2: GLOW_CORE}[p["eyes"]]
+    eye = {0: RAMP[0], 1: GLOW, 2: GLOW_CORE}[2 if FURY and p["eyes"] else p["eyes"]]
     ex, ey = round(hx + 3), round(hy - 2)
     for dx, dy in ((0, 0), (1, 0), (2, 0), (3, 0), (1, 1), (2, 1)):
         px[ex + dx, ey + dy] = eye
@@ -380,6 +385,17 @@ ANIMS["charge"] = dict(fps=14, loop=True, frames=[
     pose(y=5, lean=12, head=(5, 6), jaw=2, arm_f=(-44, 30), arm_b=(-58, 30), leg_f=(-36, -36), foot_f=3, leg_b=(44, -16), wing=88, spread=8, wing_len=1.05, eyes=2, core=2, tail=4),
 ])
 
+# Éboulis : il arrache des pierres du sol et les lance vers le ciel.
+GRAB = pose(y=9, lean=9, head=(3, 7), arm_f=(40, 20), arm_b=(26, 20), leg_f=(44, -74), leg_b=(24, -60), wing=95, spread=12, eyes=2, core=2)
+FLING = pose(y=-2, lean=-6, head=(-3, -5), jaw=5, arm_f=(168, 8), arm_b=(-168, -8), wing=160, spread=28, wing_len=1.1, eyes=2, core=2)
+ANIMS["throw"] = dict(fps=10, loop=False, frames=tween(IDLE, GRAB, 3) + tween(GRAB, FLING, 3)[1:] + [FLING, FLING | dict(y=-1, jaw=6)])
+
+# Frappe au sol : les deux poings levés, puis il cogne la pierre.
+FISTS_UP = pose(y=-2, lean=-7, head=(-3, -4), jaw=3, arm_f=(172, 4), arm_b=(150, 10), wing=158, spread=26, wing_len=1.1, eyes=2, core=2)
+FISTS_DOWN = pose(y=10, lean=11, head=(4, 9), jaw=5, arm_f=(52, -12), arm_b=(40, -10), leg_f=(46, -78), leg_b=(26, -62), wing=128, spread=20, eyes=2, core=2)
+ANIMS["slam_ready"] = dict(fps=10, loop=False, frames=tween(IDLE, FISTS_UP, 4))
+ANIMS["slam"] = dict(fps=12, loop=False, frames=[mix(FISTS_UP, FISTS_DOWN, 0.55), FISTS_DOWN, FISTS_DOWN | dict(y=11), mix(FISTS_DOWN, IDLE, 0.5)])
+
 # Mort : il vacille, tombe à genoux, s'effondre.
 ANIMS["death"] = dict(fps=9, loop=False, frames=seq(
     pose(lean=-6, head=(-3, -4), jaw=6, arm_f=(120, 40), arm_b=(-120, -40), wing=160, spread=26, eyes=2, core=2),
@@ -399,6 +415,7 @@ def strip(frames):
 
 
 def main():
+    global GLOW, GLOW_CORE, CRACKS, FURY
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     meta = {}
     rows = []
@@ -413,6 +430,13 @@ def main():
     gd += "const ORIGIN := Vector2(%d, %d)   # point au sol entre les pieds\n" % (OX, OY)
     gd += "const ANIMS := " + json.dumps(meta["anims"], indent=1).replace("\n ", "\n\t") + "\n"
     (ROOT / "scripts" / "enemies" / "ColossusAnims.gd").write_text(gd, encoding="utf-8", newline="\n")
+    # Version furieuse : mêmes poses, lave dans les fissures, yeux et rune rouge vif.
+    GLOW, GLOW_CORE, FURY = (255, 70, 40, 255), (255, 214, 120, 255), True
+    CRACKS = [(255, 110, 40, 255), (255, 200, 90, 255), (214, 50, 30, 255)]
+    fury_dir = ROOT / "img" / "colosse_fury"
+    fury_dir.mkdir(parents=True, exist_ok=True)
+    for name, anim in ANIMS.items():
+        strip(anim["frames"]).save(fury_dir / f"{name}.png")
     print("OK", len(meta["anims"]), "animations,", sum(m["frames"] for m in meta["anims"].values()), "images")
     if "--sheet" in sys.argv:
         target = sys.argv[sys.argv.index("--sheet") + 1]

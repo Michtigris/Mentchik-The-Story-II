@@ -50,6 +50,13 @@ var boss_bar_root: Control
 var boss_bar_fill: ColorRect
 var pending_gem_id := -2         # gemme lâchée par le boss (-2 : tirage à la récompense)
 var level_start_deaths := 0
+
+# --- Barre de progression (haut de l'écran) ---
+const PROGRESS_WIDTH := 420.0
+var progress_root: Control
+var progress_fill: ColorRect
+var progress_player: TextureRect
+var progress_boss: TextureRect
 const BOSS_BAR_WIDTH := 520.0
 
 const BACK_TEXTURE = preload("res://img/back.png")
@@ -199,6 +206,7 @@ func setup_for_player(player: Node2D, requested_level_index: int = 1) -> void:
 	_show_level_intro()
 	if player_ref != null and player_ref.has_signal("respawned"):
 		player_ref.respawned.connect(_on_player_respawned)
+	_build_progress_bar()
 	# Un choix d'option de gemme est resté en attente (partie quittée) : on le propose.
 	if not GameState.pending_choices.is_empty():
 		add_child.call_deferred(GemChoiceUI.new())
@@ -229,12 +237,12 @@ func _process(delta: float) -> void:
 	if player_ref == null or not is_instance_valid(player_ref):
 		return
 	_update_boss_arena()
+	_update_progress_bar()
 	_refresh_gem_status()
 	var hp: int = int(player_ref.get("current_health"))
 	var max_hp: int = int(player_ref.get("max_health"))
 	if intro_timer <= 0.0 and death_message_timer <= 0.0:
-		hint_label.text = "J attaque | K aura | H grenade | Shift dash | U temps | I gemmes | ESC retour"
-		hint_label.add_theme_color_override("font_color", Color(0.7, 0.8, 0.95, 0.8))
+		hint_label.text = "" # les touches ne sont plus affichées : la barre de progression prend la place
 	_update_hud(hp, max_hp)
 
 func _build_fixed_level_layout() -> void:
@@ -439,11 +447,90 @@ func _spawn_colossus() -> void:
 	add_child(boss)
 	boss.boss_dying.connect(_on_boss_dying)
 	boss.death_started.connect(func() -> void: final_boss_defeated = true)
+	boss.fury_started.connect(_on_boss_fury)
 	boss.minion_requested.connect(_spawn_boss_minions.bind(boss))
 	boss_ref = boss
 	if arena_active:
 		boss.wake()
 	_build_boss_bar(boss)
+
+## Barre de progression façon arcade : le petit héros avance vers l'icône du boss.
+func _build_progress_bar() -> void:
+	if progress_root != null and is_instance_valid(progress_root):
+		progress_root.queue_free()
+	var root := Control.new()
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.custom_minimum_size = Vector2(PROGRESS_WIDTH + 8.0, 44.0)
+	$UILayer.add_child(root)
+	root.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 40)
+	root.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	var bar_y := 22.0
+	var frame := ColorRect.new()                       # cadre clair
+	frame.position = Vector2(0, bar_y)
+	frame.size = Vector2(PROGRESS_WIDTH + 8.0, 16.0)
+	frame.color = Color(0.92, 0.86, 0.72)
+	root.add_child(frame)
+	var back := ColorRect.new()                        # fond sombre
+	back.position = Vector2(2, 2)
+	back.size = Vector2(PROGRESS_WIDTH + 4.0, 12.0)
+	back.color = Color(0.06, 0.07, 0.1)
+	frame.add_child(back)
+	progress_fill = ColorRect.new()
+	progress_fill.position = Vector2(2, 2)
+	progress_fill.size = Vector2(0, 8.0)
+	progress_fill.color = _level_accent_color()
+	back.add_child(progress_fill)
+	var shine := ColorRect.new()                       # reflet sur le haut du remplissage
+	shine.size = Vector2(0, 2.0)
+	shine.color = Color(1, 1, 1, 0.45)
+	shine.name = "Shine"
+	progress_fill.add_child(shine)
+	for i in range(1, 10):                             # graduations
+		var tick := ColorRect.new()
+		tick.position = Vector2(2.0 + PROGRESS_WIDTH * i / 10.0, 2)
+		tick.size = Vector2(2, 8)
+		tick.color = Color(0.06, 0.07, 0.1, 0.55)
+		back.add_child(tick)
+	progress_boss = _make_progress_icon("res://img/fx/icon_boss.png")
+	progress_boss.position = Vector2(PROGRESS_WIDTH + 8.0 - 20.0, bar_y - 22.0)
+	root.add_child(progress_boss)
+	progress_player = _make_progress_icon("res://img/fx/icon_player.png")
+	progress_player.position = Vector2(0, bar_y - 26.0)
+	root.add_child(progress_player)
+	progress_root = root
+
+func _make_progress_icon(path: String) -> TextureRect:
+	var icon := TextureRect.new()
+	icon.texture = load(path)
+	icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	icon.stretch_mode = TextureRect.STRETCH_SCALE
+	icon.size = Vector2(icon.texture.get_width(), icon.texture.get_height()) * 3.0
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return icon
+
+func _update_progress_bar() -> void:
+	if progress_root == null or not is_instance_valid(progress_root):
+		return
+	# Pendant le combat, la barre de vie du boss prend la place.
+	progress_root.visible = not arena_active and not level_completed
+	var ratio := clampf((player_ref.global_position.x - 80.0) / (ARENA_TRIGGER_X - 80.0), 0.0, 1.0)
+	if final_boss_defeated:
+		ratio = 1.0
+	progress_fill.size.x = PROGRESS_WIDTH * ratio
+	progress_fill.get_node("Shine").size.x = progress_fill.size.x
+	# Le héros sautille en avançant ; le boss s'agite quand on approche.
+	var hop := absf(sin(time_accum * 9.0)) * 3.0 if absf(player_ref.velocity.x) > 10.0 else 0.0
+	progress_player.position.x = 4.0 + PROGRESS_WIDTH * ratio - progress_player.size.x * 0.5
+	progress_player.position.y = 22.0 - 30.0 - hop
+	var near := clampf((ratio - 0.7) / 0.3, 0.0, 1.0)
+	progress_boss.position.y = 22.0 - 26.0 + sin(time_accum * 12.0) * 2.0 * near
+	progress_boss.modulate = Color(1, 1, 1).lerp(Color(1.4, 0.7, 0.6), near * (0.5 + 0.5 * sin(time_accum * 8.0)))
+
+## Le boss passe en fureur : bannière, barre de vie couleur lave.
+func _on_boss_fury() -> void:
+	_show_banner("FUREUR", Color(1.0, 0.35, 0.2))
+	if boss_bar_fill != null and is_instance_valid(boss_bar_fill):
+		boss_bar_fill.color = Color(1.0, 0.45, 0.12)
 
 func _update_boss_arena() -> void:
 	if boss_ref == null or not is_instance_valid(boss_ref):

@@ -94,6 +94,21 @@ const ANIMS := {
 	 "fps": 14,
 	 "loop": true
 	},
+	"throw": {
+	 "frames": 7,
+	 "fps": 10,
+	 "loop": false
+	},
+	"slam_ready": {
+	 "frames": 4,
+	 "fps": 10,
+	 "loop": false
+	},
+	"slam": {
+	 "frames": 4,
+	 "fps": 12,
+	 "loop": false
+	},
 	"death": {
 	 "frames": 6,
 	 "fps": 9,

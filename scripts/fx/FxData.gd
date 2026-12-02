@@ -100,6 +100,20 @@ const FX := {
 	 "fps": 12,
 	 "loop": true
 	},
+	"wave": {
+	 "w": 30,
+	 "h": 24,
+	 "frames": 4,
+	 "fps": 12,
+	 "loop": true
+	},
+	"lava": {
+	 "w": 44,
+	 "h": 12,
+	 "frames": 4,
+	 "fps": 8,
+	 "loop": true
+	},
 	"shield": {
 	 "w": 72,
 	 "h": 72,

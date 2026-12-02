@@ -267,8 +267,105 @@ def shield_frames(size, n):
     return frames
 
 
+def wave_frames(n):
+    """Onde de choc qui court au sol : crête de pierres dressées + poussière derrière (va vers la droite)."""
+    w, h = 30, 24
+    frames = []
+    for i in range(n):
+        rnd = random.Random(40 + i)
+        img = Image.new("RGBA", (w, h), CLEAR)
+        d = ImageDraw.Draw(img)
+        for k in range(4):                                 # poussière à l'arrière
+            puff(d, 4 + k * 3 + rnd.uniform(-1, 1), h - 4 - rnd.uniform(0, 3), 3.4 - k * 0.5, [GREY, PALE, WHITE])
+        spikes = [(13, 12 + (i % 2) * 2), (19, 18 - (i % 2) * 3), (25, 11 + ((i + 1) % 2) * 3)]
+        for x, height in spikes:                           # pierres qui jaillissent
+            pts = [(x - 4, h - 1), (x + 1, h - 1 - height), (x + 4, h - 1)]
+            d.polygon(pts, fill=OUT)
+            d.polygon([(x - 2, h - 1), (x + 1, h + 1 - height), (x + 2, h - 1)], fill=STONE[2])
+            d.line([(x - 2, h - 2), (x, h + 2 - height)], fill=STONE[4])
+            d.line([(x + 2, h - 2), (x + 1, h + 3 - height)], fill=STONE[0])
+        frames.append(img)
+    return frames
+
+
+def lava_frames(n):
+    """Flaque de lave qui bouillonne."""
+    w, h = 44, 12
+    frames = []
+    for i in range(n):
+        rnd = random.Random(70 + i)
+        img = Image.new("RGBA", (w, h), CLEAR)
+        d = ImageDraw.Draw(img)
+        d.ellipse([0, 4, w - 1, h - 1], fill=FIRE[0])
+        d.ellipse([2, 5, w - 3, h - 2], fill=FIRE[1])
+        d.ellipse([6, 6, w - 7, h - 3], fill=FIRE[2])
+        for _ in range(5):                                 # reflets et bulles
+            x = rnd.randint(8, w - 10)
+            d.line([(x, 7 + rnd.randint(0, 1)), (x + rnd.randint(2, 5), 7 + rnd.randint(0, 1))], fill=FIRE[3])
+        for _ in range(2):
+            x = rnd.randint(6, w - 8)
+            y = rnd.randint(0, 4)
+            d.point((x, y + 2), fill=FIRE[3])
+            d.point((x, y + 3), fill=FIRE[2])
+            if i % 2:
+                d.rectangle([x - 1, 4, x + 1, 5], fill=FIRE[4])
+        frames.append(img)
+    return frames
+
+
+def icon(rows, colors):
+    """Petite icône à partir d'un dessin en lettres ; contour noir ajouté autour."""
+    h, w = len(rows), max(len(r) for r in rows)
+    img = Image.new("RGBA", (w + 2, h + 2), CLEAR)
+    px = img.load()
+    for y, row in enumerate(rows):
+        for x, ch in enumerate(row):
+            if ch in colors:
+                px[x + 1, y + 1] = colors[ch]
+    filled = [(x, y) for y in range(h + 2) for x in range(w + 2) if px[x, y][3]]
+    for x, y in filled:
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nx, ny = x + dx, y + dy
+            if 0 <= nx < w + 2 and 0 <= ny < h + 2 and px[nx, ny][3] == 0:
+                px[nx, ny] = OUT
+    return img
+
+
+ICON_PLAYER = [
+    "....Y....",
+    "...YY....",
+    "...YYY...",
+    "..YYYYy..",
+    "..YYYYy..",
+    ".YYYYYYy.",
+    "..SSSSS..",
+    "..SWSWS..",
+    "..WWWWW..",
+    ".BWWWWWb.",
+    "BBBWWWBbb",
+    "BBBBBBBbb",
+]
+ICON_BOSS = [
+    "H.........H",
+    "HH.......HH",
+    "hHH.....HHh",
+    ".hGGGGGGGh.",
+    ".GGGGGGGGg.",
+    ".GEEGGGEEg.",
+    ".GeEGGGeEg.",
+    ".GGGGGGGgg.",
+    "..GWGGGWg..",
+    "..GGgggGg..",
+    "...ggggg...",
+]
+
+
 def main():
     OUT_DIR.mkdir(parents=True, exist_ok=True)
+    icon(ICON_PLAYER, {"Y": (255, 214, 60, 255), "y": (214, 160, 40, 255), "S": (240, 190, 150, 255), "W": (240, 240, 244, 255),
+                       "B": (60, 100, 200, 255), "b": (40, 70, 150, 255)}).save(OUT_DIR / "icon_player.png")
+    icon(ICON_BOSS, {"H": STONE[4], "h": STONE[3], "G": STONE[3], "g": STONE[1], "E": FIRE[2], "e": FIRE[4],
+                     "W": (240, 240, 244, 255)}).save(OUT_DIR / "icon_boss.png")
     sheets = []
     for name, size in (("ring_small", 48), ("ring_medium", 96), ("ring_large", 176)):
         sheets.append(strip(name, ring_frames(size, 7), 16))
@@ -282,6 +379,8 @@ def main():
     sheets.append(strip("rock_break", rock_break_frames(40, 6), 14))
     sheets.append(strip("shard", [rock_image(s, 12) for s in (11, 12, 13, 14)], 1, loop=True))
     sheets.append(strip("fireball", fireball_frames(16, 4), 12, loop=True))
+    sheets.append(strip("wave", wave_frames(4), 12, loop=True))
+    sheets.append(strip("lava", lava_frames(4), 8, loop=True))
     sheets.append(strip("shield", shield_frames(72, 6), 10, loop=True))
     gd = "extends RefCounted\n## Généré par tools/make_fx_sprites.py - ne pas modifier à la main.\n\n"
     gd += "const FX := " + json.dumps(FX, indent=1).replace("\n ", "\n\t") + "\n"

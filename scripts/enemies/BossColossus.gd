@@ -7,6 +7,7 @@ signal boss_dying(pos: Vector2)   # il vient d'éclater : onde de choc, gemme
 signal minion_requested
 signal awakened
 signal death_started              # dès que sa vie tombe à 0 (avant l'effondrement)
+signal fury_started               # il passe en mode furieux
 signal phase_changed(new_phase: int)
 
 const POWER_IDS = preload("res://scripts/powers/StainedGlassPower.gd").PowerId
@@ -17,10 +18,14 @@ const PROJECTILE_SCENE = preload("res://scenes/enemies/EnemyProjectile.tscn")
 const Anims = preload("res://scripts/enemies/ColossusAnims.gd")
 const PixelFx = preload("res://scripts/fx/PixelFx.gd")
 const StripSprite = preload("res://scripts/fx/StripSprite.gd")
-const BASE_SCALE := Vector2(2.64, 2.64)   # même taille de pixel que le décor
+const BASE_SCALE := Vector2(2.3, 2.3)     # un peu plus petit que la taille de pixel du décor (2,64)
+const GroundWave = preload("res://scripts/enemies/GroundWave.gd")
+const LavaPatch = preload("res://scripts/enemies/LavaPatch.gd")
+const FURY_THRESHOLD := 0.25              # il devient furieux sous 25 % de vie
+const FURY_HEAL := 0.20                   # et récupère 20 % de sa vie max
 const GEM_FACTOR := 0.8          # ses gemmes : -20 % de durée et de recharge
 const STONE := Color(1, 1, 1)
-const BODY_SIZE := Vector2(80, 116)
+const BODY_SIZE := Vector2(70, 100)
 
 enum State { SLEEP, IDLE, ATTACK, RECOVER, DEAD }
 
@@ -62,6 +67,9 @@ var anim_textures: Dictionary = {}   # nom d'animation -> bande d'images
 var anim := ""                       # animation en cours
 var anim_t := 0.0
 var once_anim := ""                  # animation jouée une fois, prioritaire sur l'état
+var fury := false                    # mode furieux (une seule fois par combat)
+var fury_textures: Dictionary = {}
+var fury_ember_timer := 0.0
 var dust_timer := 0.0
 var shield: Sprite2D
 var marker: Sprite2D
@@ -70,7 +78,7 @@ var sfx: AudioStreamPlayer
 
 func setup(level_index: int, boss_gems: Dictionary) -> void:
 	gems = boss_gems
-	max_health = 16 + 7 * level_index
+	max_health = 20 + 4 * level_index
 	health = max_health
 
 func _ready() -> void:
@@ -197,8 +205,9 @@ func _choose_attack(player: Node2D) -> void:
 	var dist := absf(player.global_position.x - global_position.x)
 	var w := {
 		"claw": 3.5 if dist < 190.0 else 0.4,
-		"dive": 2.0 + (2.0 if has_gem(POWER_IDS.YELLOW_TIME) else 0.0),
-		"rocks": 2.0,
+		"dive": 1.4 + (2.0 if has_gem(POWER_IDS.YELLOW_TIME) else 0.0),
+		"rocks": 1.4,
+		"quake": 2.6,
 	}
 	if cries_left > 0 and minions_alive <= 0:
 		w["cry"] = 1.5
@@ -295,6 +304,8 @@ func _atk_claw(delta: float, player: Node2D) -> void:
 			_hurt_player(player, 1)
 		PixelFx.spawn(get_parent(), "slash", global_position + Vector2(facing * 78.0, 4.0), Color.WHITE, facing < 0.0)
 		_shake(4.0, 0.15)
+		if fury:
+			_spawn_lava(global_position.x + facing * 95.0)
 		_finish(0.9)
 		_play_once("claw_hit")
 
@@ -332,6 +343,10 @@ func _atk_dive(delta: float, player: Node2D) -> void:
 					# Écrasé : une vie en moins et une forte projection sur le côté.
 					_hurt_player(player, 1 + (1 if has_gem(POWER_IDS.YELLOW_TIME) else 0), 820.0, -430.0, 0.42)
 				_spawn_impact(global_position + Vector2(0, BODY_SIZE.y * 0.5), radius)
+				if fury:
+					_spawn_wave(1.0)
+					_spawn_wave(-1.0)
+					_spawn_lava(global_position.x)
 				_play_once("land")
 				_shake(8.0, 0.3)
 				sfx.play()
@@ -351,14 +366,109 @@ func _dive_radius() -> float:
 func _atk_rocks(delta: float, player: Node2D) -> void:
 	t += delta
 	tint = Color(0.75, 0.6, 0.45)
-	if t < 0.6:
+	var count := 3 + phase
+	if step == 0:
+		if t >= 0.42:            # ses bras partent vers le haut : les pierres s'envolent
+			for i in count:
+				_throw_rock_up(i, count)
+			_shake(3.0, 0.15)
+			step = 1
+		return
+	if t < 0.95:
 		return
 	var ground := (floor_y if floor_y != 0.0 else global_position.y) + BODY_SIZE.y * 0.5
-	var count := 3 + phase
 	for i in count:
 		var x := player.global_position.x + (float(i) - float(count - 1) * 0.5) * 110.0 + randf_range(-25.0, 25.0)
 		_spawn_rock(Vector2(clampf(x, arena_min_x - 40.0, arena_max_x + 40.0), ground), 0.15 * i, _damage_mult())
 	_finish(1.0)
+
+## Pierre lancée vers le ciel depuis ses mains (elle retombera sur une marque).
+func _throw_rock_up(index: int, count: int) -> void:
+	var rock := Sprite2D.new()
+	rock.texture = load("res://img/fx/rock.png")
+	rock.hframes = 3
+	rock.frame = index % 3
+	rock.scale = Vector2(PixelFx.PIXEL, PixelFx.PIXEL)
+	rock.z_index = 20
+	get_parent().add_child(rock)
+	rock.global_position = global_position + Vector2(facing * 20.0 + (index - (count - 1) * 0.5) * 22.0, -BODY_SIZE.y * 0.6)
+	var target := rock.global_position + Vector2((index - (count - 1) * 0.5) * 90.0, -720.0)
+	var tw := rock.create_tween()
+	tw.tween_property(rock, "global_position", target, 0.45).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	tw.parallel().tween_property(rock, "rotation", randf_range(-5.0, 5.0), 0.45)
+	tw.tween_callback(rock.queue_free)
+
+## Frappe au sol : poings levés, puis une onde de choc court sur le pont. Il faut la sauter.
+func _atk_quake(delta: float, player: Node2D) -> void:
+	t += delta
+	if step == 0:
+		if t <= delta:
+			_face(player)
+		tint = Color(1.0, 0.5, 0.3)
+		if t >= 0.6:
+			_next()
+	else:
+		var ground := Vector2(global_position.x + facing * 60.0, global_position.y + BODY_SIZE.y * 0.5)
+		_spawn_impact(ground, 95.0)
+		_shake(7.0, 0.3)
+		sfx.play()
+		_spawn_wave(facing)
+		if fury or phase >= 2:
+			_spawn_wave(-facing)
+		if fury:
+			_spawn_lava(ground.x)
+		_finish(1.1)
+		_play_once("slam")
+
+## Passage en fureur : il rugit, intouchable, récupère 20 % de sa vie et se couvre de lave.
+func _atk_fury(delta: float, _player_node: Node2D) -> void:
+	t += delta
+	tint = Color(1.0, 0.35, 0.25)
+	if step == 0 and t >= 0.5:
+		step = 1
+		fury = true
+		health = mini(max_health, health + int(ceil(max_health * FURY_HEAL)))
+		for anim_name in Anims.ANIMS:
+			fury_textures[anim_name] = load("res://img/colosse_fury/%s.png" % anim_name)
+		sprite.texture = fury_textures[anim]
+		_spawn_ring(global_position, 260.0, Color(1.0, 0.3, 0.2))
+		_spawn_wave(1.0)
+		_spawn_wave(-1.0)
+		_shake(12.0, 0.6)
+		sfx.play()
+		fury_started.emit()
+	if t >= 1.3:
+		state = State.IDLE
+		idle_timer = 0.5
+		tint = STONE
+
+func _ground_y() -> float:
+	return (floor_y if floor_y != 0.0 else global_position.y) + BODY_SIZE.y * 0.5
+
+## Onde de choc qui court au sol dans une direction.
+func _spawn_wave(dir: float) -> void:
+	var parent := get_parent()
+	if parent == null or parent.is_queued_for_deletion():
+		return
+	var wave := GroundWave.new()
+	wave.direction = dir
+	wave.damage = _damage_mult()
+	wave.min_x = arena_min_x - 70.0
+	wave.max_x = arena_max_x + 70.0
+	if fury:
+		wave.tint = Color(1.0, 0.62, 0.4)
+	parent.add_child(wave)
+	wave.global_position = Vector2(global_position.x + dir * 55.0, _ground_y())
+
+## Flaque de lave (fureur) : zone à éviter pendant quelques secondes.
+func _spawn_lava(x: float) -> void:
+	var parent := get_parent()
+	if parent == null or parent.is_queued_for_deletion():
+		return
+	var lava := LavaPatch.new()
+	lava.damage = _damage_mult()
+	parent.add_child(lava)
+	lava.global_position = Vector2(clampf(x, arena_min_x - 20.0, arena_max_x + 20.0), _ground_y())
 
 ## Cri : invoque 2 petites gargouilles.
 func _atk_cry(delta: float, _player_node: Node2D) -> void:
@@ -548,6 +658,8 @@ func _spawn_rock(ground_pos: Vector2, delay: float, damage: int) -> void:
 func apply_hit(_power_id: int, force_kill: bool = false) -> bool:
 	if state == State.SLEEP or state == State.DEAD:
 		return false
+	if state == State.ATTACK and attack == "fury":
+		return false # intouchable pendant qu'il entre en fureur
 	if guarding:
 		# Réflexion : le coup est renvoyé.
 		if guard_shot_timer <= 0.0:
@@ -577,7 +689,22 @@ func apply_hit(_power_id: int, force_kill: bool = false) -> bool:
 	if health <= 0:
 		_die()
 		return true
+	if not fury and health <= int(max_health * FURY_THRESHOLD):
+		_enter_fury()
 	return false
+
+func _enter_fury() -> void:
+	flying = false
+	guarding = false
+	shield.visible = false
+	_clear_marker()
+	once_anim = ""
+	attack = "fury"
+	last_attack = "fury"
+	state = State.ATTACK
+	step = 0
+	t = 0.0
+	velocity.x = 0.0
 
 ## Régénération : il récupère de la vie quand une de ses gargouilles meurt.
 func on_minion_died() -> void:
@@ -644,7 +771,7 @@ func _play(anim_name: String) -> void:
 		return
 	anim = anim_name
 	anim_t = 0.0
-	sprite.texture = anim_textures[anim_name]
+	sprite.texture = fury_textures[anim_name] if fury else anim_textures[anim_name]
 	sprite.hframes = int(Anims.ANIMS[anim_name]["frames"])
 	sprite.frame = 0
 
@@ -653,6 +780,21 @@ func _play_once(anim_name: String) -> void:
 	anim = ""
 	_play(anim_name)
 	once_anim = anim_name
+
+func _spawn_ember() -> void:
+	var parent := get_parent()
+	if parent == null or parent.is_queued_for_deletion():
+		return
+	var ember := ColorRect.new()
+	ember.size = Vector2(5, 5)
+	ember.color = [Color(1.0, 0.55, 0.2), Color(1.0, 0.82, 0.4), Color(0.9, 0.25, 0.15)][randi() % 3]
+	ember.z_index = 12
+	ember.position = global_position + Vector2(randf_range(-45.0, 45.0), randf_range(-BODY_SIZE.y * 0.6, BODY_SIZE.y * 0.4))
+	parent.add_child(ember)
+	var tw := ember.create_tween()
+	tw.parallel().tween_property(ember, "position", ember.position + Vector2(randf_range(-25.0, 25.0), randf_range(-110.0, -60.0)), 0.8)
+	tw.parallel().tween_property(ember, "modulate:a", 0.0, 0.8)
+	tw.tween_callback(ember.queue_free)
 
 ## Animation qui correspond à ce que fait le boss.
 func _state_anim() -> String:
@@ -669,7 +811,11 @@ func _state_anim() -> String:
 					return "claw_ready"
 				"dive":
 					return ["jump_ready", "jump_up", "hover", "fall"][clampi(step, 0, 3)]
-				"rocks", "cry", "chrono":
+				"rocks":
+					return "throw"
+				"quake":
+					return "slam_ready"
+				"cry", "chrono", "fury":
 					return "roar"
 				"guard":
 					return "guard"
@@ -704,6 +850,13 @@ func _update_visuals(delta: float) -> void:
 		color = Color(1.25, 1.2, 1.05) if int(anim_time * 10.0) % 2 == 0 else Color(1, 1, 1)
 	elif _raging():
 		color = color.lerp(Color(0.7, 0.3, 0.9), 0.45)
+	if fury:
+		# Il rougeoie et des braises s'échappent de lui.
+		color = color.lerp(Color(1.25, 0.72, 0.6), 0.45 + 0.15 * sin(anim_time * 9.0))
+		fury_ember_timer -= delta
+		if fury_ember_timer <= 0.0:
+			fury_ember_timer = 0.12
+			_spawn_ember()
 	if hit_flash > 0.0:
 		color = Color(1.8, 0.7, 0.7)
 	sprite.modulate = color

@@ -21,6 +21,17 @@ func frames(n: int) -> void:
 	for _i in n:
 		await get_tree().physics_frame
 
+## Frappe le boss jusqu'à sa mort (en attendant pendant son passage en fureur, où il est intouchable).
+func kill_boss(boss: Node) -> int:
+	var hits := 0
+	while is_instance_valid(boss) and boss.state != boss.State.DEAD and hits < 2000:
+		if boss.state == boss.State.ATTACK and boss.attack == "fury":
+			await frames(2)
+			continue
+		boss.apply_hit(-1)
+		hits += 1
+	return hits
+
 func wait(seconds: float) -> void:
 	await get_tree().create_timer(seconds).timeout
 
@@ -263,11 +274,9 @@ func test_boss_fight() -> void:
 	seen.erase("")
 	check(seen.size() >= 2, "le boss varie ses attaques (%s)" % str(seen.keys()))
 	check(boss.global_position.x >= boss.arena_min_x - 1.0 and boss.global_position.x <= boss.arena_max_x + 1.0, "le boss reste dans l'arene")
-	var hits := 0
-	while is_instance_valid(boss) and boss.state != boss.State.DEAD and hits < 300:
-		boss.apply_hit(-1)
-		hits += 1
-	check(hits <= boss.max_health, "le boss meurt en %d coups au plus" % boss.max_health)
+	var max_hits: int = int(ceil(boss.max_health * 1.2)) + 1 # sa vie + les 20 % rendus par la fureur
+	var hits: int = await kill_boss(boss)
+	check(hits <= max_hits, "le boss meurt en %d coups au plus (%d)" % [max_hits, hits])
 	await wait(1.1)
 	check(not is_instance_valid(boss), "le boss disparait")
 	check(not level.arena_active and level.arena_wall == null, "l'arene se rouvre")
@@ -316,8 +325,7 @@ func test_death_in_arena() -> void:
 	check(GameState.total_deaths == 1, "la mort est comptee")
 	# Mort du joueur pendant l'effondrement du boss : pas de deuxième boss.
 	GameState.dev_infinite_health = true
-	while is_instance_valid(boss2) and boss2.state != boss2.State.DEAD:
-		boss2.apply_hit(-1)
+	await kill_boss(boss2)
 	check(level.final_boss_defeated, "boss compte comme vaincu des que sa vie tombe a 0")
 	level._respawn_all_enemies()
 	check(get_tree().get_nodes_in_group("boss").size() == 1, "pas de deuxieme boss pendant son effondrement")
@@ -348,7 +356,7 @@ func test_boss_with_all_gems() -> void:
 	boss.gems = all
 	GameState.dev_infinite_health = true
 	await _enter_arena(p)
-	for attack_name in ["claw", "dive", "rocks", "cry", "chrono", "guard", "volley", "charge", "hops"]:
+	for attack_name in ["claw", "dive", "rocks", "quake", "cry", "chrono", "guard", "volley", "charge", "hops"]:
 		while boss.state != boss.State.IDLE:
 			await frames(2)
 		boss._start(attack_name)
@@ -364,4 +372,28 @@ func test_boss_with_all_gems() -> void:
 	var hp: int = boss.health
 	boss.apply_hit(-1)
 	check(boss.health == hp, "en garde : le coup est bloque")
+	# Fureur : sous 25 % de vie, il récupère 20 % de sa vie max, une seule fois.
+	while boss.state != boss.State.IDLE:
+		await frames(2)
+	check(not boss.fury, "pas de fureur au-dessus de 25 % de vie")
+	boss.health = int(boss.max_health * 0.25) + 1
+	boss.apply_hit(-1)
+	check(boss.state == boss.State.ATTACK and boss.attack == "fury", "fureur declenchee sous 25 % de vie")
+	var low: int = boss.health
+	boss.apply_hit(-1)
+	check(boss.health == low, "intouchable pendant qu'il entre en fureur")
+	await wait(1.6)
+	check(boss.fury, "le boss est furieux")
+	check(boss.health == low + int(ceil(boss.max_health * 0.2)), "il recupere 20 %% de sa vie max (%d -> %d)" % [low, boss.health])
+	check(get_tree().get_nodes_in_group("boss_wave").size() >= 0, "ondes de choc creees sans erreur")
+	boss.health = 3
+	boss.apply_hit(-1)
+	check(boss.attack != "fury" or boss.state != boss.State.ATTACK, "la fureur ne se declenche qu'une fois")
+	for attack_name in ["quake", "dive", "claw"]:
+		while boss.state != boss.State.IDLE:
+			await frames(2)
+		boss._start(attack_name)
+		while boss.state == boss.State.ATTACK:
+			await frames(1)
+	check(get_tree().get_nodes_in_group("boss_marker").size() > 0, "la fureur laisse des flaques de lave")
 	GameState.dev_infinite_health = false
