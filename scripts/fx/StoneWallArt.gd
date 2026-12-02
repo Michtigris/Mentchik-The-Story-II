@@ -14,9 +14,11 @@ const BRICK := 16                # longueur d'une pierre
 
 static var cache := {}
 
-## Décalage vers la droite de la ligne `row` du dessus (0 = le fond) : un pixel toutes les deux lignes.
+const SLOPE := 4                 # le fond part vers la droite d'un pixel toutes les 4 lignes : un biais léger, le même partout
+
+## Décalage vers la droite de la ligne `row` du dessus (0 = le fond).
 static func skew_at(row: int, depth: int) -> int:
-	return (depth - 1 - row) >> 1
+	return (depth - 1 - row) / SLOPE
 
 ## Renvoie [dessus + flanc, face avant] : deux images de même taille, à superposer.
 ## `w`, `h` : largeur et hauteur du muret ; `back`, `front` : profondeur derrière et devant la ligne où l'on marche.
@@ -26,7 +28,7 @@ static func build(w: int, h: int, back: int, front: int, style: int) -> Array:
 		return cache[key]
 	var pal: Array = PALETTES[clampi(style, 0, PALETTES.size() - 1)]
 	var depth := back + front
-	var skew := depth >> 1
+	var skew := depth / SLOPE
 	var top := Image.create(w + skew, depth + h, false, Image.FORMAT_RGBA8)
 	var face := Image.create(w + skew, depth + h, false, Image.FORMAT_RGBA8)
 	var rng := RandomNumberGenerator.new()
@@ -56,22 +58,20 @@ static func build(w: int, h: int, back: int, front: int, style: int) -> Array:
 	# Le flanc droit, à peine dans l'ombre : les mêmes assises que la face avant, qui fuient vers le fond.
 	for j in skew:
 		var x := w + j
-		var first := maxi(0, depth - 2 * (j + 1))
-		var last := first + h + 1
+		var first := maxi(0, depth - SLOPE * (j + 1))
+		var last := first + h + SLOPE - 1
 		for y in range(first, last + 1):
-			var local := y - first - 2                    # la même hauteur que `ly` sur la face avant
+			var local := y - first - SLOPE                    # la même hauteur que `ly` sur la face avant
 			var course := maxi(local, 0) / COURSE
 			var tone := 3
-			if y >= last - 1 or j == skew - 1:
+			if y >= last - SLOPE + 1 or j == skew - 1:
 				tone = 0
-			elif y == first:
+			elif y < first + 2:
 				tone = 4                                  # l'arête du haut
 			elif local >= h - 5:
 				tone = 2                                  # le socle
-			elif local > 0 and local % COURSE <= 1:
-				tone = 2                                  # joint d'assise (deux lignes : il monte de deux par colonne)
-			elif j == (skew >> 1) + (2 if course % 2 == 0 else -2):
-				tone = 2                                  # joint debout, décalé d'une assise à l'autre
+			elif local > 0 and local % (COURSE * 2) < SLOPE:
+				tone = 2                                  # joint d'assise, qui fuit vers le fond
 			top.set_pixel(x, mini(y, depth + h - 1), pal[tone])
 
 	# La face avant : grosses pierres de taille comme le mur du pont, un bandeau en haut, un socle en bas.
@@ -100,3 +100,33 @@ static func build(w: int, h: int, back: int, front: int, style: int) -> Array:
 	var result := [ImageTexture.create_from_image(top), ImageTexture.create_from_image(face)]
 	cache[key] = result
 	return result
+
+## Le dessus et le flanc d'une dalle flottante, à glisser derrière sa face avant : sans eux elle a l'air
+## d'une planche. `w` : largeur de la dalle, `thickness` : hauteur de sa face avant, `depth` : profondeur visible.
+## L'image fait `depth` lignes de plus que la face avant, au-dessus d'elle.
+static func slab_top(w: int, thickness: int, depth: int, style: int) -> ImageTexture:
+	var key := ["slab", w, thickness, depth, style]
+	if cache.has(key):
+		return cache[key]
+	var pal: Array = PALETTES[clampi(style, 0, PALETTES.size() - 1)]
+	var skew := (depth + 1) / 2
+	var image := Image.create(w + skew, depth + thickness, false, Image.FORMAT_RGBA8)
+	for row in depth:
+		var offset := (depth - row) / 2
+		for i in w:
+			var tone := 6
+			if row == 0 or i == 0 or i == w - 1:
+				tone = 0
+			elif row == 1:
+				tone = 5
+			elif (i + row * 3) % 19 == 0:
+				tone = 4                                  # joints, un peu en biais
+			image.set_pixel(offset + i, row, pal[tone])
+	for j in skew:
+		var first := maxi(0, depth - 2 * (j + 1))
+		var last := mini(first + thickness + 1, depth + thickness - 1)
+		for y in range(first, last + 1):
+			image.set_pixel(w + j, y, pal[0 if (y >= last - 1 or j == skew - 1 or y == first) else 3])
+	var texture := ImageTexture.create_from_image(image)
+	cache[key] = texture
+	return texture

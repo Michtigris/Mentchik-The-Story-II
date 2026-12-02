@@ -87,6 +87,8 @@ const FallingPlatform = preload("res://scripts/traps/FallingPlatform.gd")
 const TiltPlatform = preload("res://scripts/traps/TiltPlatform.gd")
 const LEVEL_LENGTH := 5000.0
 const PEDESTAL_DEPTH := 34.0      # de la ligne du sol au bord avant du tablier du pont
+const SLAB_DEPTH := 5              # profondeur visible du dessus d'une dalle flottante, en pixels du décor
+const SLAB_DROP := 6.0            # la face avant d'une dalle descend d'autant : on marche sur son dessus, pas sur son arête
 const WALL_TOP_OFFSET := 16.0     # le dessin d'un muret remonte d'autant : sa collision dépasse son nœud de 10 px, et on marche un peu en avant du milieu du dessus, comme sur le tablier
 const StoneWallArt = preload("res://scripts/fx/StoneWallArt.gd")
 const PEDESTAL_BACK := 30.0       # de la ligne du sol au pied du parapet, au fond du tablier
@@ -369,7 +371,7 @@ func _add_platform(pos: Vector2, width: float) -> void:
 	visual.axis_stretch_horizontal = NinePatchRect.AXIS_STRETCH_MODE_TILE
 	visual.size = Vector2(width / px_scale, float(PLATFORM_TEXTURE.get_height()))
 	visual.scale = Vector2(px_scale, px_scale)
-	visual.position = Vector2(-width * 0.5, -10.0)
+	visual.position = Vector2(-width * 0.5, -10.0 + SLAB_DROP)
 	visual.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visual.modulate = _stone_tint()
 	_add_slab_shadow(visual)
@@ -387,7 +389,7 @@ func _make_slab(width: float, texture: Texture2D) -> NinePatchRect:
 	visual.axis_stretch_horizontal = NinePatchRect.AXIS_STRETCH_MODE_TILE
 	visual.size = Vector2(width / px_scale, float(texture.get_height()))
 	visual.scale = Vector2(px_scale, px_scale)
-	visual.position = Vector2(-width * 0.5, -10.0)
+	visual.position = Vector2(-width * 0.5, -10.0 + SLAB_DROP)
 	visual.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visual.modulate = _stone_tint()
 	_add_slab_shadow(visual)
@@ -403,6 +405,14 @@ func _add_slab_shadow(slab: NinePatchRect) -> void:
 		shadow.show_behind_parent = true
 		shadow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		slab.add_child(shadow)
+	# Le dessus et le flanc, derrière la face avant : la dalle a une épaisseur, comme les murets et les caisses.
+	var top := TextureRect.new()
+	top.texture = StoneWallArt.slab_top(roundi(slab.size.x), roundi(slab.size.y), SLAB_DEPTH, bridge_style())
+	top.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	top.position = Vector2(0.0, -SLAB_DEPTH)
+	top.show_behind_parent = true
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	slab.add_child(top)
 
 ## Muret de pierre maçonné, posé au sol : un bloc plein, en travers du tablier. On saute dessus ou par-dessus, les ennemis à pied
 ## sont arrêtés. `solid` faux : simple colonne de décor (elle porte une dalle), on passe devant.

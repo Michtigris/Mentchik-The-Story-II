@@ -30,7 +30,7 @@ func setup(platform_width: float, slab: Control) -> void:
 	collision.position = Vector2(width * 0.5, 0.0)
 	add_child(collision)
 	visual = slab
-	slab.position = Vector2(0.0, -10.0)
+	slab.position = Vector2(0.0, slab.position.y)
 	visual_home = slab.position
 	add_child(slab)
 	# Chaîne cassée qui pend au bout libre.
