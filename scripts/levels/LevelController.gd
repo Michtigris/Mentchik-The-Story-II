@@ -73,11 +73,13 @@ const GemChoiceUI = preload("res://scripts/ui/GemChoiceUI.gd")
 const PLATFORM_TEXTURE = preload("res://img/plateforme.png")
 const FRAGILE_TEXTURE = preload("res://img/plateforme_fragile.png")
 const PEDESTAL_TEXTURE = preload("res://img/socle.png")
+const PEDESTAL_TOP_TEXTURE = preload("res://img/socle_dessus.png")
 const FlameVent = preload("res://scripts/traps/FlameVent.gd")
 const FallingPlatform = preload("res://scripts/traps/FallingPlatform.gd")
 const TiltPlatform = preload("res://scripts/traps/TiltPlatform.gd")
 const LEVEL_LENGTH := 5000.0
 const PEDESTAL_DEPTH := 34.0      # de la ligne du sol au bord avant du tablier du pont
+const PEDESTAL_BACK := 30.0       # de la ligne du sol au pied du parapet, au fond du tablier
 const BG_PARALLAX_Y_OFFSET := -103.0
 ## Echelle des tuiles sol.png (plus grand que viewport/3).
 const GROUND_SPRITE_VIEWPORT_FRACTION := 0.44
@@ -345,6 +347,8 @@ func _add_platform(pos: Vector2, width: float) -> void:
 	shape.size = Vector2(width, 20.0)
 	var collision := CollisionShape2D.new()
 	collision.shape = shape
+	collision.one_way_collision = true      # on la traverse par-dessous et par les côtés, on se pose dessus
+	collision.one_way_collision_margin = 16.0   # sinon une chute rapide passe au travers
 	platform.add_child(collision)
 	# Dalle de pierre (img/plateforme.png, palette du pont), même taille de pixel que le sol.
 	var px_scale := get_viewport_rect().size.y * GROUND_SPRITE_VIEWPORT_FRACTION / maxf(1.0, float(GROUND_TEXTURE.get_height()))
@@ -359,6 +363,7 @@ func _add_platform(pos: Vector2, width: float) -> void:
 	visual.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var danger := _danger_intensity()
 	visual.modulate = Color(lerpf(1.0, 1.2, danger), lerpf(1.0, 0.55, danger), lerpf(1.0, 0.55, danger), 1.0)
+	_add_slab_shadow(visual)
 	platform.add_child(visual)
 	bridge_nodes.append(visual)
 	add_child(platform)
@@ -377,7 +382,19 @@ func _make_slab(width: float, texture: Texture2D) -> NinePatchRect:
 	visual.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var danger := _danger_intensity()
 	visual.modulate = Color(lerpf(1.0, 1.2, danger), lerpf(1.0, 0.55, danger), lerpf(1.0, 0.55, danger), 1.0)
+	_add_slab_shadow(visual)
 	return visual
+
+## Ombre portée sous une dalle : elle la détache du parapet et du tablier, qui ont la même pierre.
+func _add_slab_shadow(slab: NinePatchRect) -> void:
+	for data in [[1.0, 3.0, 0.5], [2.0, 2.0, 0.28], [3.0, 1.0, 0.14]]:      # décalage, épaisseur, opacité (en pixels du décor)
+		var shadow := ColorRect.new()
+		shadow.color = Color(0.03, 0.03, 0.06, data[2])
+		shadow.position = Vector2(data[0], slab.size.y - 1.0 + (data[0] - 1.0) * 1.5)
+		shadow.size = Vector2(slab.size.x - data[0] * 2.0, data[1])
+		shadow.show_behind_parent = true
+		shadow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		slab.add_child(shadow)
 
 ## Socle de pierre maçonné, posé au sol : un bloc plein. On saute dessus ou par-dessus, les ennemis à pied
 ## sont arrêtés. `solid` faux : simple colonne de décor (elle porte une dalle), on passe devant.
@@ -402,14 +419,36 @@ func _add_pedestal(x: float, width: float, height: float, floor_top: float, soli
 	visual.patch_margin_bottom = 8
 	visual.axis_stretch_horizontal = NinePatchRect.AXIS_STRETCH_MODE_TILE
 	visual.axis_stretch_vertical = NinePatchRect.AXIS_STRETCH_MODE_TILE
-	var full_height := height + 10.0 + (PEDESTAL_DEPTH if solid else 22.0)   # un bloc plein descend jusqu'au bord avant du tablier
-	visual.size = Vector2(width, full_height) / px_scale
+	if solid:
+		# Bloc en volume, vu en plongée comme le tablier : il va du parapet au bord avant du pont.
+		# Sa face avant part du bord avant ; son dessus remonte jusqu'au parapet. On marche au milieu du dessus.
+		visual.size = Vector2(width, height) / px_scale
+		visual.position = Vector2(-width * 0.5, PEDESTAL_DEPTH)
+		var top := NinePatchRect.new()
+		top.texture = PEDESTAL_TOP_TEXTURE
+		top.patch_margin_left = 8
+		top.patch_margin_right = 8
+		top.patch_margin_top = 8
+		top.patch_margin_bottom = 8
+		top.axis_stretch_horizontal = NinePatchRect.AXIS_STRETCH_MODE_TILE
+		top.size = Vector2(width, PEDESTAL_BACK + PEDESTAL_DEPTH + px_scale) / px_scale
+		top.scale = Vector2(px_scale, px_scale)
+		top.position = Vector2(-width * 0.5, -PEDESTAL_BACK)
+		top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		top.z_index = -3                      # sous les personnages : ils marchent dessus
+		top.modulate = Color(lerpf(1.0, 1.2, _danger_intensity()), lerpf(1.0, 0.55, _danger_intensity()), lerpf(1.0, 0.55, _danger_intensity()), 1.0)
+		body.add_child(top)
+		bridge_nodes.append(top)
+	else:
+		visual.size = Vector2(width, height + 32.0) / px_scale
+		visual.position = Vector2(-width * 0.5, -10.0)
 	visual.scale = Vector2(px_scale, px_scale)
-	visual.position = Vector2(-width * 0.5, -10.0)
 	visual.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visual.z_index = 2 if solid else -3      # le bloc barre tout le tablier : il passe devant les personnages
 	var danger := _danger_intensity()
 	visual.modulate = Color(lerpf(1.0, 1.2, danger), lerpf(1.0, 0.55, danger), lerpf(1.0, 0.55, danger), 1.0)
+	if solid:
+		visual.modulate = visual.modulate.darkened(0.12)     # la face avant, moins éclairée que le dessus
 	body.add_child(visual)
 	bridge_nodes.append(visual)
 	add_child(body)
@@ -1454,12 +1493,32 @@ func _build_bg_tiles() -> void:
 	var sol_y := ground_y + ground_h * 0.22 - ground_h / 3.0 + 60.0
 	for i in range(-2, g_count):
 		var spr := Sprite2D.new()
-		spr.texture = GROUND_TEXTURE
+		spr.texture = _ground_texture()
 		spr.scale = Vector2(g_scale, g_scale)
 		spr.position.x = float(i) * ground_tile_width + ground_tile_width * 0.5
 		spr.position.y = sol_y
 		ground_layer.add_child(spr)
 		ground_sprites.append(spr)
+
+## Le pont, avec son parapet repoussé dans la brume du fond : il est derrière le tablier, les dalles
+## basses et les ennemis qui passent devant doivent s'en détacher.
+static var hazed_ground: ImageTexture
+const RAIL_ROWS := 24                 # img/sol.png : les lignes du parapet, au-dessus du tablier
+const RAIL_HAZE := Color(0.42, 0.5, 0.54)
+
+func _ground_texture() -> Texture2D:
+	if hazed_ground == null:
+		var image := GROUND_TEXTURE.get_image()
+		image.convert(Image.FORMAT_RGBA8)
+		for y in mini(RAIL_ROWS, image.get_height()):
+			for x in image.get_width():
+				var c := image.get_pixel(x, y)
+				if c.a > 0.0:
+					var hazed := c.lerp(RAIL_HAZE, 0.42)
+					hazed.a = c.a
+					image.set_pixel(x, y, hazed)
+		hazed_ground = ImageTexture.create_from_image(image)
+	return hazed_ground
 
 func _danger_intensity() -> float:
 	return clampf(float(level_index - 1) / float(GameState.MAX_LEVEL - 1), 0.0, 1.0)

@@ -141,6 +141,9 @@ var passives: Dictionary = {}    # nom du passif -> true
 var arena_min_x := 0.0
 var arena_max_x := 1000.0
 var floor_y := 0.0               # y du centre du boss quand il est au sol
+const PLATFORM_TOP := 10.0       # le dessus d'une dalle ou d'un socle est 10 px au-dessus de son origine
+var perch: PhysicsBody2D         # la dalle sur laquelle il s'est posé (sinon il les traverse toutes)
+var dive_perch: PhysicsBody2D    # la dalle visée par le plongeon en cours
 
 var state := State.SLEEP
 var attack := ""                 # fonction d'attaque en cours
@@ -355,6 +358,15 @@ func _physics_process(world_delta: float) -> void:
 		ghosted_player = true
 		add_collision_exception_with(player)
 		player.add_collision_exception_with(self)
+	# Perché : il redescend dès que le joueur n'est plus à sa hauteur (ou pour toute attaque autre que griffe et plongeon).
+	if perch != null:
+		var leave := not is_instance_valid(perch) or state == State.DEAD
+		if not leave and state == State.ATTACK:
+			leave = not (attack in ["claw", "dive"])
+		elif not leave and state == State.IDLE:
+			leave = player == null or player.global_position.y > perch.global_position.y + 20.0
+		if leave:
+			_leave_perch()
 	if not flying:
 		velocity.y += 980.0 * delta
 	match state:
@@ -430,6 +442,10 @@ func _choose_attack(player: Node2D) -> void:
 		pool.append(e)
 	var total := 0.0
 	for e in pool:
+		if perch != null and not (String(e["fn"]) in ["claw", "dive"]):
+			e["w"] = 0.0             # sur une dalle : il griffe ou il replonge, le reste se lance du sol
+		elif perch != null and String(e["fn"]) == "dive":
+			e["w"] = maxf(float(e["w"]), 1.2)
 		if String(e["id"]) == last_attack:
 			e["w"] = 0.0
 		total += float(e["w"])
@@ -517,6 +533,42 @@ func _after(delay: float, action: Callable) -> void:
 
 # ================================================================ attaques de base
 
+## La dalle (ou le socle) sur laquelle le joueur se tient, ou qu'il survole : la plus haute sous ses pieds.
+## null s'il est au sol, ou sous une dalle.
+func _platform_under(player: Node2D) -> PhysicsBody2D:
+	var ground := _ground_y()
+	var best: PhysicsBody2D = null
+	for node in get_tree().get_nodes_in_group("platform"):
+		if not (node is StaticBody2D) or node.is_queued_for_deletion():
+			continue
+		var width := _platform_width(node)
+		var top: float = node.global_position.y - PLATFORM_TOP
+		if width < BODY_SIZE.x * 0.6 or top > ground - 40.0:
+			continue
+		if absf(player.global_position.x - node.global_position.x) > width * 0.5 + 4.0 or player.global_position.y > top:
+			continue
+		if best == null or top < best.global_position.y - PLATFORM_TOP:
+			best = node
+	return best
+
+func _platform_width(platform: Node) -> float:
+	for child in platform.get_children():
+		if child is CollisionShape2D and child.shape is RectangleShape2D:
+			return child.shape.size.x
+	return 0.0
+
+## Il se pose sur une dalle : elle le porte (il ne la traverse plus) tant qu'il y reste.
+func _take_perch(platform: PhysicsBody2D) -> void:
+	_leave_perch()
+	perch = platform
+	remove_collision_exception_with(platform)
+
+## Il quitte sa dalle : il la traverse de nouveau et retombe au sol.
+func _leave_perch() -> void:
+	if is_instance_valid(perch):
+		add_collision_exception_with(perch)
+	perch = null
+
 ## Griffe : bras levé, puis frappe devant lui.
 ## blink "front"/"behind" : il se téléporte d'abord près de toi. double : deux coups.
 func _atk_claw(delta: float, player: Node2D) -> void:
@@ -575,9 +627,16 @@ func _atk_dive(delta: float, player: Node2D) -> void:
 			if t >= (0.22 if (quick_hop or fast) else 0.45):
 				flying = true
 				fly_from = global_position
+				_leave_perch()
 				var ground := floor_y if floor_y != 0.0 else global_position.y
 				fly_to = Vector2(clampf(player.global_position.x, arena_min_x, arena_max_x), ground)
-				_show_marker(Vector2(fly_to.x, ground + BODY_SIZE.y * 0.5), radius)
+				# Joueur sur une dalle : il s'y écrase au lieu de tomber jusqu'en bas.
+				dive_perch = _platform_under(player)
+				if dive_perch != null:
+					var half := maxf(0.0, _platform_width(dive_perch) * 0.5 - 30.0)
+					fly_to.x = clampf(fly_to.x, dive_perch.global_position.x - half, dive_perch.global_position.x + half)
+					fly_to.y = dive_perch.global_position.y - PLATFORM_TOP - BODY_SIZE.y * 0.5
+				_show_marker(Vector2(fly_to.x, fly_to.y + BODY_SIZE.y * 0.5), radius)
 				_next()
 		1:
 			var k := clampf(t / (0.36 if fast else 0.5), 0.0, 1.0)
@@ -594,15 +653,19 @@ func _atk_dive(delta: float, player: Node2D) -> void:
 			if k2 >= 1.0:
 				flying = false
 				velocity = Vector2.ZERO
+				var on_slab := is_instance_valid(dive_perch)
+				if on_slab:
+					_take_perch(dive_perch)
+				dive_perch = null
 				var d := player.global_position - global_position
 				if absf(d.x) <= radius and d.y <= 100.0 and d.y >= -210.0:
 					# Écrasé : une vie en moins et une forte projection sur le côté.
 					_hurt_player(player, 1, 820.0, -430.0, 0.42)
 				_spawn_impact(global_position + Vector2(0, BODY_SIZE.y * 0.5), radius)
-				if fury or bool(ap.get("waves", false)):
+				if not on_slab and (fury or bool(ap.get("waves", false))):     # les ondes et la lave courent au sol
 					_spawn_wave(1.0)
 					_spawn_wave(-1.0)
-				if fury:
+				if fury and not on_slab:
 					_spawn_lava(global_position.x)
 				_play_once("land")
 				_shake(8.0, 0.3)

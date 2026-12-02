@@ -54,6 +54,29 @@ def socle():
     img.save(ROOT / "img" / "socle.png")
 
 
+def socle_top():
+    """Le dessus d'un socle, vu en plongée comme le tablier : dalles claires, bord du fond dans l'ombre
+    (64 x 24, NinePatch, marges de 8)."""
+    w, h = 64, 24
+    img = Image.new("RGBA", (w, h), CLEAR)
+    d = ImageDraw.Draw(img)
+    rnd = random.Random(8)
+    d.rectangle([0, 0, w - 1, h - 1], fill=LIGHT, outline=OUT)
+    d.line([(1, 1), (w - 2, 1)], fill=MIDDARK)                   # arête du fond
+    d.line([(1, 2), (w - 2, 2)], fill=MID)
+    d.line([(1, h - 2), (w - 2, h - 2)], fill=HIGH)              # arête avant, en pleine lumière
+    d.line([(w - 2, 2), (w - 2, h - 2)], fill=MID)
+    for row, y in enumerate((9, 16)):                            # joints des dalles
+        d.line([(2, y), (w - 3, y)], fill=MID)
+        for x in range(10 + row * 8, w - 4, 16):
+            d.line([(x, y - 6), (x, y - 1)], fill=MID)
+    for _ in range(22):                                          # grain
+        x, y = rnd.randint(3, w - 4), rnd.randint(3, h - 4)
+        if img.getpixel((x, y)) == LIGHT:
+            img.putpixel((x, y), rnd.choice((HIGH, MID)))
+    img.save(ROOT / "img" / "socle_dessus.png")
+
+
 def fragile():
     img = Image.open(ROOT / "img" / "plateforme.png").convert("RGBA")
     px = img.load()
@@ -93,6 +116,7 @@ def trou():
 
 if __name__ == "__main__":
     socle()
+    socle_top()
     fragile()
     trou()
     print("OK socle, dalle fragile, bouche a feu")

@@ -161,6 +161,19 @@ func test_traps() -> void:
 	check(p.global_position.y > tilt.global_position.y + 60.0, "et le jette au sol")
 	await wait(3.2)
 	check(tilt.state == tilt.State.IDLE and is_zero_approx(tilt.rotation), "la dalle se remet en place")
+	# Dalle en hauteur : on la traverse en sautant par-dessous, puis on se pose dessus.
+	var sky := Vector2(p.global_position.x, floor_top - 420.0)      # la ou il est : le niveau ne le laisse pas revenir en arriere
+	level._add_platform(sky, 140.0)
+	await frames(2)
+	p.global_position = sky + Vector2(0.0, 45.0)
+	p.velocity = Vector2(0.0, -700.0)
+	var top_y: float = p.global_position.y
+	for i in 30:
+		await frames(1)
+		top_y = minf(top_y, p.global_position.y)
+	check(top_y < sky.y - 30.0, "dalle en hauteur : on la traverse de bas en haut (sommet du saut %d px au-dessus)" % int(sky.y - top_y))
+	await wait(1.6)
+	check(p.is_on_floor() and p.global_position.y < sky.y and absf(p.global_position.x - sky.x) < 70.0, "et on retombe dessus sans passer au travers (y = %d, dalle a %d)" % [int(p.global_position.y), int(sky.y)])
 	GameState.dev_infinite_health = false
 
 func _corridor_signature(level: Node) -> String:
@@ -623,6 +636,23 @@ func test_arena_platforms_and_boss_sande() -> void:
 	Input.action_release("move_right")
 	check(p.global_position.y < floor_top - 70.0, "un saut simple suffit pour monter sur la plateforme basse (hauteur %d)" % int(floor_top - p.global_position.y))
 	check(get_tree().get_nodes_in_group("platform").size() >= 7, "plateformes basses ajoutees dans l'arene")
+	# Plongeon : joueur sur une dalle, le boss s'y pose ; joueur redescendu, le boss retombe au sol.
+	await _wait_idle(boss)
+	var slab: Node = boss._platform_under(p)
+	check(slab != null, "le boss repere la dalle sur laquelle le joueur se tient")
+	boss._start_entry({"id": "dive", "fn": "dive", "p": {}})
+	await _wait_attack_end(boss, "dive")
+	check(boss.perch == slab and boss.global_position.y < boss.floor_y - 60.0, "plongeon sur un joueur perche : le boss se pose sur la dalle (%d px au-dessus du sol)" % int(boss.floor_y - boss.global_position.y))
+	await frames(10)
+	check(boss.perch == slab and boss.is_on_floor(), "la dalle le porte")
+	boss.idle_timer = 9.0
+	p.global_position = Vector2(boss.global_position.x - 300.0, floor_top - 21.0)
+	p.velocity = Vector2.ZERO
+	await wait(1.8)
+	check(boss.perch == null and absf(boss.global_position.y - boss.floor_y) < 4.0, "joueur au sol : le boss retombe jusqu'en bas")
+	boss._start_entry({"id": "dive", "fn": "dive", "p": {}})
+	await _wait_attack_end(boss, "dive")
+	check(boss.perch == null and absf(boss.global_position.y - boss.floor_y) < 4.0, "plongeon sur un joueur au sol : il s'ecrase en bas")
 	# Sandevistan du boss : monde a 80 %, le boss presque pas ralenti, il continue d'attaquer.
 	await _wait_idle(boss)
 	boss._start_entry(boss.abilities[0])

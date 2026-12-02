@@ -24,6 +24,8 @@ func setup(platform_width: float, slab: Control) -> void:
 	shape.size = Vector2(width, 20.0)
 	collision = CollisionShape2D.new()
 	collision.shape = shape
+	collision.one_way_collision = true      # traversable par-dessous et par les côtés
+	collision.one_way_collision_margin = 16.0   # sinon une chute rapide passe au travers
 	add_child(collision)
 	visual = slab
 	visual_home = slab.position
