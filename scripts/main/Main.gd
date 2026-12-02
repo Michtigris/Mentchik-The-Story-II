@@ -852,8 +852,10 @@ func _refresh_continue_button_state() -> void:
 	var can_continue := _can_continue_adventure()
 	continue_button_ref.disabled = not can_continue
 	continue_button_ref.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if can_continue else Control.CURSOR_ARROW
+	if not can_continue:
+		continue_button_ref.text = "Continuer"
 	if continue_stats_label != null:
-		continue_stats_label.modulate = Color(1, 1, 1, 1) if can_continue else Color(0.72, 0.72, 0.72, 0.85)
+		continue_stats_label.visible = can_continue      # rien à reprendre : pas de stats
 
 func _start_new_adventure() -> void:
 	_play_ui_click(1.05)
