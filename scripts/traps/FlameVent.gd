@@ -16,6 +16,9 @@ var flames: Array = []
 var spark_timer := 0.0
 var enemy_tick := 0.5             # les flammes brûlent aussi les ennemis : 0,25 toutes les 0,5 s
 const FLAME_SIZE := 50.0          # hauteur de l'image du jet (img/fx/vent_flame.png)
+const LIP_ROW := 7                # img/trou.png : à partir de cette ligne, c'est le rebord avant
+const FOOT_Y := 9.0               # le pied du jet, caché derrière ce rebord
+var lip: Sprite2D
 
 func _ready() -> void:
 	z_index = -4                  # derrière les personnages
@@ -31,6 +34,14 @@ func _ready() -> void:
 	flame.z_index = 9             # les flammes passent devant les personnages
 	add_child(flame)
 	flames.append(flame)
+	lip = Sprite2D.new()                  # le rebord avant de la bouche, par-dessus le pied du jet : la flamme sort de l'intérieur
+	lip.texture = hole.texture
+	lip.region_enabled = true
+	lip.region_rect = Rect2(0, LIP_ROW, hole.texture.get_width(), hole.texture.get_height() - LIP_ROW)
+	lip.scale = hole.scale
+	lip.position.y = (LIP_ROW + lip.region_rect.size.y * 0.5 - hole.texture.get_height() * 0.5) * PixelFx.PIXEL
+	lip.z_index = 10
+	add_child(lip)
 
 ## Allumée, ou sur le point de l'être : les ennemis attendent.
 func is_dangerous() -> bool:
@@ -50,7 +61,7 @@ func _process(delta: float) -> void:
 		var grow := clampf((phase - IDLE_TIME) / 0.15, 0.2, 1.0) * clampf((IDLE_TIME + FIRE_TIME - phase) / 0.2, 0.2, 1.0)
 		for flame in flames:
 			flame.scale.y = PixelFx.PIXEL * grow
-			flame.position.y = 3.0 - FLAME_SIZE * 0.5 * PixelFx.PIXEL * grow     # le pied du jet reste dans le trou
+			flame.position.y = FOOT_Y - FLAME_SIZE * 0.5 * PixelFx.PIXEL * grow     # le pied du jet reste dans le trou
 		hole.modulate = Color(2.0, 1.2, 0.8)
 		_burn_player()
 		enemy_tick -= delta
@@ -66,6 +77,7 @@ func _process(delta: float) -> void:
 			PixelFx.spawn(get_parent(), "spark", global_position + Vector2(randf_range(-14, 14), randf_range(-26, -4)), Color(1.0, 0.6, 0.25))
 	else:
 		hole.modulate = Color(1, 1, 1)
+	lip.modulate = hole.modulate
 	if not burning:
 		enemy_tick = 0.5
 

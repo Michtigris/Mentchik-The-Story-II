@@ -863,6 +863,27 @@ def rosace(size=104, broken=False):
     stone, stone_dark = (176, 168, 150, 255), (112, 104, 94, 255)
     LEAD = (70, 52, 110, 255)                                      # plomb violet sombre, pas noir
     rnd = random.Random(4)
+    x = y = 0
+    dx = dy = 0.0
+    grain = 1.0
+
+    def lit(base, k=1.0):
+        """Un verre de couleur, avec son grain."""
+        return tuple(min(255, int(v * k * grain)) for v in base) + (255,)
+
+    def ground(base):
+        """Fond en résille : petits losanges de verre, une perle dorée à chaque croisement."""
+        if (x + y) % 6 == 0 and (x - y) % 6 == 0:
+            return (255, 220, 130, 255)
+        if (x + y) % 6 == 0 or (x - y) % 6 == 0:
+            return tuple(min(255, int(v * 1.8 + 26)) for v in base) + (255,)
+        return tuple(min(255, int(v * 1.3 + 14)) for v in base) + (255,)
+
+    def spot(turn, radius):
+        """Distance (en rayons) au point d'angle `turn` (en tours, 0 = en haut) et de rayon `radius`."""
+        a = (turn - 0.25) * math.tau
+        return math.hypot(dx - math.cos(a) * radius * R, dy - math.sin(a) * radius * R) / R
+
     for y in range(size):
         for x in range(size):
             dx, dy = x - c, y - c
@@ -880,25 +901,26 @@ def rosace(size=104, broken=False):
                 if dist < jag:
                     px[x, y] = (8, 8, 14, 255)
                     continue
-            shade = 1.0 if (x + y) % 3 else 0.84                   # grain du verre
+            grain = 1.0 if (x + y) % 3 else 0.86                   # grain du verre
+            edge = round(ang * 12) / 12                            # la limite entre deux pétales la plus proche
             col = None
             if dist > 0.93:
                 col = stone if dist < 0.96 else stone_dark
-            elif dist > 0.70:                                      # couronne de médaillons
-                mid = ((sector + 0.5) / 12 - 0.25) * math.tau
-                mx, my = math.cos(mid) * 0.815 * R, math.sin(mid) * 0.815 * R
-                md = math.hypot(dx - mx, dy - my) / R
-                if md < 0.085:
-                    base = GEM_COLORS[(sector * 2 + 3) % 9] if md > 0.035 else (255, 244, 200)
-                    col = tuple(int(v * shade) for v in base) + (255,)
-                elif md < 0.1:
+            elif dist > 0.70:                                      # couronne : 12 médaillons, 12 lunettes entre eux
+                md = spot((sector + 0.5) / 12, 0.815)
+                ld = spot(edge, 0.878)
+                if md < 0.035:
+                    col = (255, 244, 200, 255)
+                elif md < 0.085:
+                    col = lit(GEM_COLORS[(sector * 2 + 3) % 9])
+                elif md < 0.105:
                     col = LEAD
-                elif dist < 0.715:
+                elif ld < 0.048:
+                    col = lit((255, 206, 70) if round(ang * 12) % 2 else (255, 130, 96))
+                elif ld < 0.066 or dist < 0.72:
                     col = LEAD
-                else:                                              # fond de la couronne : verre bleu et rubis
-                    base = GLASS_BLUE
-                    base = tuple(min(255, int(v * 1.35 + 20)) for v in base)
-                    col = tuple(int(v * shade) for v in base) + (255,)
+                else:
+                    col = ground(GLASS_BLUE)
             elif dist > 0.22:                                      # pétales
                 t = (dist - 0.22) / 0.48
                 half = 0.44 * math.sin(math.pi * min(1.0, t * 0.92 + 0.08)) ** 0.6
@@ -906,18 +928,20 @@ def rosace(size=104, broken=False):
                     base = GEM_COLORS[sector % 9] if sector < 9 else (GLASS_RUBY, (255, 200, 60), (120, 220, 255))[sector - 9]
                     if abs(u) < half * 0.35 and 0.25 < t < 0.8:
                         base = tuple(min(255, int(v * 1.25 + 30)) for v in base)   # cœur plus clair
-                    col = tuple(int(v * shade) for v in base) + (255,)
+                    col = lit(base)
                 elif abs(u) < half - 0.02:
                     col = LEAD
+                elif spot(edge, 0.6) < 0.026:                      # un cabochon entre deux pointes de pétales
+                    col = (255, 248, 214, 255)
+                elif spot(edge, 0.6) < 0.052:
+                    col = lit((255, 206, 70))
                 else:
-                    base = GLASS_RUBY if t < 0.62 else GLASS_BLUE
-                    base = tuple(min(255, int(v * 1.35 + 20)) for v in base)
-                    col = tuple(int(v * shade) for v in base) + (255,)
-            elif dist > 0.17:
-                col = (214, 130, 30, 255)
+                    col = ground(GLASS_RUBY if t < 0.56 else GLASS_BLUE)
+            elif dist > 0.17:                                      # anneau de perles autour du cœur
+                col = lit((255, 214, 90)) if int(ang * 24) % 2 else lit(GLASS_RUBY, 1.35)
             else:                                                  # médaillon central : étoile d'or
                 star = math.cos(ang * math.tau * 8) * 0.05 + 0.1
-                col = (255, 244, 200, 255) if dist < star else tuple(int(v * shade) for v in (255, 196, 60)) + (255,)
+                col = (255, 244, 200, 255) if dist < star else lit((255, 196, 60))
             px[x, y] = col
     return img
 
