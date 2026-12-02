@@ -88,6 +88,62 @@ class KeyHint extends Node2D:
 		draw_string(TEXT_FONT, Vector2(-cap.x * 0.5, 80.0), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color(0.1, 0.22, 0.38, shown))
 
 # ------------------------------------------------------------------ halo et texte des explications
+## Texte d'explication, en gros. Ce qui est entre crochets — « Appuie sur [K] » — est dessiné comme une touche.
+class KeyText extends Control:
+	const SIZE := 40
+	const KEY_SIZE := 22
+	const LINE := 70.0
+	var text := "":
+		set(value):
+			text = value
+			queue_redraw()
+	var ink := Color(1, 1, 1)
+	var edge := Color(0.03, 0.04, 0.1)
+	## Découpe une ligne en morceaux : [texte, est_une_touche].
+	static func parts(line: String) -> Array:
+		var out: Array = []
+		var rest := line
+		while true:
+			var a := rest.find("[")
+			var b := rest.find("]", a + 1) if a >= 0 else -1
+			if a < 0 or b < 0:
+				break
+			if a > 0:
+				out.append([rest.substr(0, a), false])
+			out.append([rest.substr(a + 1, b - a - 1), true])
+			rest = rest.substr(b + 1)
+		if rest != "":
+			out.append([rest, false])
+		return out
+	func _key_width(key: String) -> float:
+		return maxf(54.0, KEY_FONT.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, KEY_SIZE).x + 30.0)
+	func _draw() -> void:
+		var lines := text.split("\n")
+		var y := (size.y - lines.size() * LINE) * 0.5 + LINE * 0.5
+		for line in lines:
+			var pieces := parts(line)
+			var total := 0.0
+			for piece in pieces:
+				total += (_key_width(piece[0]) + 12.0) if piece[1] else TEXT_FONT.get_string_size(piece[0], HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE).x
+			var x := (size.x - total) * 0.5
+			for piece in pieces:
+				if piece[1]:
+					var w := _key_width(piece[0])
+					var rect := Rect2(x + 6.0, y - 30.0, w, 52.0)
+					draw_rect(Rect2(rect.position + Vector2(0, 7), rect.size), Color(0.1, 0.2, 0.34))          # tranche de la touche
+					draw_rect(rect, Color(0.96, 0.97, 1.0))
+					draw_rect(Rect2(rect.position, Vector2(rect.size.x, 6.0)), Color(1, 1, 1))
+					draw_rect(rect, Color(0.1, 0.2, 0.34), false, 3.0)
+					var ks := KEY_FONT.get_string_size(piece[0], HORIZONTAL_ALIGNMENT_LEFT, -1, KEY_SIZE)
+					draw_string(KEY_FONT, rect.position + Vector2((w - ks.x) * 0.5, 37.0), piece[0], HORIZONTAL_ALIGNMENT_LEFT, -1, KEY_SIZE, Color(0.1, 0.2, 0.36))
+					x += w + 12.0
+				else:
+					var pos := Vector2(x, y + 14.0)
+					draw_string_outline(TEXT_FONT, pos, piece[0], HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE, 8, edge)
+					draw_string(TEXT_FONT, pos, piece[0], HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE, ink)
+					x += TEXT_FONT.get_string_size(piece[0], HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE).x
+			y += LINE
+
 class Overlay extends CanvasLayer:
 	const SHADER := "shader_type canvas_item;
 uniform float strength = 0.0;
@@ -104,7 +160,7 @@ void fragment() {
 	COLOR = vec4(col, clamp(a, 0.0, 1.0) * strength);
 }"
 	var veil: ColorRect
-	var label: Label
+	var label: KeyText
 	var marker: Label
 	var material_ref: ShaderMaterial
 	var strength := 0.0
@@ -122,16 +178,10 @@ void fragment() {
 		material_ref.shader = shader
 		veil.material = material_ref
 		add_child(veil)
-		label = Label.new()
+		label = KeyText.new()
 		label.set_anchors_preset(Control.PRESET_FULL_RECT)
-		label.anchor_top = 0.2
+		label.anchor_top = 0.14
 		label.anchor_bottom = 0.5
-		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		label.add_theme_font_override("font", TEXT_FONT)
-		label.add_theme_font_size_override("font_size", 30)
-		label.add_theme_constant_override("outline_size", 6)
-		label.add_theme_constant_override("line_spacing", 8)
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(label)
 		marker = Label.new()
@@ -150,8 +200,9 @@ void fragment() {
 	func open(text: String, divine: bool) -> void:
 		label.text = text
 		material_ref.set_shader_parameter("divine", 1.0 if divine else 0.0)
-		label.add_theme_color_override("font_color", Color(1.0, 0.94, 0.9) if divine else Color(1, 1, 1))
-		label.add_theme_color_override("font_outline_color", Color(0.3, 0.03, 0.03) if divine else Color(0.03, 0.04, 0.1))
+		label.ink = Color(1.0, 0.94, 0.9) if divine else Color(1, 1, 1)
+		label.edge = Color(0.3, 0.03, 0.03) if divine else Color(0.03, 0.04, 0.1)
+		label.queue_redraw()
 		marker.add_theme_color_override("font_outline_color", Color(0.03, 0.04, 0.1))
 		target = 1.0
 	func close() -> void:
@@ -465,7 +516,7 @@ func _aim_lesson() -> void:
 	wave.clear()
 	for i in 3:
 		_spawn_beast("bird" if i == 1 else "boar", AIM_X + (i - 1) * AIM_SPREAD, 1, 0.0, AIM_TOP)
-	await _explain("Trois bêtes perchées, hors de portée.\nZ + K : l'onde part vers le haut.\nAvec Q ou D en plus : en diagonale.", false)
+	await _explain("Trois bêtes perchées, hors de portée.\n[Z] + [K] : l'onde part vers le haut.\nAvec [Q] ou [D] en plus : en diagonale.", false)
 	for i in [4, 5, 6]:
 		hints[i].reveal()
 	encounter_ready = true
@@ -521,12 +572,12 @@ func _physics_process(delta: float) -> void:
 		1:
 			if x > 1480.0:
 				phase = 2
-				_encounter(2060.0, [["boar", 1960.0, 2, 120.0]], "Un sanglier : c'est un ennemi.\nAppuie sur J pour l'attaquer.", "power_primary", 2)
+				_encounter(2060.0, [["boar", 1960.0, 2, 120.0]], "Un sanglier : c'est un ennemi.\nAppuie sur [J] pour l'attaquer.", "power_primary", 2)
 		3:
 			if x > 2300.0:
 				phase = 4
 				_encounter(2880.0, [["bird", 2700.0, 1, 110.0], ["bird", 2790.0, 1, 130.0], ["bird", 2860.0, 1, 95.0]],
-					"Des rapaces, à plusieurs.\nK lance une onde qui frappe large.", "sword_throw", 3)
+					"Des rapaces, à plusieurs.\nAppuie sur [K] pour lancer une onde large.", "sword_throw", 3)
 		5:
 			if x > AIM_X - 30.0:
 				phase = 6
@@ -535,7 +586,7 @@ func _physics_process(delta: float) -> void:
 			if x > 3700.0:
 				phase = 8
 				_encounter(4300.0, [["boar", 4150.0, 3, 150.0], ["boar", 4250.0, 3, 130.0]],
-					"Deux sangliers, bien groupés.\nH lance une grenade : elle explose, ne reste pas à côté.", "grenade_throw", 7)
+					"Deux sangliers, bien groupés.\nAppuie sur [H] pour lancer une grenade.\nElle explose : ne reste pas à côté.", "grenade_throw", 7)
 		9:
 			if x > ARENA_LEFT + 460.0:
 				phase = 10
