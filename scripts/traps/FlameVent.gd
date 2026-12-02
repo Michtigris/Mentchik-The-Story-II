@@ -1,6 +1,8 @@
 extends Node2D
 ## Bouche à feu dans le sol : 3 s éteinte, puis 2 s de flammes. On saute par-dessus ou on attend.
-## Juste avant de s'allumer, le trou rougeoie et crache des étincelles.
+## Juste avant de s'allumer, les grilles rougeoient et crachent des étincelles.
+## Deux grilles l'une derrière l'autre barrent toute la largeur du tablier : on ne la contourne pas.
+## Trois puissances, tirées à la création du niveau : faible, moyenne, forte.
 
 const PixelFx = preload("res://scripts/fx/PixelFx.gd")
 const StripSprite = preload("res://scripts/fx/StripSprite.gd")
@@ -8,40 +10,65 @@ const IDLE_TIME := 3.0
 const FIRE_TIME := 2.0
 const WARN_TIME := 0.7
 const HALF_WIDTH := 26.0
-const FLAME_HEIGHT := 118.0
+const BASE_HEIGHT := 118.0        # hauteur brûlante de la flamme de référence
+## Par puissance : l'image du jet (img/fx/), sa hauteur en pixels, et la hauteur de flamme par rapport à la référence.
+const POWERS := [
+	{"fx": "vent_flame_0", "h": 40.0, "k": 0.8},     # faible : jet étroit, 80 %
+	{"fx": "vent_flame_1", "h": 60.0, "k": 1.2},     # moyenne : toute la grille, +20 %
+	{"fx": "vent_flame_2", "h": 90.0, "k": 1.8},     # forte : toute la grille, +80 %
+]
+const FLAME_FRAMES := 6
+const MOUTHS := [-20.0, 8.0]     # les deux grilles, du fond du tablier vers le bord avant (y par rapport au nœud)
+const LIP_ROW := 7                # img/trou.png : à partir de cette ligne, c'est le rebord avant
+const FOOT_Y := 9.0               # le pied du jet, caché derrière ce rebord
 
+var power := 1                    # 0 faible, 1 moyenne, 2 forte (fixée par le niveau avant l'ajout)
+var flame_height := BASE_HEIGHT * 1.2
 var time := 0.0                   # décalage de départ : toutes les bouches ne s'allument pas ensemble
-var hole: Sprite2D
+var hole: Sprite2D                # la grille du fond (les autres sont dans `holes`)
+var holes: Array = []
+var lips: Array = []
 var flames: Array = []
 var spark_timer := 0.0
 var enemy_tick := 0.5             # les flammes brûlent aussi les ennemis : 0,25 toutes les 0,5 s
-const FLAME_SIZE := 50.0          # hauteur de l'image du jet (img/fx/vent_flame.png)
-const LIP_ROW := 7                # img/trou.png : à partir de cette ligne, c'est le rebord avant
-const FOOT_Y := 9.0               # le pied du jet, caché derrière ce rebord
-var lip: Sprite2D
 
 func _ready() -> void:
 	z_index = -4                  # derrière les personnages
 	add_to_group("flame_vent")
-	hole = Sprite2D.new()
-	hole.texture = load("res://img/trou.png")
-	hole.scale = Vector2(PixelFx.PIXEL, PixelFx.PIXEL)
-	add_child(hole)
-	var flame := StripSprite.new()        # un jet étroit qui sort de la grille
-	flame.setup(load("res://img/fx/vent_flame.png"), 6, 12.0, true)
-	flame.scale = Vector2(PixelFx.PIXEL, PixelFx.PIXEL)
-	flame.visible = false
-	flame.z_index = 9             # les flammes passent devant les personnages
-	add_child(flame)
-	flames.append(flame)
-	lip = Sprite2D.new()                  # le rebord avant de la bouche, par-dessus le pied du jet : la flamme sort de l'intérieur
-	lip.texture = hole.texture
-	lip.region_enabled = true
-	lip.region_rect = Rect2(0, LIP_ROW, hole.texture.get_width(), hole.texture.get_height() - LIP_ROW)
-	lip.scale = hole.scale
-	lip.position.y = (LIP_ROW + lip.region_rect.size.y * 0.5 - hole.texture.get_height() * 0.5) * PixelFx.PIXEL
-	lip.z_index = 10
-	add_child(lip)
+	var texture: Texture2D = load("res://img/trou.png")
+	for i in MOUTHS.size():
+		var front := i == MOUTHS.size() - 1
+		var grid := Sprite2D.new()
+		grid.texture = texture
+		grid.scale = Vector2(PixelFx.PIXEL, PixelFx.PIXEL)
+		grid.position.y = MOUTHS[i]
+		add_child(grid)
+		holes.append(grid)
+		var flame := StripSprite.new()
+		flame.scale = Vector2(PixelFx.PIXEL, PixelFx.PIXEL)
+		flame.visible = false
+		flame.z_index = 9 if front else 3     # le jet de devant passe devant les personnages, celui du fond derrière
+		add_child(flame)
+		flames.append(flame)
+		var lip := Sprite2D.new()             # le rebord avant de la grille, par-dessus le pied du jet : la flamme sort de l'intérieur
+		lip.texture = texture
+		lip.region_enabled = true
+		lip.region_rect = Rect2(0, LIP_ROW, texture.get_width(), texture.get_height() - LIP_ROW)
+		lip.scale = grid.scale
+		lip.position.y = MOUTHS[i] + (LIP_ROW + lip.region_rect.size.y * 0.5 - texture.get_height() * 0.5) * PixelFx.PIXEL
+		lip.z_index = 10 if front else 3
+		add_child(lip)
+		lips.append(lip)
+	hole = holes[0]
+	set_power(power)
+
+## Change la puissance : image du jet et hauteur brûlante.
+func set_power(value: int) -> void:
+	power = clampi(value, 0, POWERS.size() - 1)
+	flame_height = BASE_HEIGHT * float(POWERS[power]["k"])
+	for i in flames.size():
+		flames[i].setup(load("res://img/fx/%s.png" % POWERS[power]["fx"]), FLAME_FRAMES, 12.0, true)
+		flames[i].time = i * 0.21             # les deux jets ne dansent pas ensemble
 
 ## Allumée, ou sur le point de l'être : les ennemis attendent.
 func is_dangerous() -> bool:
@@ -55,14 +82,16 @@ func _process(delta: float) -> void:
 	var phase := fmod(time, IDLE_TIME + FIRE_TIME)
 	var burning := phase >= IDLE_TIME
 	var warning := not burning and phase >= IDLE_TIME - WARN_TIME
+	var glow := Color(1, 1, 1)
 	for flame in flames:
 		flame.visible = burning
 	if burning:
 		var grow := clampf((phase - IDLE_TIME) / 0.15, 0.2, 1.0) * clampf((IDLE_TIME + FIRE_TIME - phase) / 0.2, 0.2, 1.0)
-		for flame in flames:
-			flame.scale.y = PixelFx.PIXEL * grow
-			flame.position.y = FOOT_Y - FLAME_SIZE * 0.5 * PixelFx.PIXEL * grow     # le pied du jet reste dans le trou
-		hole.modulate = Color(2.0, 1.2, 0.8)
+		var image_height: float = POWERS[power]["h"]
+		for i in flames.size():
+			flames[i].scale.y = PixelFx.PIXEL * grow
+			flames[i].position.y = MOUTHS[i] + FOOT_Y - image_height * 0.5 * PixelFx.PIXEL * grow     # le pied du jet reste dans le trou
+		glow = Color(2.0, 1.2, 0.8)
 		_burn_player()
 		enemy_tick -= delta
 		if enemy_tick <= 0.0:
@@ -70,27 +99,30 @@ func _process(delta: float) -> void:
 			_burn_enemies()
 	elif warning:
 		var pulse := 0.5 + 0.5 * sin(time * 26.0)
-		hole.modulate = Color(1.2 + pulse * 0.8, 0.9, 0.8)
+		glow = Color(1.2 + pulse * 0.8, 0.9, 0.8)
 		spark_timer -= delta
 		if spark_timer <= 0.0:
-			spark_timer = 0.12
-			PixelFx.spawn(get_parent(), "spark", global_position + Vector2(randf_range(-14, 14), randf_range(-26, -4)), Color(1.0, 0.6, 0.25))
-	else:
-		hole.modulate = Color(1, 1, 1)
-	lip.modulate = hole.modulate
+			spark_timer = 0.08
+			var mouth: float = MOUTHS[randi() % MOUTHS.size()]
+			PixelFx.spawn(get_parent(), "spark", global_position + Vector2(randf_range(-14, 14), mouth + randf_range(-26, -4)), Color(1.0, 0.6, 0.25))
+	for grid in holes:
+		grid.modulate = glow
+	for lip in lips:
+		lip.modulate = glow
 	if not burning:
 		enemy_tick = 0.5
 
+## Vrai si ce point (un personnage) est dans les flammes.
+func _in_flames(at: Vector2) -> bool:
+	var offset := at - global_position
+	return absf(offset.x) < HALF_WIDTH and offset.y > -flame_height - 20.0 and offset.y < 30.0
+
 func _burn_enemies() -> void:
 	for enemy in get_tree().get_nodes_in_group("enemy"):
-		if not enemy.has_method("take_burn"):
-			continue
-		var offset: Vector2 = enemy.global_position - global_position
-		if absf(offset.x) < HALF_WIDTH and offset.y > -FLAME_HEIGHT - 20.0 and offset.y < 30.0:
+		if enemy.has_method("take_burn") and _in_flames(enemy.global_position):
 			enemy.take_burn(0.25)
 
 func _burn_player() -> void:
 	for player in get_tree().get_nodes_in_group("player"):
-		var offset: Vector2 = player.global_position - global_position
-		if absf(offset.x) < HALF_WIDTH and offset.y > -FLAME_HEIGHT - 20.0 and offset.y < 30.0 and player.has_method("take_damage"):
+		if _in_flames(player.global_position) and player.has_method("take_damage"):
 			player.take_damage(1, global_position.x)

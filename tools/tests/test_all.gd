@@ -112,6 +112,7 @@ func test_traps() -> void:
 	GameState.dev_infinite_health = false
 	# Bouche a feu : inoffensive eteinte, brule allumee.
 	var vent: Node = vents[0]
+	vent.set_power(0)
 	vent.time = 0.2
 	p.invulnerability_timer = 0.0
 	p.global_position = Vector2(vent.global_position.x, floor_top - 21.0)
@@ -130,7 +131,20 @@ func test_traps() -> void:
 	p.velocity = Vector2(0, -300)
 	hp = p.current_health
 	await frames(3)
-	check(p.current_health == hp, "on peut sauter par-dessus les flammes")
+	check(p.current_health == hp, "flamme faible : on saute par-dessus")
+	check(is_equal_approx(vent.flame_height, vent.BASE_HEIGHT * 0.8), "flamme faible : 80 % de la hauteur de reference")
+	vent.set_power(1)
+	check(is_equal_approx(vent.flame_height, vent.BASE_HEIGHT * 1.2), "flamme moyenne : +20 %")
+	vent.set_power(2)
+	check(is_equal_approx(vent.flame_height, vent.BASE_HEIGHT * 1.8), "flamme forte : +80 %")
+	vent.time = 3.1
+	p.invulnerability_timer = 0.0
+	p.global_position = Vector2(vent.global_position.x, floor_top - 200.0)
+	p.velocity = Vector2(0, -300)
+	await frames(3)
+	check(p.current_health == hp - 1, "flamme forte : elle brule encore a la hauteur d'un saut")
+	check(vent.holes.size() == 2 and vent.holes[0].global_position.y < floor_top and vent.holes[1].global_position.y > floor_top, "deux grilles, une de chaque cote de la ligne de marche : on ne contourne pas")
+	check(vents.all(func(v): return v.power >= 0 and v.power <= 2), "chaque bouche a une puissance tiree a la creation du niveau")
 	check(is_equal_approx(vent.IDLE_TIME, 3.0) and is_equal_approx(vent.FIRE_TIME, 2.0), "cycle : 3 s eteinte, 2 s de flammes")
 	GameState.dev_infinite_health = true
 	# Dalle fissuree : elle tient un instant, tombe, puis revient.
@@ -334,7 +348,7 @@ func test_enemy_obstacles() -> void:
 	# Feu : 0,25 toutes les 0,5 s, sans rien afficher.
 	for v in get_tree().get_nodes_in_group("flame_vent"):
 		v.free()
-	level._add_flame_vent(1000.0, floor_top, 0.0)
+	level._add_flame_vent(1000.0, floor_top, 0.0, 1)
 	var vent: Node = null
 	for v in get_tree().get_nodes_in_group("flame_vent"):
 		if absf(v.global_position.x - 1000.0) < 1.0:

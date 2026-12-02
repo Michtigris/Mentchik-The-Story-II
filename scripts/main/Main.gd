@@ -678,9 +678,9 @@ func _add_keys_list(panel: Panel) -> void:
 	grid.add_theme_constant_override("h_separation", 12)
 	grid.add_theme_constant_override("v_separation", 7)
 	box.add_child(grid)
-	for data in [["Q D", "avancer"], ["ESPACE", "sauter"], ["J", "attaquer"], ["K", "onde"],
-			["Z + K", "onde vers le haut"], ["H", "grenade"], ["L", "pouvoir de gemme"], ["MAJ", "dash (gemme)"],
-			["U", "ralenti (gemme)"], ["I", "gemmes"], ["ECHAP", "menu"], ["F11", "plein écran"]]:
+	for data in [["Q D", "avancer"], ["ESPACE", "sauter"], ["L", "attaquer"], ["M", "onde"],
+			["Z + M", "onde vers le haut"], ["K", "grenade"], ["P", "pouvoir de gemme"], ["MAJ", "dash (gemme)"],
+			["O", "ralenti (gemme)"], ["I", "gemmes"], ["ECHAP", "menu"], ["F11", "plein écran"]]:
 		var key := Label.new()
 		key.text = data[0]
 		if menu_title_font != null:

@@ -1,6 +1,6 @@
 extends CanvasLayer
 ## Icône du sandevistan (en bas à gauche) + vignette bleutée pendant l'effet.
-## Carré avec « U » ; la jauge fait le tour du carré :
+## Carré avec « O » ; la jauge fait le tour du carré :
 ## verte = prêt · blanche qui se vide = actif · rouge qui se remplit = recharge.
 
 const SandevistanTime = preload("res://scripts/core/SandevistanTime.gd")
@@ -29,7 +29,7 @@ class GaugeSquare extends Control:
 	const SIDE := 44.0        # côté du carré intérieur
 	const GAP := 3.0          # espace entre le carré et la jauge
 	const RING := 4.0         # épaisseur de la jauge
-	const KEY_LABEL := "U"   # touche affichée dans le carré
+	const KEY_LABEL := "O"   # touche affichée dans le carré
 	var fill := 1.0
 	var color := Color.WHITE
 	var font: Font

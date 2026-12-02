@@ -1,6 +1,6 @@
 extends Node2D
 ## Tutoriel : une prairie, avant toute l'histoire. On y apprend une touche à la fois.
-##   avancer (Q D) -> sauter (ESPACE) -> un sanglier (J) -> des rapaces (K) -> trois bêtes perchées (Z + K) -> deux sangliers (H) -> l'automate.
+##   avancer (Q D) -> sauter (ESPACE) -> un sanglier (L) -> des rapaces (M) -> trois bêtes perchées (Z + M) -> deux sangliers (K) -> l'automate.
 ## Tant qu'une touche n'a pas été présentée, elle est bloquée. Les touches s'affichent sur le ciel.
 ## Quand le joueur se fait toucher, le temps ralentit de 95 % et un halo blanc explique l'erreur.
 ## On ne meurt pas ici ; si le joueur peine contre l'automate, celui-ci devient plus lent.
@@ -355,10 +355,10 @@ func _add_block(center: Vector2, size: Vector2) -> StaticBody2D:
 	return body
 
 func _build_hints() -> void:
-	for data in [[380.0, ["Q", "D"], "avancer"], [900.0, ["ESPACE"], "sauter"], [1720.0, ["J"], "attaquer"],
-			[2520.0, ["K"], "onde : frappe large"],
-			[AIM_X, ["Z", "K"], "", 60.0], [AIM_X - 330.0, ["Z", "Q", "K"], "", 60.0], [AIM_X + 330.0, ["Z", "D", "K"], "", 60.0],
-			[3950.0, ["H"], "grenade"]]:
+	for data in [[380.0, ["Q", "D"], "avancer"], [900.0, ["ESPACE"], "sauter"], [1720.0, ["L"], "attaquer"],
+			[2520.0, ["M"], "onde : frappe large"],
+			[AIM_X, ["Z", "M"], "", 60.0], [AIM_X - 330.0, ["Z", "Q", "M"], "", 60.0], [AIM_X + 330.0, ["Z", "D", "M"], "", 60.0],
+			[3950.0, ["K"], "grenade"]]:
 		var hint := KeyHint.new()
 		hint.position = Vector2(data[0], FLOOR_TOP - 300.0 - (data[3] if data.size() > 3 else 0.0))
 		hint.keys = data[1]
@@ -516,7 +516,7 @@ func _aim_lesson() -> void:
 	wave.clear()
 	for i in 3:
 		_spawn_beast("bird" if i == 1 else "boar", AIM_X + (i - 1) * AIM_SPREAD, 1, 0.0, AIM_TOP)
-	await _explain("Trois bêtes perchées, hors de portée.\n[Z] + [K] : l'onde part vers le haut.\nAvec [Q] ou [D] en plus : en diagonale.", false)
+	await _explain("Trois bêtes perchées, hors de portée.\n[Z] + [M] : l'onde part vers le haut.\nAvec [Q] ou [D] en plus : en diagonale.", false)
 	for i in [4, 5, 6]:
 		hints[i].reveal()
 	encounter_ready = true
@@ -572,12 +572,12 @@ func _physics_process(delta: float) -> void:
 		1:
 			if x > 1480.0:
 				phase = 2
-				_encounter(2060.0, [["boar", 1960.0, 2, 120.0]], "Un sanglier : c'est un ennemi.\nAppuie sur [J] pour l'attaquer.", "power_primary", 2)
+				_encounter(2060.0, [["boar", 1960.0, 2, 120.0]], "Un sanglier : c'est un ennemi.\nAppuie sur [L] pour l'attaquer.", "power_primary", 2)
 		3:
 			if x > 2300.0:
 				phase = 4
 				_encounter(2880.0, [["bird", 2700.0, 1, 110.0], ["bird", 2790.0, 1, 130.0], ["bird", 2860.0, 1, 95.0]],
-					"Des rapaces, à plusieurs.\nAppuie sur [K] pour lancer une onde large.", "sword_throw", 3)
+					"Des rapaces, à plusieurs.\nAppuie sur [M] pour lancer une onde large.", "sword_throw", 3)
 		5:
 			if x > AIM_X - 30.0:
 				phase = 6
@@ -586,7 +586,7 @@ func _physics_process(delta: float) -> void:
 			if x > 3700.0:
 				phase = 8
 				_encounter(4300.0, [["boar", 4150.0, 3, 150.0], ["boar", 4250.0, 3, 130.0]],
-					"Deux sangliers, bien groupés.\nAppuie sur [H] pour lancer une grenade.\nElle explose : ne reste pas à côté.", "grenade_throw", 7)
+					"Deux sangliers, bien groupés.\nAppuie sur [K] pour lancer une grenade.\nElle explose : ne reste pas à côté.", "grenade_throw", 7)
 		9:
 			if x > ARENA_LEFT + 460.0:
 				phase = 10

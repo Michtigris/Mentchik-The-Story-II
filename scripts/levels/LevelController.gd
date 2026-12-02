@@ -454,8 +454,10 @@ func _add_pedestal(x: float, width: float, height: float, floor_top: float, soli
 	add_child(body)
 
 ## Bouche à feu dans le tablier du pont. `phase` décale son cycle.
-func _add_flame_vent(x: float, floor_top: float, phase: float = 0.0) -> void:
+## `power` : 0 faible, 1 moyenne, 2 forte ; -1 = tirée au sort à la création du niveau.
+func _add_flame_vent(x: float, floor_top: float, phase: float = 0.0, power: int = -1) -> void:
 	var vent := FlameVent.new()
+	vent.power = power if power >= 0 else randi() % 3
 	vent.position = Vector2(x, floor_top + 8.0)
 	vent.time = phase
 	add_child(vent)
@@ -579,7 +581,7 @@ func _build_random_corridor(floor_top: float, seed_value: int) -> void:
 			"feu":         # des bouches à feu, des dalles fissurées pour passer au-dessus
 				var vents := 2 + (1 if level_index >= 3 and rng.randf() < 0.6 else 0)
 				for i in vents:
-					_add_flame_vent(x + 110.0 + i * 150.0, floor_top, rng.randf_range(0.0, 5.0))
+					_add_flame_vent(x + 110.0 + i * 150.0, floor_top, rng.randf_range(0.0, 5.0), rng.randi_range(0, 2))
 				_add_falling_platform(Vector2(x + 90.0, floor_top - 64.0), 110.0)
 				_add_falling_platform(Vector2(x + 245.0, floor_top - rng.randf_range(100.0, 120.0)), 110.0)
 				_add_falling_platform(Vector2(x + 400.0, floor_top - 64.0), 110.0)
@@ -591,14 +593,14 @@ func _build_random_corridor(floor_top: float, seed_value: int) -> void:
 			"caisse":
 				_add_breakable_wall(Vector2(x + 110.0, floor_top - 16.0))
 				if level_index >= 2 and rng.randf() < 0.5:
-					_add_flame_vent(x + 230.0, floor_top, rng.randf_range(0.0, 5.0))
+					_add_flame_vent(x + 230.0, floor_top, rng.randf_range(0.0, 5.0), rng.randi_range(0, 2))
 				ground_slots.append(Vector2(x + 300.0, floor_top + 6.0))
 			"escalier":    # deux dalles fissurées montent vers une dalle haute, une flamme en dessous
 				var top := floor_top - rng.randf_range(200.0, 218.0)
 				_add_falling_platform(Vector2(x + 80.0, floor_top - 64.0), 110.0)
 				_add_falling_platform(Vector2(x + 215.0, floor_top - 126.0), 110.0)
 				_add_platform(Vector2(x + 420.0, top), 240.0)
-				_add_flame_vent(x + 300.0, floor_top, rng.randf_range(0.0, 5.0))
+				_add_flame_vent(x + 300.0, floor_top, rng.randf_range(0.0, 5.0), rng.randi_range(0, 2))
 				ground_slots.append(Vector2(x + 480.0, floor_top + 6.0))
 				high_slots.append(Vector2(x + 420.0, top - 44.0))
 			"socle":       # un large socle à franchir, une caisse derrière

@@ -427,7 +427,7 @@ func _spawn_dash_trail(trail_color: Color) -> void:
 	tween.tween_callback(ghost.queue_free)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_U and not locked_actions.has("sandevistan"):
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_O and not locked_actions.has("sandevistan"):
 		_activate_sandevistan()
 
 func _activate_sandevistan() -> void:
@@ -603,7 +603,7 @@ func gem_status(power_id: int) -> String:
 			if power_manager.shield_interval() > 0.0:
 				return "bouclier pret" if shield_timer <= 0.0 else "bouclier %ds" % ceili(shield_timer)
 		POWER_IDS.GREEN_NATURE:
-			return "soin [L] pret" if heal_power_timer <= 0.0 else "soin %ds" % ceili(heal_power_timer)
+			return "soin [P] pret" if heal_power_timer <= 0.0 else "soin %ds" % ceili(heal_power_timer)
 		POWER_IDS.VIOLET_SHADOW:
 			var max_charges := int(power_manager.dash_option().get("charges", 1))
 			if max_charges > 1:
