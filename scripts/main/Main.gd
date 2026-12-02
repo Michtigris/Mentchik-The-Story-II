@@ -119,13 +119,7 @@ func _process(delta: float) -> void:
 	if menu_ui_layer.visible and sky_glow.visible:
 		sky_glow.modulate.a = 0.24 + 0.28 * absf(sin(menu_anim_time * 0.9))
 	if menu_ui_layer.visible and menu_panel_ref != null:
-		menu_panel_ref.modulate.a = 0.72 + absf(sin(menu_anim_time * 1.1)) * 0.18
-		menu_panel_ref.scale = Vector2.ONE * (0.995 + absf(sin(menu_anim_time * 0.75)) * 0.01)
-		for btn in menu_buttons:
-			var focus_boost := 0.0
-			if btn.has_focus() or btn.is_hovered():
-				focus_boost = 0.08 + absf(sin(menu_anim_time * 5.0)) * 0.08
-			btn.modulate = Color(1.0 + focus_boost, 1.0 + focus_boost, 1.0 + focus_boost, 1.0)
+		_animate_menu_buttons()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("toggle_fullscreen"):
@@ -344,6 +338,9 @@ func _build_main_menu_buttons() -> void:
 	for child in vbox.get_children():
 		child.queue_free()
 	menu_buttons.clear()
+	vbox.add_theme_constant_override("separation", 12)
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	menu_panel_ref.self_modulate.a = 0.8
 
 	var button_new_game := Button.new()
 	button_new_game.text = "Nouvelle aventure"
@@ -366,8 +363,8 @@ func _build_main_menu_buttons() -> void:
 	menu_buttons.append(continue_button_ref)
 	continue_stats_label = Label.new()
 	continue_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	continue_stats_label.add_theme_font_size_override("font_size", 15)
-	continue_stats_label.add_theme_color_override("font_color", Color(0.8, 0.86, 0.96, 0.9))
+	continue_stats_label.add_theme_font_size_override("font_size", 14)
+	continue_stats_label.add_theme_color_override("font_color", Color(0.62, 0.7, 0.9, 0.9))
 	continue_stats_label.custom_minimum_size = Vector2(0, 22)
 	vbox.add_child(continue_stats_label)
 	_refresh_continue_button_state()
@@ -545,23 +542,78 @@ func _add_dev_level_launcher(panel: Panel) -> void:
 	)
 	box.add_child(launch_button)
 
+const MENU_GEM_COLORS := [Color(1.0, 0.82, 0.3), Color(0.25, 0.92, 0.82), Color(1.0, 0.43, 0.75), Color(0.45, 0.94, 0.45), Color(0.75, 0.5, 1.0), Color(1.0, 0.3, 0.26)]
+
+func _menu_button_box(state: String) -> StyleBoxTexture:
+	var box := StyleBoxTexture.new()
+	box.texture = load("res://img/ui/menu_button_%s.png" % state)
+	box.set_texture_margin_all(18.0)
+	box.content_margin_left = 54.0
+	box.content_margin_right = 54.0
+	box.content_margin_top = 14.0
+	box.content_margin_bottom = 12.0
+	return box
+
+## Bouton du menu : plaque de pierre cerclée d'or, une gemme de chaque côté qui s'allume au survol.
 func _style_menu_button(btn: Button) -> void:
-	btn.flat = true
+	btn.flat = false
 	btn.focus_mode = Control.FOCUS_ALL
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	btn.add_theme_stylebox_override("normal", UIThemeBuilder.build_menu_button_style(Color(0.08, 0.16, 0.34, 0.78)))
-	btn.add_theme_stylebox_override("hover", UIThemeBuilder.build_menu_button_style(Color(0.15, 0.28, 0.58, 0.9)))
-	btn.add_theme_stylebox_override("pressed", UIThemeBuilder.build_menu_button_style(Color(0.07, 0.22, 0.52, 0.95)))
-	btn.add_theme_stylebox_override("focus", UIThemeBuilder.build_menu_button_style(Color(0.2, 0.36, 0.72, 0.92)))
+	btn.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	btn.custom_minimum_size = Vector2(400, 54)
+	btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	btn.add_theme_stylebox_override("normal", _menu_button_box("normal"))
+	btn.add_theme_stylebox_override("hover", _menu_button_box("hover"))
+	btn.add_theme_stylebox_override("pressed", _menu_button_box("pressed"))
+	btn.add_theme_stylebox_override("disabled", _menu_button_box("disabled"))
+	btn.add_theme_stylebox_override("focus", _menu_button_box("hover"))   # sélection au clavier = même plaque dorée
 	if menu_title_font != null:
 		btn.add_theme_font_override("font", menu_title_font)
-	btn.add_theme_font_size_override("font_size", 26)
-	btn.add_theme_constant_override("outline_size", 3)
-	btn.add_theme_color_override("font_outline_color", Color(0.08, 0.05, 0.0, 1.0))
-	btn.add_theme_color_override("font_color", Color(1.0, 0.9, 0.22, 1.0))
-	btn.add_theme_color_override("font_hover_color", Color(1.0, 0.98, 0.55, 1.0))
-	btn.add_theme_color_override("font_pressed_color", Color(0.95, 0.82, 0.2, 1.0))
-	btn.add_theme_color_override("font_focus_color", Color(1.0, 0.96, 0.45, 1.0))
+	btn.add_theme_font_size_override("font_size", 15)
+	btn.add_theme_constant_override("outline_size", 6)
+	btn.add_theme_color_override("font_outline_color", Color(0.02, 0.02, 0.07, 1.0))
+	btn.add_theme_color_override("font_color", Color(0.93, 0.88, 0.72, 1.0))
+	btn.add_theme_color_override("font_hover_color", Color(1.0, 0.95, 0.6, 1.0))
+	btn.add_theme_color_override("font_pressed_color", Color(1.0, 0.84, 0.36, 1.0))
+	btn.add_theme_color_override("font_focus_color", Color(1.0, 0.95, 0.6, 1.0))
+	btn.add_theme_color_override("font_disabled_color", Color(0.45, 0.46, 0.56, 1.0))
+	var color: Color = MENU_GEM_COLORS[menu_buttons.size() % MENU_GEM_COLORS.size()]
+	var gems: Array = []
+	for side in [0.0, 1.0]:
+		var gem := TextureRect.new()
+		gem.texture = load("res://img/fx/gem.png")
+		gem.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		gem.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		gem.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		gem.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		gem.anchor_left = side
+		gem.anchor_right = side
+		gem.anchor_top = 0.5
+		gem.anchor_bottom = 0.5
+		gem.offset_left = 22.0 if side == 0.0 else -46.0
+		gem.offset_right = gem.offset_left + 24.0
+		gem.offset_top = -13.0
+		gem.offset_bottom = 11.0
+		gem.pivot_offset = Vector2(12, 12)
+		btn.add_child(gem)
+		gems.append(gem)
+	btn.set_meta("gems", gems)
+	btn.set_meta("gem_color", color)
+
+## Les gemmes des boutons : ternes au repos, vives et battantes sur le bouton survolé ou sélectionné.
+func _animate_menu_buttons() -> void:
+	for btn in menu_buttons:
+		if not btn.has_meta("gems"):
+			continue
+		var color: Color = btn.get_meta("gem_color")
+		var active := not btn.disabled and (btn.has_focus() or btn.is_hovered())
+		var beat := 1.0 + 0.16 * absf(sin(menu_anim_time * 5.0)) if active else 1.0
+		for gem in btn.get_meta("gems"):
+			if btn.disabled:
+				gem.modulate = Color(0.3, 0.3, 0.36, 0.7)
+			else:
+				gem.modulate = color.lightened(0.2) if active else color.darkened(0.45)
+			gem.scale = Vector2(beat, beat)
 
 func _create_info_panel(title: String, pos: Vector2) -> Panel:
 	var panel := Panel.new()
@@ -630,14 +682,14 @@ func _refresh_continue_button_state() -> void:
 	var level_index := GameState.get_current_level_index()
 	continue_button_ref.text = "Continuer (Niveau %d)" % level_index
 	if continue_stats_label != null:
-		continue_stats_label.text = "(niveau: %d, mort: %d, score: %d)" % [
+		continue_stats_label.text = "niveau %d   |   %d morts   |   %d pts" % [
 			level_index,
 			GameState.total_deaths,
 			GameState.total_score
 		]
 	var can_continue := _can_continue_adventure()
 	continue_button_ref.disabled = not can_continue
-	continue_button_ref.modulate = Color(1, 1, 1, 1) if can_continue else Color(0.62, 0.62, 0.62, 0.9)
+	continue_button_ref.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if can_continue else Control.CURSOR_ARROW
 	if continue_stats_label != null:
 		continue_stats_label.modulate = Color(1, 1, 1, 1) if can_continue else Color(0.72, 0.72, 0.72, 0.85)
 
