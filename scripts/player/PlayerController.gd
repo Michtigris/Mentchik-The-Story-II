@@ -208,8 +208,8 @@ func _ready() -> void:
 func _physics_process(raw_delta: float) -> void:
 	# Sandevistan : le joueur ne subit que 10 % du ralenti, ses recharges d'attaque 50 %.
 	_update_sandevistan(SandevistanTime.real_delta(raw_delta))
-	var delta := SandevistanTime.share_delta(raw_delta, SandevistanTime.PLAYER_SHARE)
-	var cd_delta := SandevistanTime.share_delta(raw_delta, SandevistanTime.COOLDOWN_SHARE)
+	var delta := SandevistanTime.user_delta(raw_delta, "player", SandevistanTime.PLAYER_SHARE)
+	var cd_delta := SandevistanTime.user_delta(raw_delta, "player", SandevistanTime.COOLDOWN_SHARE)
 	# Ralenti infligé par un boss : le joueur bouge moins vite.
 	var slow_factor := 1.0
 	if external_slow_timer > 0.0:
@@ -239,7 +239,7 @@ func _physics_process(raw_delta: float) -> void:
 	_handle_power_cast()
 	_handle_tools()
 	_update_camera(SandevistanTime.real_delta(raw_delta))
-	var speed_factor := SandevistanTime.share_velocity_factor(SandevistanTime.PLAYER_SHARE) * slow_factor
+	var speed_factor := SandevistanTime.user_velocity_factor("player", SandevistanTime.PLAYER_SHARE) * slow_factor
 	velocity *= speed_factor
 	move_and_slide()
 	velocity /= speed_factor
@@ -423,7 +423,7 @@ func _activate_sandevistan() -> void:
 	sandevistan_duration_total = model["duration"]
 	sandevistan_elapsed = 0.0
 	sandevistan_trail_timer = 0.0
-	Engine.time_scale = 1.0 - float(model["slow"])
+	SandevistanTime.set_slow("player", float(model["slow"]))
 	sfx_dash.play()
 
 func _update_sandevistan(delta: float) -> void:
@@ -446,7 +446,7 @@ func _end_sandevistan() -> void:
 	sandevistan_timer = 0.0
 	GameState.sandevistan_cooldown_total = float(sandevistan_active_model.get("cooldown", 40.0))
 	GameState.sandevistan_cooldown_left = GameState.sandevistan_cooldown_total
-	Engine.time_scale = 1.0
+	SandevistanTime.clear_slow("player")
 
 ## Secousse de caméra (impacts de boss, coups reçus).
 func shake_camera(strength: float, duration: float) -> void:
@@ -464,7 +464,7 @@ func snap_camera() -> void:
 ## (bonus des vitraux compris), moins 90 % du ralenti du sandevistan.
 func _camera_max_speed() -> float:
 	var run_speed := move_speed * power_manager.green_speed_multiplier()
-	var ratio := SandevistanTime.CAMERA_SPEED_RATIO - SandevistanTime.CAMERA_SHARE * SandevistanTime.slow_amount()
+	var ratio := SandevistanTime.CAMERA_SPEED_RATIO - SandevistanTime.CAMERA_SHARE * SandevistanTime.own_slow("player")
 	return run_speed * maxf(ratio, 0.05)
 
 func _update_camera(real_dt: float) -> void:
@@ -487,7 +487,7 @@ func _update_camera(real_dt: float) -> void:
 ## (sauf si la caméra est en butée au bout du niveau).
 func _clamp_to_camera_edges() -> void:
 	var half_w := get_viewport_rect().size.x * 0.5 / camera.zoom.x
-	var center_x := camera.get_screen_center_position().x
+	var center_x := camera.get_screen_center_position().x - camera.offset.x   # sans la secousse de caméra
 	var min_x := center_x - half_w + CAMERA_EDGE_MARGIN
 	var max_x := center_x + half_w - CAMERA_EDGE_MARGIN
 	var cam_at_left_limit := center_x - half_w <= camera.limit_left + 1.0
@@ -511,7 +511,7 @@ func on_level_completed() -> void:
 func _exit_tree() -> void:
 	if is_sandevistan_active():
 		_end_sandevistan()
-	Engine.time_scale = 1.0
+	SandevistanTime.clear_slow("player")
 
 func _get_allowed_jump_count() -> int:
 	return max_jumps + power_manager.blue_extra_jump_count()
@@ -627,7 +627,7 @@ func apply_knockback(direction: float, force_x: float, force_y: float, duration:
 
 ## Ralenti infligé par un boss (gemme Temps du boss).
 func apply_external_slow(amount: float, duration: float) -> void:
-	external_slow = clampf(amount, 0.0, 0.6)
+	external_slow = clampf(amount, 0.0, 0.75)
 	external_slow_timer = duration
 
 func _break_nearby_walls() -> void:

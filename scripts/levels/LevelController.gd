@@ -254,7 +254,11 @@ func _build_fixed_level_layout() -> void:
 	_add_platform(Vector2(1350, 376), 320.0)
 	_add_platform(Vector2(2450, 400), 320.0)
 	_add_platform(Vector2(3500, 382), 320.0)
-	_add_platform(Vector2(4550, 388), 320.0)
+	# Arène du boss : deux plateformes basses (un saut suffit) pour passer au-dessus de lui,
+	# et la haute, qu'on atteint depuis une basse.
+	_add_platform(Vector2(4550, floor_top - 150.0), 260.0)
+	_add_platform(Vector2(4200, floor_top - 64.0), 190.0)
+	_add_platform(Vector2(4900, floor_top - 64.0), 190.0)
 
 	_add_breakable_wall(Vector2(700, floor_top - 16.0))  # caisse un peu en avant de la ligne du sol
 	_add_breakable_wall(Vector2(2800, floor_top - 16.0))  # caisse un peu en avant de la ligne du sol
@@ -273,6 +277,7 @@ func _build_fixed_level_layout() -> void:
 func _add_platform(pos: Vector2, width: float) -> void:
 	var platform := StaticBody2D.new()
 	platform.position = pos
+	platform.add_to_group("platform")   # le boss passe à travers
 	var shape := RectangleShape2D.new()
 	shape.size = Vector2(width, 20.0)
 	var collision := CollisionShape2D.new()

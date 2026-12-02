@@ -174,5 +174,7 @@ func _process(delta: float) -> void:
 		vignette_level = fade * lerpf(0.35, 1.0, progress)
 	else:
 		vignette_level = maxf(0.0, vignette_level - real_dt / FADE_OUT)
+	if not active and SandevistanTime.own_slow("boss") > 0.0:
+		vignette_level = maxf(vignette_level, 0.3)   # sandevistan du boss : léger voile
 	vignette.visible = vignette_level > 0.001
 	vignette_mat.set_shader_parameter("intensity", vignette_level)

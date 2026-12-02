@@ -4,6 +4,7 @@ extends Node
 
 const GemData = preload("res://scripts/core/GemData.gd")
 const BossColossus = preload("res://scripts/enemies/BossColossus.gd")
+const SandevistanTime = preload("res://scripts/core/SandevistanTime.gd")
 
 var failures := 0
 var checks := 0
@@ -47,6 +48,8 @@ func _ready() -> void:
 	test_progression()
 	test_save_round_trip()
 	test_review_regressions()
+	test_time_rules()
+	await test_arena_platforms_and_boss_sande()
 	await test_boss_gem_roll()
 	await test_all_gem_options()
 	await test_boss_fight()
@@ -140,6 +143,99 @@ func test_save_round_trip() -> void:
 	for key in GameState.gem_levels:
 		check(typeof(key) == TYPE_INT, "cles de gemmes en entier apres relecture")
 	GameState.reset_for_new_adventure()
+
+## Sandevistans simultanés : le monde suit le plus fort, chacun garde l'avantage du sien.
+func test_time_rules() -> void:
+	section("Sandevistans simultanes")
+	SandevistanTime.slows.clear()
+	SandevistanTime._apply()
+	check(is_equal_approx(Engine.time_scale, 1.0), "aucun sandevistan : temps normal")
+	SandevistanTime.set_slow("boss", 0.3)
+	check(is_equal_approx(Engine.time_scale, 0.7), "boss seul a 30 % : monde a 70 %")
+	check(is_equal_approx(SandevistanTime.user_factor("boss", 0.1), 0.97), "le boss n'est ralenti que de 3 %")
+	check(is_equal_approx(SandevistanTime.user_factor("player", 0.1), 0.7), "le joueur sans sandevistan subit les 30 %")
+	SandevistanTime.set_slow("player", 0.5)
+	check(is_equal_approx(Engine.time_scale, 0.5), "joueur 50 % + boss 30 % : le plus fort gagne, monde a 50 %")
+	check(is_equal_approx(SandevistanTime.user_factor("player", 0.1), 0.95), "le joueur est ralenti de 5 %")
+	check(is_equal_approx(SandevistanTime.user_factor("boss", 0.1), 0.77), "le boss est ralenti de 23 % (20 % d'ecart + 3 %)")
+	check(is_equal_approx(SandevistanTime.user_factor("autre", 0.1), 0.5), "les autres subissent les 50 %")
+	SandevistanTime.clear_slow("player")
+	check(is_equal_approx(Engine.time_scale, 0.7), "fin du sandevistan du joueur : retour a celui du boss")
+	SandevistanTime.clear_slow("boss")
+	check(is_equal_approx(Engine.time_scale, 1.0), "tout fini : temps normal")
+
+## Plateformes basses de l'arène (un saut suffit) et sandevistan du boss du Temps.
+func test_arena_platforms_and_boss_sande() -> void:
+	section("Arene : plateformes et sandevistan du boss")
+	GameState.reset_for_new_adventure()
+	main._start_level("niveau_1")
+	await frames(8)
+	var level: Node = main.current_level
+	var p: Node = get_tree().get_nodes_in_group("player")[0]
+	level.boss_ref.queue_free()
+	await frames(2)
+	level.boss_gems = {GameState.POWER_IDS.TIME: {"level": 1, "opt": GemData.options(GameState.POWER_IDS.TIME, 1)[0]}}
+	level._spawn_colossus()
+	var boss: Node = level.boss_ref
+	check(boss.skin == "temps" and boss.abilities.size() == 3, "boss du Temps niveau 1 : 3 capacites")
+	GameState.dev_infinite_health = true
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if e != boss:
+			e.queue_free()
+	await _enter_arena(p)
+	# Un saut simple permet de monter sur une plateforme basse.
+	var floor_top: float = float(level.get_node("Ground").global_position.y) - 40.0
+	p.global_position = Vector2(4200.0 - 190.0, floor_top - 21.0)
+	await frames(6)
+	Input.action_press("move_right")
+	Input.action_press("jump")
+	await frames(2)
+	Input.action_release("jump")
+	var guard := 0
+	while guard < 90 and not (p.is_on_floor() and guard > 12):
+		await frames(1)
+		guard += 1
+	Input.action_release("move_right")
+	check(p.global_position.y < floor_top - 70.0, "un saut simple suffit pour monter sur la plateforme basse (hauteur %d)" % int(floor_top - p.global_position.y))
+	check(get_tree().get_nodes_in_group("platform").size() >= 7, "plateformes basses ajoutees dans l'arene")
+	# Sandevistan du boss : monde a 80 %, le boss presque pas ralenti, il continue d'attaquer.
+	await _wait_idle(boss)
+	boss._start_entry(boss.abilities[0])
+	await _wait_attack_end(boss, "temps_sande")
+	check(is_equal_approx(Engine.time_scale, 0.8), "sandevistan du boss : monde ralenti de 20 %")
+	check(boss.state == boss.State.IDLE, "le boss enchaine sans temps mort")
+	check(is_equal_approx(SandevistanTime.user_factor("boss", 0.1), 0.98), "le boss n'est ralenti que de 2 %")
+	# Le joueur active le sien, plus fort : le monde passe a 75 % de ralenti... selon sa gemme.
+	GameState.grant_gem(GameState.POWER_IDS.TIME)
+	GameState.bonus_budget = 5
+	GameState.equip_power(GameState.POWER_IDS.TIME)
+	GameState.sandevistan_cooldown_left = 0.0
+	p._activate_sandevistan()
+	check(is_equal_approx(Engine.time_scale, 0.75), "le joueur active le sien (25 %) : le plus fort gagne")
+	check(is_equal_approx(SandevistanTime.user_factor("boss", 0.1), 1.0 - (0.05 + 0.02)), "le boss est ralenti de 7 % (5 % d'ecart + 2 %)")
+	p._activate_sandevistan()
+	check(is_equal_approx(Engine.time_scale, 0.8), "le joueur coupe le sien : retour a celui du boss")
+	await wait(4.6)
+	check(is_equal_approx(Engine.time_scale, 1.0), "le sandevistan du boss dure 5 s")
+	# Bulles : les trois types se posent sans erreur ; un piege s'active quand on s'approche.
+	for _i in 8:
+		await _wait_idle(boss)
+		boss._start_entry(boss.abilities[1])
+		await _wait_attack_end(boss, "temps_bulle")
+	var zone = load("res://scripts/enemies/SlowZone.gd").new()
+	zone.mine = true
+	zone.radius = 80.0
+	zone.slow = 0.7
+	zone.life = 3.0
+	level.add_child(zone)
+	zone.global_position = p.global_position + Vector2(200.0, 0.0)
+	await wait(0.8)
+	check(not zone.triggered, "piege : inactif tant qu'on est loin")
+	p.external_slow_timer = 0.0
+	zone.global_position = p.global_position + Vector2(30.0, 0.0)
+	await frames(30)
+	check(zone.triggered and is_equal_approx(p.external_slow, 0.7), "piege : il s'active a moins de 1,5 m et ralentit de 70 %")
+	GameState.dev_infinite_health = false
 
 ## Défauts trouvés à la relecture : ils ne doivent pas revenir.
 func test_review_regressions() -> void:

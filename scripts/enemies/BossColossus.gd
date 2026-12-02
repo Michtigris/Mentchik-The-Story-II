@@ -28,6 +28,7 @@ const LavaPatch = preload("res://scripts/enemies/LavaPatch.gd")
 const SlowZone = preload("res://scripts/enemies/SlowZone.gd")
 const Boulder = preload("res://scripts/enemies/Boulder.gd")
 const HealCrystal = preload("res://scripts/enemies/HealCrystal.gd")
+const SandevistanTime = preload("res://scripts/core/SandevistanTime.gd")
 
 const BASE_SCALE := Vector2(2.3, 2.3)     # un peu plus petit que la taille de pixel du décor (2,64)
 const BODY_SIZE := Vector2(70, 100)
@@ -54,7 +55,7 @@ const SKIN_BY_GEM := {
 ## "fn" = attaque utilisée (fonction _atk_<fn>), "p" = ses réglages, "passive" = effet permanent.
 const ABILITIES := {
 	POWER_IDS.TIME: [
-		{"id": "temps_griffe", "fn": "claw", "p": {"blink": "front"}},
+		{"id": "temps_sande", "fn": "sande", "p": {"slow": 0.2, "duration": 5.0}},
 		{"id": "temps_bulle", "fn": "bubble", "p": {}},
 		{"id": "temps_hate", "fn": "minions", "p": {"order": "haste"}},
 		{"id": "temps_arret", "fn": "chrono", "p": {}},
@@ -167,6 +168,7 @@ var mend_tick := 0.0
 var drop_timer := 0.0
 var chained := false
 var revived := false
+var sande_timer := 0.0           # sandevistan du boss (gemme du Temps) : temps réel restant
 var hit_flash := 0.0
 var anim_time := 0.0
 var fly_from := Vector2.ZERO
@@ -245,6 +247,10 @@ func _ready() -> void:
 	add_to_group("enemy")
 	add_to_group("boss")
 	z_index = 35   # le boss passe devant les effets d'attaque (lave, marques, ondes, anneaux)
+	# Il passe à travers les plateformes de l'arène (elles servent au joueur pour passer au-dessus de lui).
+	for platform in get_tree().get_nodes_in_group("platform"):
+		if platform is PhysicsBody2D:
+			add_collision_exception_with(platform)
 	var shape := RectangleShape2D.new()
 	shape.size = BODY_SIZE
 	var col := CollisionShape2D.new()
@@ -333,7 +339,13 @@ func _attack_interval() -> float:
 func _ground_y() -> float:
 	return (floor_y if floor_y != 0.0 else global_position.y) + BODY_SIZE.y * 0.5
 
-func _physics_process(delta: float) -> void:
+func _physics_process(world_delta: float) -> void:
+	# Temps vécu par le boss : il suit le monde, sauf pendant son propre sandevistan.
+	var delta := SandevistanTime.user_delta(world_delta, "boss", SandevistanTime.PLAYER_SHARE)
+	if sande_timer > 0.0:
+		sande_timer -= SandevistanTime.real_delta(world_delta)
+		if sande_timer <= 0.0:
+			_end_sande()
 	anim_time += delta
 	hit_flash = maxf(0.0, hit_flash - delta)
 	guard_shot_timer = maxf(0.0, guard_shot_timer - delta)
@@ -363,7 +375,10 @@ func _physics_process(delta: float) -> void:
 		State.DEAD:
 			velocity.x = 0.0
 	if not flying:
+		var time_factor := SandevistanTime.user_velocity_factor("boss", SandevistanTime.PLAYER_SHARE)
+		velocity *= time_factor
 		move_and_slide()
+		velocity /= time_factor
 		if is_on_floor() and floor_y == 0.0:
 			floor_y = global_position.y
 	global_position.x = clampf(global_position.x, arena_min_x, arena_max_x)
@@ -393,6 +408,12 @@ func _choose_attack(player: Node2D) -> void:
 	]
 	if cries_left > 0 and minion_count < 3:
 		pool.append({"id": "cry", "fn": "cry", "p": {}, "w": 1.4})
+	# Joueur perché sur une plateforme : il lui lance une pierre et fait tomber des rochers.
+	var perched := player.global_position.y < _ground_y() - 75.0
+	if perched:
+		pool.append({"id": "hurl", "fn": "hurl", "p": {}, "w": 3.2})
+		pool[2]["w"] = 3.0   # éboulis
+		pool[3]["w"] = 0.5   # l'onde au sol ne l'atteint pas
 	for entry in abilities:
 		var e: Dictionary = entry.duplicate()
 		var weight := 2.4
@@ -402,6 +423,8 @@ func _choose_attack(player: Node2D) -> void:
 		elif String(e["fn"]) == "claw" and not e["p"].has("blink"):
 			weight = 2.6 if dist < 190.0 else 0.3
 		elif String(e["fn"]) == "echo" and prev_entry.is_empty():
+			weight = 0.0
+		elif String(e["fn"]) == "sande" and sande_timer > 0.0:
 			weight = 0.0
 		e["w"] = weight
 		pool.append(e)
@@ -533,7 +556,7 @@ func _atk_claw(delta: float, player: Node2D) -> void:
 
 func _claw_strike(player: Node2D) -> void:
 	var d := player.global_position - global_position
-	if d.x * facing > -20.0 and absf(d.x) <= 165.0 and absf(d.y) <= 95.0:
+	if d.x * facing > -20.0 and absf(d.x) <= 165.0 and d.y <= 95.0 and d.y >= -170.0:
 		_hurt_player(player, 1)
 	PixelFx.spawn(get_parent(), "slash", global_position + Vector2(facing * 78.0, 4.0), Color.WHITE, facing < 0.0)
 	_shake(4.0, 0.15)
@@ -572,7 +595,7 @@ func _atk_dive(delta: float, player: Node2D) -> void:
 				flying = false
 				velocity = Vector2.ZERO
 				var d := player.global_position - global_position
-				if absf(d.x) <= radius and absf(d.y) <= 100.0:
+				if absf(d.x) <= radius and d.y <= 100.0 and d.y >= -210.0:
 					# Écrasé : une vie en moins et une forte projection sur le côté.
 					_hurt_player(player, 1, 820.0, -430.0, 0.42)
 				_spawn_impact(global_position + Vector2(0, BODY_SIZE.y * 0.5), radius)
@@ -780,11 +803,58 @@ func _atk_bubble(delta: float, player: Node2D) -> void:
 	t += delta
 	tint = gem_tint
 	if t >= 0.5:
-		var zone := SlowZone.new()
-		get_parent().add_child(zone)
-		zone.global_position = Vector2(clampf(player.global_position.x, arena_min_x - 20.0, arena_max_x + 20.0), _ground_y() - 50.0)
+		var px := player.global_position.x
+		match randi() % 3:
+			0:   # une grosse bulle
+				_spawn_bubble(px, 105.0, 0.5, 5.5, false)
+			1:   # deux petites bulles
+				_spawn_bubble(px - 95.0, 60.0, 0.5, 5.5, false)
+				_spawn_bubble(px + 95.0, 60.0, 0.5, 5.5, false)
+			2:   # trois pièges : minuscules, ils grandissent si tu t'approches (70 % de ralenti, 3 s)
+				for offset in [-170.0, 20.0, 190.0]:
+					_spawn_bubble(px + offset + randf_range(-30.0, 30.0), 80.0, 0.7, 3.0, true)
 		_play_once("spit")
 		_finish(0.7)
+
+func _spawn_bubble(x: float, radius: float, slow: float, life: float, mine: bool) -> void:
+	var zone := SlowZone.new()
+	zone.radius = radius
+	zone.slow = slow
+	zone.life = life
+	zone.mine = mine
+	get_parent().add_child(zone)
+	zone.global_position = Vector2(clampf(x, arena_min_x - 20.0, arena_max_x + 20.0), _ground_y() - (22.0 if mine else minf(50.0, radius * 0.6)))
+
+## Sandevistan du boss (Temps) : le temps ralentit pour tout le monde sauf lui, et il continue d'attaquer.
+func _atk_sande(delta: float, _player_node: Node2D) -> void:
+	t += delta
+	tint = gem_tint
+	if t >= 0.5:
+		sande_timer = float(ap.get("duration", 5.0))
+		SandevistanTime.set_slow("boss", float(ap.get("slow", 0.2)))
+		_spawn_ring(global_position, 260.0, gem_tint)
+		_shake(5.0, 0.3)
+		sfx.play()
+		state = State.IDLE      # pas de temps mort : il enchaîne
+		idle_timer = 0.35
+		tint = STONE
+
+func _end_sande() -> void:
+	sande_timer = 0.0
+	SandevistanTime.clear_slow("boss")
+
+## Pierre lancée sur un joueur perché (attaque de base, seulement quand il est en hauteur).
+func _atk_hurl(delta: float, player: Node2D) -> void:
+	t += delta
+	tint = Color(0.75, 0.6, 0.45)
+	if step == 0:
+		if t <= delta:
+			_face(player)
+		if t >= 0.45:
+			_fire((player.global_position - global_position).normalized(), {"speed": 1.15})
+			_next()
+	elif t >= 0.3:
+		_finish(0.8)
 
 ## Écho (Temps) : il rejoue aussitôt sa dernière attaque.
 func _atk_echo(delta: float, _player_node: Node2D) -> void:
@@ -1005,12 +1075,15 @@ func _atk_minions(delta: float, player: Node2D) -> void:
 		var m: Node2D = targets[i]
 		PixelFx.spawn(get_parent(), "ring_small", m.global_position, gem_tint)
 		match order:
-			"haste":      # Temps : plus rapides
-				if not m.has_meta("boss_haste"):
+			"haste":      # Temps : 70 % de chance chacun d'un sandevistan qui l'accélère de 30 % pendant 5 s
+				if not m.has_meta("boss_haste") and randf() < 0.7:
 					m.set_meta("boss_haste", true)
-					m.set("speed", float(m.get("speed")) * 1.6)
-					m.set("chase_speed", float(m.get("chase_speed")) * 1.7)
+					var old_speed := float(m.get("speed"))
+					var old_chase := float(m.get("chase_speed"))
+					m.set("speed", old_speed * 1.3)
+					m.set("chase_speed", old_chase * 1.3)
 					m.modulate = Color(0.6, 1.2, 1.15)
+					_after(5.0, _minion_haste_end.bind(m, old_speed, old_chase))
 			"leap":       # Impulsion : ils bondissent sur toi
 				m.set("velocity", Vector2(signf(player.global_position.x - m.global_position.x) * 240.0, -540.0))
 			"shield":     # Réflexion : un bouclier qui bloque un coup
@@ -1038,6 +1111,14 @@ func _atk_minions(delta: float, player: Node2D) -> void:
 				_after(0.9, _minion_explode.bind(m))
 	_shake(4.0, 0.2)
 	_finish(0.9)
+
+func _minion_haste_end(m: Variant, old_speed: float, old_chase: float) -> void:
+	if not is_instance_valid(m):
+		return
+	(m as Node).set("speed", old_speed)
+	(m as Node).set("chase_speed", old_chase)
+	(m as Node).remove_meta("boss_haste")
+	(m as CanvasItem).modulate = Color(1, 1, 1)
 
 func _minion_slam(m: Variant) -> void:
 	if not is_instance_valid(m) or state == State.DEAD:
@@ -1215,7 +1296,8 @@ func _spawn_rock(ground_pos: Vector2, delay: float, damage: int) -> void:
 	tw.parallel().tween_property(rock, "rotation", 2.5, 0.32)
 	tw.tween_callback(func() -> void:
 		var player := rock.get_tree().get_first_node_in_group("player") as Node2D
-		if player != null and absf(player.global_position.x - ground_pos.x) <= 44.0 and player.global_position.y > ground_pos.y - 110.0 and player.has_method("take_damage") and player.is_physics_processing():
+		# La pierre touche tout ce qui est dessous, même un joueur perché sur une plateforme.
+		if player != null and absf(player.global_position.x - ground_pos.x) <= 44.0 and player.global_position.y > ground_pos.y - 320.0 and player.has_method("take_damage") and player.is_physics_processing():
 			player.take_damage(damage, ground_pos.x)
 		shadow.queue_free()
 		# La pierre éclate en morceaux.
@@ -1352,6 +1434,7 @@ func _die() -> void:
 	shield.visible = false
 	_clear_marker()
 	remove_from_group("enemy")
+	_end_sande()
 	death_started.emit()
 	# 1) Il vacille, tombe à genoux et s'effondre (animation « death »).
 	once_anim = ""
@@ -1394,6 +1477,7 @@ func _shatter() -> void:
 
 func _exit_tree() -> void:
 	_clear_marker() # pas de marque de plongeon oubliée au sol
+	_end_sande()
 
 # ================================================================ visuel
 
@@ -1444,11 +1528,11 @@ func _state_anim() -> String:
 					return ["jump_ready", "jump_up", "hover", "fall"][clampi(step, 0, 3)]
 				"strafe":
 					return ["jump_ready", "jump_up", "hover", "fall"][clampi(step, 0, 3)]
-				"rocks", "boulder", "meteor":
+				"rocks", "boulder", "meteor", "hurl":
 					return "throw"
 				"quake", "pools":
 					return "slam_ready"
-				"cry", "chrono", "fury", "revive", "minions", "nova", "crossfire", "gust", "crystals", "echo":
+				"cry", "chrono", "fury", "revive", "minions", "nova", "crossfire", "gust", "crystals", "echo", "sande":
 					return "roar"
 				"guard":
 					return "guard"
@@ -1487,6 +1571,8 @@ func _update_visuals(delta: float) -> void:
 		color = Color(1.25, 1.2, 1.05) if int(anim_time * 10.0) % 2 == 0 else Color(1, 1, 1)
 	elif _raging():
 		color = color.lerp(Color(0.7, 0.3, 0.9), 0.45)
+	if sande_timer > 0.0:
+		color = color.lerp(Color(0.55, 1.25, 1.2), 0.35 + 0.15 * sin(anim_time * 12.0))   # sandevistan : halo turquoise
 	if fury:
 		# Il rougeoie et des braises s'échappent de lui.
 		color = color.lerp(Color(1.25, 0.72, 0.6), 0.4 + 0.15 * sin(anim_time * 9.0))
