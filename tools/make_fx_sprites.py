@@ -313,6 +313,40 @@ def lava_frames(n):
     return frames
 
 
+def crystal_image():
+    """Cristal de soin : prisme bleu pâle."""
+    w, h = 14, 24
+    img = Image.new("RGBA", (w, h), CLEAR)
+    d = ImageDraw.Draw(img)
+    d.polygon([(7, 0), (12, 7), (11, 22), (3, 22), (2, 7)], fill=OUT)
+    d.polygon([(7, 2), (10, 8), (9, 20), (5, 20), (4, 8)], fill=(120, 200, 230, 255))
+    d.polygon([(7, 2), (7, 20), (5, 20), (4, 8)], fill=(200, 244, 255, 255))
+    d.line([(8, 6), (9, 17)], fill=(70, 140, 190, 255))
+    d.point((6, 6), fill=WHITE)
+    d.point((6, 7), fill=WHITE)
+    return img
+
+
+def orb_frames(size, n):
+    """Orbe maudit : cœur sombre, halo magenta qui pulse."""
+    frames = []
+    c = size / 2
+    for i in range(n):
+        img = Image.new("RGBA", (size, size), CLEAR)
+        d = ImageDraw.Draw(img)
+        r = 5 + (i % 2)
+        d.ellipse([c - r - 1, c - r - 1, c + r, c + r], fill=(120, 20, 70, 255))
+        d.ellipse([c - r, c - r, c + r - 1, c + r - 1], fill=(255, 60, 130, 255))
+        d.ellipse([c - 3, c - 3, c + 2, c + 2], fill=(30, 8, 30, 255))
+        d.point((c - 1 + (i % 3) - 1, c - 2), fill=(255, 200, 230, 255))
+        for k in range(3):
+            a = (i / n + k / 3) * math.tau
+            x, y = c + math.cos(a) * (r + 1), c + math.sin(a) * (r + 1)
+            d.point((x, y), fill=(255, 150, 200, 255))
+        frames.append(img)
+    return frames
+
+
 def icon(rows, colors):
     """Petite icône à partir d'un dessin en lettres ; contour noir ajouté autour."""
     h, w = len(rows), max(len(r) for r in rows)
@@ -380,6 +414,9 @@ def main():
     sheets.append(strip("shard", [rock_image(s, 12) for s in (11, 12, 13, 14)], 1, loop=True))
     sheets.append(strip("fireball", fireball_frames(16, 4), 12, loop=True))
     sheets.append(strip("wave", wave_frames(4), 12, loop=True))
+    sheets.append(strip("orb", orb_frames(16, 6), 12, loop=True))
+    rock_image(21, 30).save(OUT_DIR / "boulder.png")
+    crystal_image().save(OUT_DIR / "crystal.png")
     sheets.append(strip("lava", lava_frames(4), 8, loop=True))
     sheets.append(strip("shield", shield_frames(72, 6), 10, loop=True))
     gd = "extends RefCounted\n## Généré par tools/make_fx_sprites.py - ne pas modifier à la main.\n\n"

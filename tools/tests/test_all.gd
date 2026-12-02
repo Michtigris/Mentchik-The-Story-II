@@ -3,6 +3,7 @@ extends Node
 ## Lancement : tools/run_tests.ps1  (utilise une sauvegarde de test, jamais la vraie).
 
 const GemData = preload("res://scripts/core/GemData.gd")
+const BossColossus = preload("res://scripts/enemies/BossColossus.gd")
 
 var failures := 0
 var checks := 0
@@ -25,7 +26,7 @@ func frames(n: int) -> void:
 func kill_boss(boss: Node) -> int:
 	var hits := 0
 	while is_instance_valid(boss) and boss.state != boss.State.DEAD and hits < 2000:
-		if boss.state == boss.State.ATTACK and boss.attack == "fury":
+		if boss.state == boss.State.ATTACK and (boss.attack == "fury" or boss.attack == "revive"):
 			await frames(2)
 			continue
 		boss.apply_hit(-1)
@@ -50,6 +51,7 @@ func _ready() -> void:
 	await test_all_gem_options()
 	await test_boss_fight()
 	await test_death_in_arena()
+	test_boss_abilities_rules()
 	await test_boss_with_all_gems()
 	GameState.reset_for_new_adventure()
 	print("")
@@ -341,8 +343,59 @@ func test_death_in_arena() -> void:
 	p.set_physics_process(true)
 	GameState.dev_infinite_health = false
 
+## Règles des capacités : 3 au niveau 1, 4 au niveau 2, 5 au niveau 3 ; apparence = gemme la plus forte.
+func test_boss_abilities_rules() -> void:
+	section("Capacites et apparences du boss")
+	check(BossColossus.ABILITIES.size() == 9, "9 gemmes ont des capacites")
+	for id in BossColossus.ABILITIES:
+		var entries: Array = BossColossus.ABILITIES[id]
+		check(entries.size() == 5, "%s : 5 capacites" % GemData.gem_name(id))
+		check(not entries[0].has("passive") and not entries[1].has("passive"), "%s : capacites corps et distance actives" % GemData.gem_name(id))
+		check(String(entries[2].get("fn", "")) == "minions", "%s : la 3e capacite agit sur les sbires" % GemData.gem_name(id))
+		check(BossColossus.SKIN_BY_GEM.has(id), "%s : une apparence" % GemData.gem_name(id))
+		var skin: String = BossColossus.SKIN_BY_GEM[id]
+		for anim_name in BossColossus.Anims.ANIMS:
+			if not ResourceLoader.exists("res://img/boss/%s/%s.png" % [skin, anim_name]):
+				check(false, "image manquante : %s/%s" % [skin, anim_name])
+		for level in [1, 2, 3]:
+			var boss := BossColossus.new()
+			boss.setup(1, {id: {"level": level, "opt": GemData.options(id, level)[0]}})
+			check(boss.abilities.size() + boss.passives.size() == 2 + level, "%s niveau %d : %d capacites" % [GemData.gem_name(id), level, 2 + level])
+			check(boss.skin == skin and boss.main_gem == id, "%s seule : c'est son apparence" % GemData.gem_name(id))
+			boss.free()
+	# La gemme de plus haut niveau décide de l'apparence.
+	var a_id: int = GemData.ORDER[0]
+	var b_id: int = GemData.ORDER[5]
+	for _i in 12:
+		var boss := BossColossus.new()
+		boss.setup(3, {a_id: {"level": 1, "opt": {}}, b_id: {"level": 2, "opt": {}}})
+		check(boss.main_gem == b_id, "la gemme de niveau 2 l'emporte sur celle de niveau 1")
+		check(boss.abilities.size() + boss.passives.size() == 3 + 4, "3 + 4 capacites avec une gemme niveau 1 et une niveau 2")
+		boss.free()
+	var seen := {}
+	for _i in 40:
+		var boss := BossColossus.new()
+		boss.setup(2, {a_id: {"level": 1, "opt": {}}, b_id: {"level": 1, "opt": {}}})
+		seen[boss.main_gem] = true
+		boss.free()
+	check(seen.size() == 2, "a egalite de niveau, l'apparence est tiree au hasard")
+
+func _wait_attack_end(boss: Node, label: String) -> void:
+	var guard := 0
+	while is_instance_valid(boss) and boss.state == boss.State.ATTACK and guard < 1500:
+		await frames(1)
+		guard += 1
+	check(guard < 1500, "« %s » se termine" % label)
+
+func _wait_idle(boss: Node) -> void:
+	var guard := 0
+	while is_instance_valid(boss) and boss.state != boss.State.IDLE and guard < 1500:
+		await frames(1)
+		guard += 1
+	boss.idle_timer = 99.0
+
 func test_boss_with_all_gems() -> void:
-	section("Boss avec les 9 gemmes au niveau 3")
+	section("Boss avec les 9 gemmes au niveau 3 : toutes les capacites")
 	GameState.reset_for_new_adventure()
 	main._start_level("niveau_1")
 	await frames(8)
@@ -354,27 +407,71 @@ func test_boss_with_all_gems() -> void:
 		var opts := GemData.options(id, 3)
 		all[id] = {"level": 3, "opt": opts[randi() % opts.size()]}
 	boss.gems = all
+	boss._build_abilities()
+	check(boss.abilities.size() + boss.passives.size() == 45, "45 capacites debloquees (%d actives, %d passives)" % [boss.abilities.size(), boss.passives.size()])
 	GameState.dev_infinite_health = true
 	await _enter_arena(p)
-	for attack_name in ["claw", "dive", "rocks", "quake", "cry", "chrono", "guard", "volley", "charge", "hops"]:
-		while boss.state != boss.State.IDLE:
-			await frames(2)
+	boss.max_health = 400
+	boss.health = 400
+	# Attaques de base.
+	for attack_name in ["claw", "dive", "rocks", "quake", "cry"]:
+		await _wait_idle(boss)
 		boss._start(attack_name)
-		var guard := 0
-		while boss.state == boss.State.ATTACK and guard < 900:
-			await frames(1)
-			guard += 1
-		check(guard < 900, "l'attaque « %s » se termine" % attack_name)
-	check(p.external_slow_timer > 0.0 or p.external_slow > 0.0, "la gemme du Temps du boss ralentit le joueur")
-	check(boss.minions_alive >= 0, "compteur d'invocations coherent")
-	boss._start("guard")
+		await _wait_attack_end(boss, attack_name)
+	# Chaque capacité, d'abord sans sbire (les ordres sont gaspillés), puis avec.
+	for with_minions in [false, true]:
+		for entry in boss.abilities:
+			await _wait_idle(boss)
+			for m in boss._minions():
+				m.free()
+			if with_minions:
+				level._spawn_boss_minions(boss)
+				await frames(3)
+				if String(entry["fn"]) != "minions":
+					continue # déjà testée sans sbire
+			check(boss._minions().size() == (2 if with_minions else 0), "sbires en place pour le test")
+			p.global_position.x = 4480
+			boss.global_position.x = 4850
+			boss._start_entry(entry)
+			await _wait_attack_end(boss, String(entry["id"]))
+			check(boss.health > 0, "le boss ne se blesse pas avec « %s »" % String(entry["id"]))
+	await _wait_idle(boss)
+	check(p.external_slow > 0.0, "la gemme du Temps du boss ralentit le joueur")
+	# Garde : le coup est bloqué. Contre : un coup déclenche une charge.
+	boss._start("guard", {"duration": 1.5})
 	await frames(10)
 	var hp: int = boss.health
 	boss.apply_hit(-1)
 	check(boss.health == hp, "en garde : le coup est bloque")
-	# Fureur : sous 25 % de vie, il récupère 20 % de sa vie max, une seule fois.
-	while boss.state != boss.State.IDLE:
-		await frames(2)
+	await _wait_idle(boss)
+	boss._start("guard", {"duration": 1.5, "counter": true})
+	await frames(10)
+	boss.apply_hit(-1)
+	check(boss.attack == "charge" and boss.health == hp, "contre : touche, il charge aussitot sans degat")
+	await _wait_idle(boss)
+	# Soin : trois coups l'interrompent.
+	boss._start("mend")
+	await frames(20)
+	for _i in 3:
+		boss.apply_hit(-1)
+	await frames(3)
+	check(boss.state == boss.State.RECOVER, "trois coups interrompent son soin")
+	await _wait_idle(boss)
+	# Cristaux : ils le soignent s'ils ne sont pas détruits ; détruits, ils ne soignent pas.
+	boss.health = 100
+	boss._start("crystals")
+	await _wait_attack_end(boss, "crystals")
+	var crystals := level.get_children().filter(func(c: Node) -> bool: return c.has_method("apply_hit") and c is StaticBody2D)
+	check(crystals.size() == 2, "deux cristaux apparaissent")
+	if crystals.size() == 2:
+		crystals[0].apply_hit(-1)
+		crystals[0].apply_hit(-1)
+	await _wait_idle(boss)
+	boss.health = 100
+	await wait(6.4)
+	check(boss.health == 100 + maxi(1, int(round(boss.max_health * 0.08))), "un seul cristal soigne : l'autre a ete detruit (%d)" % boss.health)
+	# Fureur : sous 25 % de vie, il récupère de la vie (30 % avec Régénération niveau 2), une seule fois.
+	await _wait_idle(boss)
 	check(not boss.fury, "pas de fureur au-dessus de 25 % de vie")
 	boss.health = int(boss.max_health * 0.25) + 1
 	boss.apply_hit(-1)
@@ -384,16 +481,18 @@ func test_boss_with_all_gems() -> void:
 	check(boss.health == low, "intouchable pendant qu'il entre en fureur")
 	await wait(1.6)
 	check(boss.fury, "le boss est furieux")
-	check(boss.health == low + int(ceil(boss.max_health * 0.2)), "il recupere 20 %% de sa vie max (%d -> %d)" % [low, boss.health])
-	check(get_tree().get_nodes_in_group("boss_wave").size() >= 0, "ondes de choc creees sans erreur")
-	boss.health = 3
-	boss.apply_hit(-1)
-	check(boss.attack != "fury" or boss.state != boss.State.ATTACK, "la fureur ne se declenche qu'une fois")
+	check(boss.health == low + int(ceil(boss.max_health * 0.3)), "fureur : +30 %% de vie avec Regeneration niveau 2 (%d -> %d)" % [low, boss.health])
 	for attack_name in ["quake", "dive", "claw"]:
-		while boss.state != boss.State.IDLE:
-			await frames(2)
+		await _wait_idle(boss)
 		boss._start(attack_name)
-		while boss.state == boss.State.ATTACK:
-			await frames(1)
+		await _wait_attack_end(boss, attack_name)
 	check(get_tree().get_nodes_in_group("boss_marker").size() > 0, "la fureur laisse des flaques de lave")
+	# Renaissance (Régénération niveau 3) : il se relève une fois, puis meurt pour de bon.
+	await _wait_idle(boss)
+	boss.health = 1
+	check(not boss.apply_hit(-1) and boss.attack == "revive", "il renait au lieu de mourir")
+	await wait(1.6)
+	check(boss.health == int(ceil(boss.max_health * 0.15)), "il renait avec 15 % de sa vie")
+	await kill_boss(boss)
+	check(boss.state == boss.State.DEAD, "la deuxieme mort est definitive")
 	GameState.dev_infinite_health = false

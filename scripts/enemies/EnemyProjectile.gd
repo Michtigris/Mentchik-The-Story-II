@@ -10,6 +10,10 @@ var reflected_damage := 0     # > 0 : renvoyé par le joueur, blesse les ennemis
 var reflected_pierce := false
 var hit_targets: Dictionary = {}
 var fx_sprite: Node2D          # habillage animé (boule de feu du boss), orienté dans le sens du tir
+var homing := 0.0              # vitesse de virage vers le joueur (rad/s), 0 = tout droit
+var wall_bounces := 0          # rebonds restants entre wall_min_x et wall_max_x
+var wall_min_x := -100000.0
+var wall_max_x := 100000.0
 
 func _ready() -> void:
 	add_to_group("enemy_projectile")
@@ -19,6 +23,13 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	reflection_cooldown = maxf(0.0, reflection_cooldown - delta)
+	var target := get_tree().get_first_node_in_group("player") as Node2D
+	if homing > 0.0 and reflected_damage == 0 and target != null:
+		var wanted := (target.global_position - global_position).normalized()
+		direction = direction.rotated(clampf(direction.angle_to(wanted), -homing * delta, homing * delta))
+	if wall_bounces > 0 and ((global_position.x <= wall_min_x and direction.x < 0.0) or (global_position.x >= wall_max_x and direction.x > 0.0)):
+		direction.x = -direction.x
+		wall_bounces -= 1
 	if fx_sprite != null:
 		fx_sprite.rotation = direction.angle()
 	var time_scale := 1.0
@@ -50,6 +61,9 @@ func _on_body_entered(body: Node) -> void:
 			if reflected_pierce:
 				return
 		queue_free()
+		return
+	# Un tir ennemi traverse les autres ennemis (sbires, boss, cristaux).
+	if body.is_in_group("enemy") or body.is_in_group("boss"):
 		return
 	# Réflexion « Bouclier » : le joueur bloque et renvoie le projectile.
 	if body.has_method("try_block_projectile") and body.try_block_projectile():

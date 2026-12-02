@@ -8,6 +8,7 @@ const ARM_TIME := 0.6      # elle apparaît, encore inoffensive
 var life := 5.0
 var age := 0.0
 var damage := 1
+var tint := Color(1, 1, 1)
 var sprite: Sprite2D
 
 func _ready() -> void:
@@ -16,7 +17,7 @@ func _ready() -> void:
 	sprite = PixelFx.make("lava")
 	sprite.position.y = -PixelFx.size_of("lava").y * 0.5 + 6.0
 	sprite.z_index = 4
-	sprite.modulate.a = 0.0
+	sprite.modulate = Color(tint.r, tint.g, tint.b, 0.0)
 	add_child(sprite)
 
 func _physics_process(delta: float) -> void:

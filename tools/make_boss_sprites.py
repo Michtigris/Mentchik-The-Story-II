@@ -1,11 +1,14 @@
-"""Génère les animations du Colosse Gargouille (boss du monde 1) en pixel art.
+"""Génère les animations des Colosses (boss du monde 1) en pixel art.
 
-Le boss est un pantin : torse, tête, bras, jambes, ailes, queue. Chaque image
+Le boss est un pantin : torse, tête(s), bras, jambes, ailes, queue. Chaque image
 d'animation est une pose (angles des membres), dessinée en pixels sans lissage,
 avec contour noir et ombrage par pièce (lumière en haut à gauche).
 
-Sortie : img/colosse/<animation>.png (bande horizontale d'images 128 x 104)
-         scripts/enemies/ColossusAnims.gd (nombre d'images, vitesse, boucle)
+Il existe une apparence par gemme (SKINS) : pierre, carrure, ailes, cornes, détails.
+La gemme principale du boss choisit son apparence dans le jeu.
+
+Sortie : img/boss/<apparence>/<animation>.png (bandes horizontales d'images 128 x 104)
+         scripts/enemies/ColossusAnims.gd (animations + liste des apparences)
 Usage : python tools/make_boss_sprites.py [--sheet apercu.png]
 """
 import json
@@ -15,28 +18,63 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT_DIR = ROOT / "img" / "colosse"
+OUT_DIR = ROOT / "img" / "boss"
 W, H = 128, 104
 OX, OY = 60, 100        # point au sol entre les pieds
 
-# Palette : ardoise froide (se détache du pont beige), lueur orange.
 OUT = (16, 16, 22, 255)
-RAMP = [
-    (30, 32, 44, 255),
-    (48, 52, 70, 255),
-    (72, 78, 100, 255),
-    (104, 112, 134, 255),
-    (146, 154, 172, 255),
-    (196, 202, 214, 255),
-    (232, 236, 242, 255),
-]
-GLOW = (255, 140, 40, 255)
-GLOW_CORE = (255, 236, 150, 255)
-GLOW_DIM = (150, 70, 40, 255)
+CRACK = (12, 10, 14, 255)   # couleur-clé des fissures : le jeu la remplace par de la lave en fureur
 MOUTH = (60, 20, 24, 255)
-CRACKS = [RAMP[0]]          # couleurs des fissures (version furieuse : lave)
-FURY = False
 CLEAR = (0, 0, 0, 0)
+
+
+def make_ramp(dark, light, steps=7):
+    """7 tons de pierre du plus sombre au plus clair."""
+    out = []
+    for i in range(steps):
+        t = (i / (steps - 1)) ** 0.9
+        out.append(tuple(round(dark[k] + (light[k] - dark[k]) * t) for k in range(3)) + (255,))
+    return out
+
+
+# Une apparence par gemme. bulk = carrure, wing = taille des ailes (0 = pas d'ailes),
+# leg = longueur des jambes, fist = taille des poings, horns / back / rune = détails.
+SKINS = {
+    "temps": dict(title="COLOSSE DU TEMPS", dark=(20, 40, 48), light=(190, 226, 224), glow=(64, 235, 210), core=(214, 255, 246),
+                  bulk=0.9, wing=0.8, leg=1.08, fist=6, horns="swept", back="shards", rune="hourglass", tail=1.0),
+    "impulsion": dict(title="COLOSSE AILÉ", dark=(46, 34, 56), light=(234, 214, 234), glow=(255, 110, 190), core=(255, 224, 242),
+                      bulk=0.88, wing=1.45, leg=1.0, fist=6, horns="short", back=None, rune="diamond", tail=1.2),
+    "reflexion": dict(title="COLOSSE MIROIR", dark=(28, 34, 52), light=(222, 232, 246), glow=(255, 70, 60), core=(255, 214, 196),
+                      bulk=1.0, wing=0.7, leg=1.0, fist=7, horns="crown", back="plates", rune="ring", tail=0.9),
+    "tir": dict(title="COLOSSE BICÉPHALE", dark=(46, 32, 26), light=(226, 202, 170), glow=(255, 150, 40), core=(255, 236, 170),
+                bulk=1.05, wing=0.85, leg=1.0, fist=7, horns="classic", back="spikes", rune="cross", tail=1.0, heads=2),
+    "acceleration": dict(title="COLOSSE VÉLOCE", dark=(24, 40, 30), light=(196, 224, 188), glow=(110, 240, 110), core=(224, 255, 214),
+                         bulk=0.8, wing=0.95, leg=1.22, fist=5, horns="swept", back=None, rune="arrow", tail=1.4),
+    "ecrasement": dict(title="COLOSSE TITAN", dark=(50, 38, 22), light=(238, 216, 150), glow=(255, 224, 70), core=(255, 250, 200),
+                       bulk=1.28, wing=0.0, leg=0.92, fist=10, horns="short", back="boulders", rune="diamond", tail=0.7),
+    "dash": dict(title="COLOSSE FAUCHEUR", dark=(22, 20, 46), light=(178, 172, 224), glow=(190, 120, 255), core=(238, 220, 255),
+                 bulk=0.9, wing=0.0, leg=1.12, fist=6, horns="blade", back="fin", rune="arrow", tail=1.7),
+    "regeneration": dict(title="COLOSSE BLANC", dark=(92, 98, 112), light=(252, 252, 254), glow=(255, 226, 120), core=(255, 252, 226),
+                         bulk=1.0, wing=0.9, leg=1.0, fist=7, horns="antler", back="crystals", rune="ring", tail=1.0),
+    "corruption": dict(title="COLOSSE DÉMON", dark=(10, 8, 14), light=(128, 116, 140), glow=(255, 46, 104), core=(255, 190, 210),
+                       bulk=1.08, wing=1.2, leg=1.0, fist=8, horns="demon", back="spikes", rune="cross", tail=1.5),
+}
+CRYSTAL = make_ramp((40, 110, 150), (220, 252, 255))
+MIRROR = make_ramp((70, 90, 130), (255, 255, 255))
+
+S = SKINS["temps"]
+RAMP = make_ramp(S["dark"], S["light"])
+GLOW = S["glow"] + (255,)
+GLOW_CORE = S["core"] + (255,)
+
+
+def use_skin(name):
+    global S, RAMP, GLOW, GLOW_CORE
+    S = SKINS[name]
+    RAMP = make_ramp(S["dark"], S["light"])
+    GLOW = S["glow"] + (255,)
+    GLOW_CORE = S["core"] + (255,)
+
 
 BASE = dict(
     y=0.0,            # tassement du corps (px vers le bas)
@@ -54,7 +92,7 @@ BASE = dict(
     wing_len=1.0,
     tail=0.0,
     eyes=1,           # 0 éteints, 1 allumés, 2 très vifs
-    core=1,           # rune de la poitrine : 0 éteinte, 1 normale, 2 vive
+    core=1,           # rune de l'épaule : 0 éteinte, 1 normale, 2 vive
     rot=0.0,          # rotation de tout le corps (mort)
     drop=0.0,         # décalage vertical de tout le corps
 )
@@ -84,8 +122,9 @@ def direction(angle_deg):
 
 
 class Part:
-    def __init__(self, tone, shadow_from=None):
+    def __init__(self, tone, shadow_from=None, ramp=None):
         self.shadow_from = shadow_from   # y à partir duquel la pièce est dans l'ombre
+        self.ramp = ramp                 # palette propre (cristaux, plaques-miroirs)
         self.mask = Image.new("1", (W, H), 0)
         self.d = ImageDraw.Draw(self.mask)
         self.tone = tone
@@ -113,6 +152,7 @@ def paint(img, part):
     """Contour noir autour de la pièce, puis remplissage ombré (lumière en haut à gauche)."""
     m = part.mask.load()
     px = img.load()
+    ramp = part.ramp or RAMP
 
     def inside(x, y):
         return 0 <= x < W and 0 <= y < H and m[x, y]
@@ -136,9 +176,9 @@ def paint(img, part):
                 tone -= 1
             if part.shadow_from is not None and y >= part.shadow_from and inside(x, y - 1):
                 tone -= 1 if (y > part.shadow_from or (x + y) % 2 == 0) else 0
-            px[x, y] = RAMP[max(0, min(len(RAMP) - 1, tone))]
+            px[x, y] = ramp[max(0, min(len(ramp) - 1, tone))]
     for x, y, color in part.extra:
-        if 0 <= x < W and 0 <= y < H:
+        if 0 <= x < W and 0 <= y < H and m[x, y]:
             px[x, y] = color
 
 
@@ -175,74 +215,51 @@ def wing(tone, root, angle, spread, scale):
     return part
 
 
-def render(p):
-    img = Image.new("RGBA", (W, H), CLEAR)
-    y0 = OY + p["y"] + p["drop"]
-    hip = (OX - 3, y0 - 17)
-    chest = (OX + 1 + p["lean"], y0 - 34)
-    shoulder_f = (chest[0] + 5, chest[1] - 3)
-    shoulder_b = (chest[0] - 3, chest[1] - 4)
-    head_c = (chest[0] + 12 + p["head"][0], chest[1] - 11 + p["head"][1])
-    wing_root = (chest[0] - 9, chest[1] - 5)
+HORNS = {
+    # listes de polygones, relatifs au centre de la tête (x vers l'avant, y vers le bas)
+    "classic": [[(-5, -4), (-13, -15), (-1, -7)], [(1, -6), (-2, -17), (5, -6)]],
+    "short": [[(-5, -5), (-8, -11), (-1, -7)], [(1, -6), (1, -12), (5, -6)]],
+    "swept": [[(-4, -5), (-20, -13), (-24, -9), (-8, -4)], [(0, -6), (-12, -16), (-17, -15), (-4, -6)]],
+    "blade": [[(-4, -5), (-26, -14), (-28, -10), (-2, -3)]],
+    "crown": [[(-6, -5), (-7, -12), (-3, -7)], [(-2, -6), (-1, -14), (2, -7)], [(2, -6), (5, -12), (6, -5)]],
+    "antler": [[(-4, -5), (-9, -18), (-7, -18), (-2, -7)], [(-8, -13), (-15, -17), (-14, -14), (-7, -10)],
+               [(1, -6), (0, -19), (2, -19), (4, -6)], [(1, -13), (7, -18), (8, -16), (3, -11)]],
+    "demon": [[(-6, -4), (-14, -12), (-12, -22), (-4, -25), (-8, -19), (-8, -12), (-2, -7)],
+              [(0, -6), (-2, -14), (3, -22), (9, -22), (5, -17), (4, -12), (5, -6)]],
+}
+RUNES = {
+    "diamond": [(0, -2), (-1, -1), (1, -1), (-2, 0), (2, 0), (-1, 1), (1, 1), (0, 2)],
+    "hourglass": [(-2, -2), (-1, -2), (0, -2), (1, -2), (2, -2), (-1, -1), (1, -1), (0, 0), (-1, 1), (1, 1), (-2, 2), (-1, 2), (0, 2), (1, 2), (2, 2)],
+    "ring": [(-1, -2), (0, -2), (1, -2), (-2, -1), (2, -1), (-2, 0), (2, 0), (-2, 1), (2, 1), (-1, 2), (0, 2), (1, 2)],
+    "cross": [(0, -2), (0, -1), (-2, 0), (-1, 0), (0, 0), (1, 0), (2, 0), (0, 1), (0, 2)],
+    "arrow": [(-2, -2), (-1, -1), (0, 0), (1, 0), (2, 0), (-1, 1), (-2, 2), (0, -2), (1, -1), (1, 1), (0, 2)],
+}
 
-    # --- queue
-    tail = Part(1)
-    t0 = (hip[0] - 7, hip[1] + 2)
-    t1 = (t0[0] - 9, t0[1] + 5 - p["tail"])
-    t2 = (t1[0] - 7, t1[1] - 5 - p["tail"] * 1.5)
-    tail.bone(t0, t1, 5)
-    tail.bone(t1, t2, 3)
-    tail.poly([(t2[0] - 1, t2[1] - 4), (t2[0] + 3, t2[1]), (t2[0] - 4, t2[1] + 1)])
-    paint(img, tail)
 
-    # --- aile arrière, bras arrière, jambe arrière
-    wb = wing(1, (wing_root[0] + 4, wing_root[1] + 1), p["wing"] + 10, p["spread"] * 0.9, p["wing_len"] * 0.92)
-    paint(img, wb)
-    leg_b, knee_b, ankle_b = limb(1, (hip[0] - 2, hip[1]), p["leg_b"][0], 9, p["leg_b"][1], 8, 10, 8)
-    ankle_b = (ankle_b[0], min(ankle_b[1], y0 - 3) - p["foot_b"])
-    leg_b.poly([(ankle_b[0] - 4, y0 - 4 - p["foot_b"]), (ankle_b[0] + 7, y0 - 3 - p["foot_b"]), (ankle_b[0] + 8, y0 - p["foot_b"]), (ankle_b[0] - 4, y0 - p["foot_b"])])
-    paint(img, leg_b)
-    arm_b, elbow_b, hand_b = limb(2, shoulder_b, p["arm_b"][0], 13, p["arm_b"][1], 12, 9, 10)
-    arm_b.circle(hand_b, 6)
-    paint(img, arm_b)
-
-    # --- torse (bosse du dos, poitrine, bassin)
-    torso = Part(3, shadow_from=round(chest[1] + 4))
-    torso.ellipse((chest[0] - 5, chest[1] - 4), 13, 10)      # dos voûté
-    torso.ellipse(chest, 14, 12)
-    torso.ellipse(((chest[0] + hip[0]) / 2, (chest[1] + hip[1]) / 2 + 1), 11, 10)
-    torso.ellipse((hip[0], hip[1]), 10, 8)
-    # fissures de la pierre
-    cracks = [(-6, -4), (-5, -3), (-5, -2), (-4, -1), (-7, 6), (-6, 7), (-6, 8), (2, 10), (3, 11)]
-    if FURY:                                          # la pierre se fend : la lave apparaît
-        cracks += [(-3, 0), (-2, 1), (-8, 2), (-9, 3), (-9, 4), (-5, 9), (-4, 10), (0, 7), (1, 8), (1, 9), (-10, -6), (-9, -5), (-3, 13), (-2, 14)]
-    for i, (dx, dy) in enumerate(cracks):
-        torso.px(chest[0] + dx, chest[1] + dy, CRACKS[i % len(CRACKS)])
-    paint(img, torso)
-
-    # --- tête : crâne, museau, mâchoire, cornes, yeux
-    head = Part(4, shadow_from=round(head_c[1] + 3))
-    hx, hy = head_c
-    head.ellipse((hx, hy), 8, 7)
-    head.poly([(hx + 2, hy - 4), (hx + 12, hy - 1), (hx + 12, hy + 3), (hx + 2, hy + 4)])     # museau
-    head.poly([(hx - 5, hy - 4), (hx - 13, hy - 15), (hx - 1, hy - 7)])                         # corne arrière
-    head.poly([(hx + 1, hy - 6), (hx - 2, hy - 17), (hx + 5, hy - 6)])                          # corne avant
-    head.poly([(hx - 7, hy + 1), (hx - 12, hy - 1), (hx - 7, hy - 3)])                          # oreille
+def draw_head(img, hx, hy, p, scale=1.0, tone=4):
+    """Crâne, museau, mâchoire, cornes, yeux."""
+    k = scale
+    head = Part(tone, shadow_from=round(hy + 3 * k))
+    head.ellipse((hx, hy), 8 * k, 7 * k)
+    head.poly([(hx + 2 * k, hy - 4 * k), (hx + 12 * k, hy - 1 * k), (hx + 12 * k, hy + 3 * k), (hx + 2 * k, hy + 4 * k)])   # museau
+    for horn in HORNS[S["horns"]]:
+        head.poly([(hx + x * k, hy + y * k) for x, y in horn])
+    head.poly([(hx - 7 * k, hy + 1 * k), (hx - 12 * k, hy - 1 * k), (hx - 7 * k, hy - 3 * k)])                               # oreille
     paint(img, head)
-    jaw = Part(3)
-    j = p["jaw"]
-    jaw.poly([(hx - 1, hy + 4 + j * 0.4), (hx + 11, hy + 4 + j), (hx + 10, hy + 7 + j), (hx - 1, hy + 7 + j * 0.5)])
+    jaw = Part(tone - 1)
+    j = p["jaw"] * k
+    jaw.poly([(hx - 1, hy + 4 * k + j * 0.4), (hx + 11 * k, hy + 4 * k + j), (hx + 10 * k, hy + 7 * k + j), (hx - 1, hy + 7 * k + j * 0.5)])
     if j >= 2:
-        for dx in range(1, 10):
+        for dx in range(1, int(10 * k)):
             for dy in range(0, max(1, int(j * 0.6))):
-                jaw.px(hx + dx, hy + 4 + dy, MOUTH)
-        jaw.px(hx + 9, hy + 3 + j, RAMP[6])       # crocs
-        jaw.px(hx + 6, hy + 3 + j * 0.8, RAMP[6])
-        jaw.px(hx + 8, hy + 4, RAMP[6])
+                jaw.px(hx + dx, hy + 4 * k + dy, MOUTH)
+        jaw.px(hx + 9 * k, hy + 3 * k + j, RAMP[6])       # crocs
+        jaw.px(hx + 6 * k, hy + 3 * k + j * 0.8, RAMP[6])
+        jaw.px(hx + 8 * k, hy + 4 * k, RAMP[6])
     paint(img, jaw)
     px = img.load()
-    eye = {0: RAMP[0], 1: GLOW, 2: GLOW_CORE}[2 if FURY and p["eyes"] else p["eyes"]]
-    ex, ey = round(hx + 3), round(hy - 2)
+    eye = {0: RAMP[0], 1: GLOW, 2: GLOW_CORE}[p["eyes"]]
+    ex, ey = round(hx + 3 * k), round(hy - 2 * k)
     for dx, dy in ((0, 0), (1, 0), (2, 0), (3, 0), (1, 1), (2, 1)):
         px[ex + dx, ey + dy] = eye
     if p["eyes"] >= 1:
@@ -254,8 +271,93 @@ def render(p):
     for dx in range(-1, 5):                          # arcade sourcilière
         px[ex + dx, ey - 1 - (1 if dx < 1 else 0)] = OUT
 
+
+def render(p):
+    img = Image.new("RGBA", (W, H), CLEAR)
+    b = S["bulk"]
+    leg = S["leg"]
+    y0 = OY + p["y"] + p["drop"]
+    hip = (OX - 3, y0 - 17 * leg)
+    chest = (OX + 1 + p["lean"], hip[1] - 17)
+    shoulder_f = (chest[0] + 5 * b, chest[1] - 3)
+    shoulder_b = (chest[0] - 3, chest[1] - 4)
+    head_c = (chest[0] + 12 * b + p["head"][0], chest[1] - 11 * b + p["head"][1])
+    wing_root = (chest[0] - 9 * b, chest[1] - 5)
+
+    # --- queue
+    tl = S["tail"]
+    tail = Part(1)
+    t0 = (hip[0] - 7 * b, hip[1] + 2)
+    t1 = (t0[0] - 9 * tl, t0[1] + 5 - p["tail"])
+    t2 = (t1[0] - 7 * tl, t1[1] - 5 - p["tail"] * 1.5)
+    tail.bone(t0, t1, 5)
+    tail.bone(t1, t2, 3)
+    tip = 1.6 if S["back"] in ("spikes", "fin") else 1.0
+    tail.poly([(t2[0] - 1 * tip, t2[1] - 4 * tip), (t2[0] + 3 * tip, t2[1]), (t2[0] - 4 * tip, t2[1] + 1 * tip)])
+    paint(img, tail)
+
+    # --- aile arrière, bras arrière, jambe arrière
+    if S["wing"] > 0:
+        wb = wing(1, (wing_root[0] + 4, wing_root[1] + 1), p["wing"] + 10, p["spread"] * 0.9, p["wing_len"] * 0.92 * S["wing"])
+        paint(img, wb)
+    leg_b, knee_b, ankle_b = limb(1, (hip[0] - 2, hip[1]), p["leg_b"][0], 9 * leg, p["leg_b"][1], 8 * leg, round(10 * b), round(8 * b))
+    ankle_b = (ankle_b[0], min(ankle_b[1], y0 - 3) - p["foot_b"])
+    leg_b.poly([(ankle_b[0] - 4, y0 - 4 - p["foot_b"]), (ankle_b[0] + 7, y0 - 3 - p["foot_b"]), (ankle_b[0] + 8, y0 - p["foot_b"]), (ankle_b[0] - 4, y0 - p["foot_b"])])
+    paint(img, leg_b)
+    arm_b, elbow_b, hand_b = limb(2, shoulder_b, p["arm_b"][0], 13, p["arm_b"][1], 12, round(9 * b), round(10 * b))
+    arm_b.circle(hand_b, S["fist"] - 1)
+    paint(img, arm_b)
+
+    # --- détails du dos (derrière le torse)
+    back = S["back"]
+    bx, by = chest[0] - 12 * b, chest[1] - 8 * b
+    if back == "spikes":
+        part = Part(2)
+        for i in range(4):
+            x, y = bx + i * 5 - 4, by - 2 + abs(i - 1.5) * 2
+            part.poly([(x - 3, y + 6), (x - 4, y - 8 - (i % 2) * 3), (x + 3, y + 5)])
+        paint(img, part)
+    elif back == "crystals":
+        part = Part(4, ramp=CRYSTAL)
+        for i, (dx, hgt) in enumerate(((-6, 15), (0, 21), (6, 13), (11, 9))):
+            x = bx + dx
+            part.poly([(x - 3, by + 6), (x - 1, by - hgt), (x + 2, by - hgt + 3), (x + 3, by + 6)])
+        paint(img, part)
+    elif back == "shards":                              # éclats de pierre qui flottent (temps suspendu)
+        part = Part(4)
+        for dx, dy in ((-9, -16), (-16, -6), (-3, -22), (-19, -18)):
+            part.poly([(bx + dx, by + dy - 3), (bx + dx + 3, by + dy), (bx + dx, by + dy + 3), (bx + dx - 3, by + dy)])
+        paint(img, part)
+    elif back == "boulders":                            # dos chargé de gros blocs
+        part = Part(3)
+        part.ellipse((bx - 1, by + 1), 8, 7)
+        part.ellipse((bx + 8, by - 5), 7, 6)
+        paint(img, part)
+    elif back == "fin":                                 # crête effilée
+        part = Part(2)
+        part.poly([(bx + 14, by - 2), (bx - 16, by - 14), (bx - 8, by + 2), (bx - 20, by + 6), (bx + 2, by + 10)])
+        paint(img, part)
+
+    # --- torse (bosse du dos, poitrine, bassin)
+    torso = Part(3, shadow_from=round(chest[1] + 4))
+    torso.ellipse((chest[0] - 5 * b, chest[1] - 4), 13 * b, 10 * b)      # dos voûté
+    torso.ellipse(chest, 14 * b, 12 * b)
+    torso.ellipse(((chest[0] + hip[0]) / 2, (chest[1] + hip[1]) / 2 + 1), 11 * b, 10)
+    torso.ellipse((hip[0], hip[1]), 10 * b, 8)
+    # fissures de la pierre (deviennent de la lave en fureur)
+    for dx, dy in ((-6, -4), (-5, -3), (-5, -2), (-4, -1), (-3, 0), (-2, 1), (-7, 6), (-6, 7), (-6, 8), (-5, 9), (-4, 10),
+                   (2, 10), (3, 11), (0, 7), (1, 8), (1, 9), (-8, 2), (-9, 3), (-9, 4), (-10, -6), (-9, -5), (-3, 13), (-2, 14)):
+        torso.px(chest[0] + dx * b, chest[1] + dy, CRACK)
+    paint(img, torso)
+
+    # --- tête(s)
+    if S.get("heads", 1) == 2:
+        draw_head(img, head_c[0] - 9, head_c[1] - 10, dict(p, jaw=p["jaw"] * 0.6), scale=0.82, tone=3)
+    draw_head(img, head_c[0], head_c[1], p)
+    px = img.load()
+
     # --- jambe avant, aile avant, bras avant
-    leg_f, knee_f, ankle_f = limb(3, (hip[0] + 3, hip[1] + 1), p["leg_f"][0], 9, p["leg_f"][1], 8, 11, 9)
+    leg_f, knee_f, ankle_f = limb(3, (hip[0] + 3, hip[1] + 1), p["leg_f"][0], 9 * leg, p["leg_f"][1], 8 * leg, round(11 * b), round(9 * b))
     ankle_f = (ankle_f[0], min(ankle_f[1], y0 - 3) - p["foot_f"])
     leg_f.poly([(ankle_f[0] - 4, y0 - 4 - p["foot_f"]), (ankle_f[0] + 8, y0 - 3 - p["foot_f"]), (ankle_f[0] + 9, y0 - p["foot_f"]), (ankle_f[0] - 4, y0 - p["foot_f"])])
     paint(img, leg_f)
@@ -263,25 +365,32 @@ def render(p):
         fx, fy = round(ankle_f[0] + k), round(y0 - p["foot_f"])
         if 0 <= fx < W and 0 <= fy < H:
             px[fx, fy] = RAMP[6]
-    wf = wing(2, wing_root, p["wing"], p["spread"], p["wing_len"])
-    paint(img, wf)
-    for root, tip in wf.bones:                        # os de l'aile, plus clairs
-        ImageDraw.Draw(img).line([root, tip], fill=RAMP[4], width=1)
-    arm_f, elbow_f, hand_f = limb(4, shoulder_f, p["arm_f"][0], 13, p["arm_f"][1], 12, 10, 11)
-    arm_f.circle(hand_f, 7)
+    if S["wing"] > 0:
+        wf = wing(2, wing_root, p["wing"], p["spread"], p["wing_len"] * S["wing"])
+        paint(img, wf)
+        for root, tip in wf.bones:                    # os de l'aile, plus clairs
+            ImageDraw.Draw(img).line([root, tip], fill=RAMP[4], width=1)
+    arm_f, elbow_f, hand_f = limb(4, shoulder_f, p["arm_f"][0], 13, p["arm_f"][1], 12, round(10 * b), round(11 * b))
+    arm_f.circle(hand_f, S["fist"])
     paint(img, arm_f)
+    if back == "plates":                              # plaque-miroir sur l'avant-bras
+        mirror = Part(4, ramp=MIRROR)
+        mid = ((elbow_f[0] + hand_f[0]) / 2, (elbow_f[1] + hand_f[1]) / 2)
+        mirror.ellipse(mid, 7, 8)
+        paint(img, mirror)
+        ImageDraw.Draw(img).line([(mid[0] - 3, mid[1] + 3), (mid[0] + 2, mid[1] - 4)], fill=MIRROR[6], width=1)
     hand_dir = direction(p["arm_f"][0] + p["arm_f"][1])
     for off in (-3, 0, 3):                            # griffes
-        cxp = hand_f[0] + hand_dir[0] * 7 - hand_dir[1] * off
-        cyp = hand_f[1] + hand_dir[1] * 7 + hand_dir[0] * off
-        tip = (cxp + hand_dir[0] * 3, cyp + hand_dir[1] * 3)
-        ImageDraw.Draw(img).line([(cxp, cyp), tip], fill=RAMP[6], width=1)
-    # épaule : plaque de pierre
-    plate = Part(5)
-    plate.ellipse((shoulder_f[0] - 1, shoulder_f[1] - 1), 7, 6)
+        cxp = hand_f[0] + hand_dir[0] * S["fist"] - hand_dir[1] * off
+        cyp = hand_f[1] + hand_dir[1] * S["fist"] + hand_dir[0] * off
+        tip_pt = (cxp + hand_dir[0] * 3, cyp + hand_dir[1] * 3)
+        ImageDraw.Draw(img).line([(cxp, cyp), tip_pt], fill=RAMP[6], width=1)
+    # épaule : plaque de pierre gravée d'une rune lumineuse
+    plate = Part(5, ramp=MIRROR if back == "plates" else None)
+    plate.ellipse((shoulder_f[0] - 1, shoulder_f[1] - 1), 7 * max(1.0, b), 6 * max(1.0, b))
     core = {0: RAMP[2], 1: GLOW, 2: GLOW_CORE}[p["core"]]
     sx, sy = round(shoulder_f[0] - 1), round(shoulder_f[1] - 1)
-    for dx, dy in ((0, -2), (-1, -1), (1, -1), (-2, 0), (2, 0), (-1, 1), (1, 1), (0, 2)):   # rune en losange
+    for dx, dy in RUNES[S["rune"]]:
         plate.px(sx + dx, sy + dy, core)
     if p["core"] == 2:
         plate.px(sx, sy, GLOW)
@@ -415,34 +524,28 @@ def strip(frames):
 
 
 def main():
-    global GLOW, GLOW_CORE, CRACKS, FURY
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    meta = {}
-    rows = []
-    for name, anim in ANIMS.items():
-        sheet = strip(anim["frames"])
-        sheet.save(OUT_DIR / f"{name}.png")
-        meta[name] = {"frames": len(anim["frames"]), "fps": anim["fps"], "loop": anim["loop"]}
-        rows.append((name, sheet))
-    meta = {"frame_width": W, "frame_height": H, "origin_x": OX, "origin_y": OY, "anims": meta}
+    meta = {name: {"frames": len(anim["frames"]), "fps": anim["fps"], "loop": anim["loop"]} for name, anim in ANIMS.items()}
+    previews = []
+    for skin in SKINS:
+        use_skin(skin)
+        folder = OUT_DIR / skin
+        folder.mkdir(parents=True, exist_ok=True)
+        for name, anim in ANIMS.items():
+            strip(anim["frames"]).save(folder / f"{name}.png")
+        previews.append(strip([ANIMS["idle"]["frames"][0], ANIMS["walk"]["frames"][1], ANIMS["roar"]["frames"][-1],
+                               ANIMS["jump_up"]["frames"][0], ANIMS["claw_hit"]["frames"][1], ANIMS["recover"]["frames"][0]]))
     gd = "extends RefCounted\n## Généré par tools/make_boss_sprites.py - ne pas modifier à la main.\n\n"
     gd += "const FRAME_SIZE := Vector2i(%d, %d)\n" % (W, H)
     gd += "const ORIGIN := Vector2(%d, %d)   # point au sol entre les pieds\n" % (OX, OY)
-    gd += "const ANIMS := " + json.dumps(meta["anims"], indent=1).replace("\n ", "\n\t") + "\n"
+    gd += "## Apparences : dossier dans img/boss/ -> nom affiché.\n"
+    gd += "const SKINS := " + json.dumps({k: v["title"] for k, v in SKINS.items()}, indent=1, ensure_ascii=False).replace("\n ", "\n\t") + "\n"
+    gd += "const ANIMS := " + json.dumps(meta, indent=1).replace("\n ", "\n\t") + "\n"
     (ROOT / "scripts" / "enemies" / "ColossusAnims.gd").write_text(gd, encoding="utf-8", newline="\n")
-    # Version furieuse : mêmes poses, lave dans les fissures, yeux et rune rouge vif.
-    GLOW, GLOW_CORE, FURY = (255, 70, 40, 255), (255, 214, 120, 255), True
-    CRACKS = [(255, 110, 40, 255), (255, 200, 90, 255), (214, 50, 30, 255)]
-    fury_dir = ROOT / "img" / "colosse_fury"
-    fury_dir.mkdir(parents=True, exist_ok=True)
-    for name, anim in ANIMS.items():
-        strip(anim["frames"]).save(fury_dir / f"{name}.png")
-    print("OK", len(meta["anims"]), "animations,", sum(m["frames"] for m in meta["anims"].values()), "images")
+    print("OK", len(SKINS), "apparences x", len(meta), "animations,", sum(m["frames"] for m in meta.values()), "images chacune")
     if "--sheet" in sys.argv:
         target = sys.argv[sys.argv.index("--sheet") + 1]
-        width = max(s.width for _, s in rows)
-        sheet = Image.new("RGBA", (width, H * len(rows)), (150, 160, 170, 255))
-        for i, (_, s) in enumerate(rows):
+        sheet = Image.new("RGBA", (previews[0].width, H * len(previews)), (150, 160, 170, 255))
+        for i, s in enumerate(previews):
             sheet.alpha_composite(s, (0, i * H))
         sheet.save(target)
 

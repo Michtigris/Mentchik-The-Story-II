@@ -631,14 +631,6 @@ func _spawn_boss_minions(boss: Node) -> void:
 		minion.modulate = Color(0.8, 0.45, 1.0, 0.0)
 		var tw := minion.create_tween()
 		tw.tween_property(minion, "modulate", Color(1, 1, 1, 1), 0.45)
-		boss.minions_alive += 1
-		minion.tree_exited.connect(_on_boss_minion_gone)
-
-func _on_boss_minion_gone() -> void:
-	if not is_inside_tree() or is_queued_for_deletion():
-		return # le niveau est en train d'être quitté
-	if boss_ref != null and is_instance_valid(boss_ref) and boss_ref.is_inside_tree() and not boss_ref.is_queued_for_deletion():
-		boss_ref.on_minion_died()
 
 ## Le boss vient d'éclater : onde de choc qui balaie tous les ennemis, puis la gemme apparaît.
 func _on_boss_dying(pos: Vector2) -> void:

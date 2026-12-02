@@ -3,6 +3,18 @@ extends RefCounted
 
 const FRAME_SIZE := Vector2i(128, 104)
 const ORIGIN := Vector2(60, 100)   # point au sol entre les pieds
+## Apparences : dossier dans img/boss/ -> nom affiché.
+const SKINS := {
+	"temps": "COLOSSE DU TEMPS",
+	"impulsion": "COLOSSE AILÉ",
+	"reflexion": "COLOSSE MIROIR",
+	"tir": "COLOSSE BICÉPHALE",
+	"acceleration": "COLOSSE VÉLOCE",
+	"ecrasement": "COLOSSE TITAN",
+	"dash": "COLOSSE FAUCHEUR",
+	"regeneration": "COLOSSE BLANC",
+	"corruption": "COLOSSE DÉMON"
+}
 const ANIMS := {
 	"sleep": {
 	 "frames": 1,

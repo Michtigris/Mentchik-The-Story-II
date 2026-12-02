@@ -83,6 +83,8 @@ var external_slow := 0.0          # ralenti infligé par un boss (gemme Temps)
 var external_slow_timer := 0.0
 var damage_taken_count := 0       # pour le succès « sans prendre de coup »
 var knockback_timer := 0.0        # projeté par un coup : les touches de déplacement sont ignorées
+var push_x := 0.0                 # poussé par le vent (rafale d'ailes d'un boss)
+var push_timer := 0.0
 const HEAL_POWER_COOLDOWN := 25.0
 const BLINK_DISTANCE := 150.0
 
@@ -217,6 +219,7 @@ func _physics_process(raw_delta: float) -> void:
 		cd_delta *= slow_factor
 	shield_timer = maxf(0.0, shield_timer - cd_delta)
 	knockback_timer = maxf(0.0, knockback_timer - delta)
+	push_timer = maxf(0.0, push_timer - delta)
 	heal_power_timer = maxf(0.0, heal_power_timer - cd_delta)
 	visual_time += delta
 	attack_timer = maxf(0.0, attack_timer - cd_delta)
@@ -300,6 +303,8 @@ func _handle_move() -> void:
 	if input_direction != 0:
 		facing = sign(input_direction)
 	velocity.x = input_direction * move_speed * power_manager.green_speed_multiplier()
+	if push_timer > 0.0:
+		velocity.x += push_x
 	if has_meta("wind_force"):
 		velocity.x += float(get_meta("wind_force"))
 
@@ -607,6 +612,11 @@ func try_block_projectile() -> bool:
 	shield_timer = interval
 	_spawn_dash_trail(Color(1.0, 0.35, 0.35, 0.7))
 	return true
+
+## Poussée continue (vent) : s'ajoute au déplacement pendant `duration`.
+func push(speed_x: float, duration: float) -> void:
+	push_x = speed_x
+	push_timer = duration
 
 ## Projection violente (attaque de boss) : `direction` -1 gauche, +1 droite.
 func apply_knockback(direction: float, force_x: float, force_y: float, duration: float) -> void:

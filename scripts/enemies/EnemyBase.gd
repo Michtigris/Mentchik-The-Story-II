@@ -86,6 +86,11 @@ func _physics_process(delta: float) -> void:
 
 func apply_hit(power_id: int, force_kill: bool = false) -> bool:
 	_play_hit_animation()
+	# Bouclier donné par le boss (gemme de Réflexion) : il absorbe un coup.
+	if int(get_meta("boss_shield", 0)) > 0:
+		set_meta("boss_shield", int(get_meta("boss_shield")) - 1)
+		modulate = Color(1, 1, 1)
+		return false
 	if force_kill:
 		health = 0
 	elif _is_weak_to(power_id):

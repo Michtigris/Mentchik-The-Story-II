@@ -46,9 +46,12 @@ Toutes les valeurs (effets, durées, coûts) sont dans `scripts/core/GemData.gd`
 
 ## Boss
 
-- Niveaux 1 à 7 : le **Colosse Gargouille**. Niveau 8 : **BOZ**.
-- Le boss du niveau x reçoit x+1 types de gemmes (5 max), puis x tirages parmi eux (niveau 3 max), avec une option au hasard. Ses gemmes ont -20 % de durée et de recharge.
-- Chaque attaque est annoncée (couleur, ombre rouge au sol). Après une attaque, il clignote : il prend double dégâts.
+- Niveaux 1 à 7 : un **Colosse**. Niveau 8 : **BOZ**.
+- Le boss du niveau x reçoit x+1 types de gemmes (5 max), puis x tirages parmi eux (niveau 3 max).
+- Sa gemme de plus haut niveau (au hasard en cas d'égalité) choisit son **apparence** et son nom : Colosse du Temps, Ailé, Miroir, Bicéphale, Véloce, Titan, Faucheur, Blanc ou Démon.
+- Chaque gemme lui donne des **capacités** : 3 au niveau 1 (une au corps, une à distance, une qui agit sur les sbires déjà présents), une 4e au niveau 2, une 5e au niveau 3. Il tire ses attaques au hasard parmi ses attaques de base (griffe, plongeon, éboulis, frappe au sol, invocation) et ses capacités. La liste est dans `ABILITIES` (`scripts/enemies/BossColossus.gd`).
+- Chaque attaque est annoncée (pose, couleur, marque au sol). Après une attaque, il clignote : il prend double dégâts.
+- Sous 25 % de vie il devient **furieux** (une fois) : +20 % de vie, lave dans les fissures, ondes de choc et flaques de lave.
 - Si tu meurs, tu repars du début du niveau : l'arène se rouvre et le boss se rendort avec toute sa vie (et les mêmes gemmes).
 
 ## Code
@@ -75,4 +78,5 @@ Les deux utilisent une sauvegarde de test : la vraie partie n'est jamais modifi�
 
 - `tools/make_platform_texture.py` → `img/plateforme.png`
 - `tools/make_crate_texture.py` → `img/caisse.png`, `img/caisse_relief.png`
-- `tools/make_colossus_sprites.py` → `img/colosse/`
+- `tools/make_boss_sprites.py` → `img/boss/<apparence>/` (9 apparences, 22 animations)
+- `tools/make_fx_sprites.py` → `img/fx/` (effets, icônes)

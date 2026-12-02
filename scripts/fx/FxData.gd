@@ -107,6 +107,13 @@ const FX := {
 	 "fps": 12,
 	 "loop": true
 	},
+	"orb": {
+	 "w": 16,
+	 "h": 16,
+	 "frames": 6,
+	 "fps": 12,
+	 "loop": true
+	},
 	"lava": {
 	 "w": 44,
 	 "h": 12,
