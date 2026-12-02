@@ -33,6 +33,7 @@ var credits_info_label: Label
 var options_panel: Panel
 var sound_panel: Panel
 var credits_panel: Panel
+var quit_panel: Panel
 var menu_panel_ref: Panel
 var menu_title_font: Font
 var menu_buttons: Array[Button] = []
@@ -383,7 +384,7 @@ func _clear_level() -> void:
 
 func _refresh_hub_text() -> void:
 	if credits_info_label != null:
-		credits_info_label.text = "MENTCHIK THE STORY II\n\nNiveaux finis : %d / %d      Gemmes : %d\n\nCréé par Benjamin, Erwan, Raphaël et Ange" % [
+		credits_info_label.text = "Niveaux finis : %d / %d          Gemmes : %d" % [
 			GameState.completed_levels.size(), GameState.MAX_LEVEL, GameState.unlocked_powers.size()]
 	_refresh_continue_button_state()
 
@@ -573,7 +574,7 @@ func _build_main_menu_buttons() -> void:
 	_style_menu_button(button_quit)
 	button_quit.pressed.connect(func() -> void:
 		_play_ui_click(0.92)
-		get_tree().quit()
+		_toggle_menu_panel(quit_panel)
 	)
 	vbox.add_child(button_quit)
 	menu_buttons.append(button_quit)
@@ -581,11 +582,12 @@ func _build_main_menu_buttons() -> void:
 	options_panel = _create_info_panel("Options", Vector2(980, 60))
 	options_panel.anchor_left = 1.0
 	options_panel.anchor_right = 1.0
-	options_panel.offset_left = -560.0
+	options_panel.offset_left = -620.0
 	options_panel.offset_right = -24.0
-	options_panel.offset_top = 150.0
-	options_panel.offset_bottom = 590.0
+	options_panel.offset_top = 96.0
+	options_panel.offset_bottom = 572.0
 	options_panel.clip_contents = true
+	_gold_panel(options_panel, "OPTIONS")
 	options_info_label = options_panel.find_child("InfoLabel", true, false) as Label
 	if options_info_label != null:
 		options_info_label.visible = false
@@ -596,13 +598,48 @@ func _build_main_menu_buttons() -> void:
 	credits_panel = _create_info_panel("Credits", Vector2(980, 450))
 	credits_panel.anchor_left = 1.0
 	credits_panel.anchor_right = 1.0
-	credits_panel.offset_left = -560.0
+	credits_panel.offset_left = -620.0
 	credits_panel.offset_right = -24.0
-	credits_panel.offset_top = 300.0
-	credits_panel.offset_bottom = 680.0
+	credits_panel.offset_top = 130.0
+	credits_panel.offset_bottom = 556.0
+	_gold_panel(credits_panel, "CREDITS")
 	credits_info_label = credits_panel.find_child("InfoLabel", true, false) as Label
+	_add_credits(credits_panel)
 	_add_dev_level_launcher(credits_panel)
 	menu_ui_root.add_child(credits_panel)
+
+	# Quitter : on demande d'abord confirmation.
+	quit_panel = _create_info_panel("Quitter", Vector2(980, 450))
+	quit_panel.anchor_left = 1.0
+	quit_panel.anchor_right = 1.0
+	quit_panel.offset_left = -620.0
+	quit_panel.offset_right = -24.0
+	quit_panel.offset_top = 250.0
+	quit_panel.offset_bottom = 432.0
+	_gold_panel(quit_panel, "QUITTER ?")
+	var quit_info := quit_panel.find_child("InfoLabel", true, false) as Label
+	quit_info.text = "Tu es sûr de vouloir quitter le jeu ?"
+	quit_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	quit_info.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var quit_row := HBoxContainer.new()
+	quit_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	quit_row.add_theme_constant_override("separation", 20)
+	_panel_box(quit_panel).add_child(quit_row)
+	for data in [["Non", false], ["Oui", true]]:
+		var answer := Button.new()
+		answer.text = data[0]
+		_style_menu_button(answer)
+		answer.custom_minimum_size = Vector2(230, 50)      # apres le style, qui impose la largeur des boutons du menu
+		if data[1]:
+			answer.pressed.connect(func() -> void:
+				_play_ui_click(0.92)
+				get_tree().quit())
+		else:
+			answer.pressed.connect(func() -> void:
+				_play_ui_click(1.0)
+				_hide_all_menu_panels())
+		quit_row.add_child(answer)
+	menu_ui_root.add_child(quit_panel)
 
 	_refresh_hub_text()
 	_hide_all_menu_panels()
@@ -611,28 +648,102 @@ func _panel_box(panel: Panel) -> VBoxContainer:
 	var margin := panel.get_child(0) as MarginContainer
 	return margin.get_child(0) as VBoxContainer if margin != null else null
 
+const OPTION_GOLD := Color(1.0, 0.88, 0.5)
+
+## Habille un panneau du menu comme l'écran de fin de niveau : cadre doré, fond opaque (le titre du jeu
+## ne passe pas au travers), titre en pixels centré.
+func _gold_panel(panel: Panel, title: String) -> void:
+	var style := UIThemeBuilder.build_victory_panel_style()
+	style.bg_color = Color(0.04, 0.06, 0.14, 0.97)
+	panel.add_theme_stylebox_override("panel", style)
+	var margin := panel.get_child(0) as MarginContainer
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)      # le contenu prend toute la largeur du cadre
+	margin.offset_left = 26
+	margin.offset_right = -26
+	margin.offset_top = 20
+	margin.offset_bottom = -18
+	var box := _panel_box(panel)
+	box.add_theme_constant_override("separation", 8)
+	var title_label := box.get_child(0) as Label
+	title_label.text = title
+	title_label.add_theme_font_size_override("font_size", 24)
+	title_label.add_theme_color_override("font_color", OPTION_GOLD)
+	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+## Crédits : le jeu, son auteur, puis où en est la partie.
+func _add_credits(panel: Panel) -> void:
+	var box := _panel_box(panel)
+	if box == null:
+		return
+	var lines := [["MENTCHIK THE STORY II", 13, Color(0.88, 0.92, 1.0), true], ["un jeu créé par", 15, OPTION_DIM, false], ["ANGE", 26, OPTION_GOLD, true]]
+	for i in lines.size():
+		var label := Label.new()
+		label.text = lines[i][0]
+		if lines[i][3] and menu_title_font != null:
+			label.add_theme_font_override("font", menu_title_font)
+		label.add_theme_font_size_override("font_size", lines[i][1])
+		label.add_theme_color_override("font_color", lines[i][2])
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		if i == 0:
+			label.custom_minimum_size = Vector2(0, 34)
+			label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		box.add_child(label)
+	_panel_heading(box, "PARTIE")
+	if credits_info_label != null:            # rempli par _refresh_hub_text
+		credits_info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		credits_info_label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		box.move_child(credits_info_label, box.get_child_count() - 1)
+const OPTION_DIM := Color(0.55, 0.58, 0.7)
+
+## Titre de rubrique : petit texte en pixels, suivi d'un filet doré.
 func _panel_heading(box: VBoxContainer, text: String) -> void:
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 6)
 	box.add_child(gap)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	box.add_child(row)
 	var label := Label.new()
 	label.text = text
 	if menu_title_font != null:
 		label.add_theme_font_override("font", menu_title_font)
 	label.add_theme_font_size_override("font_size", 12)
-	label.add_theme_color_override("font_color", Color(0.62, 0.78, 1.0))
-	box.add_child(label)
+	label.add_theme_color_override("font_color", OPTION_GOLD)
+	row.add_child(label)
+	var line := ColorRect.new()
+	line.color = Color(1.0, 0.85, 0.35, 0.35)
+	line.custom_minimum_size = Vector2(0, 2)
+	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(line)
 
-## Réglages du son (dans la page Options) : deux curseurs, et le plein écran.
+## Un aplat carré, en pixels (rail et remplissage des curseurs).
+func _flat_box(color: Color, height: float) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = color
+	style.content_margin_top = height * 0.5
+	style.content_margin_bottom = height * 0.5
+	return style
+
+## Poignée des curseurs : un carré doré bordé de sombre.
+func _slider_grabber(fill: Color) -> ImageTexture:
+	var image := Image.create(16, 22, false, Image.FORMAT_RGBA8)
+	image.fill(Color(0.05, 0.04, 0.02))
+	image.fill_rect(Rect2i(2, 2, 12, 18), fill)
+	image.fill_rect(Rect2i(2, 2, 12, 3), fill.lightened(0.45))
+	image.fill_rect(Rect2i(2, 17, 12, 3), fill.darkened(0.3))
+	return ImageTexture.create_from_image(image)
+
+## Réglages du son (dans la page Options) : deux curseurs avec leur pourcentage, et le plein écran.
 func _add_sound_controls(panel: Panel) -> void:
 	var box := _panel_box(panel)
 	if box == null:
 		return
 	_panel_heading(box, "SON")
 	var grid := GridContainer.new()
-	grid.columns = 2
+	grid.columns = 3
 	grid.add_theme_constant_override("h_separation", 16)
-	grid.add_theme_constant_override("v_separation", 8)
+	grid.add_theme_constant_override("v_separation", 10)
 	box.add_child(grid)
 	for data in [["Musique", music_volume_linear, true], ["Effets", sfx_volume_linear, false]]:
 		var label := Label.new()
@@ -646,28 +757,103 @@ func _add_sound_controls(panel: Panel) -> void:
 		slider.value = data[1]
 		slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		slider.custom_minimum_size = Vector2(300, 20)
+		slider.custom_minimum_size = Vector2(300, 24)
+		slider.focus_mode = Control.FOCUS_NONE
+		slider.add_theme_stylebox_override("slider", _flat_box(Color(0.13, 0.15, 0.25), 8.0))
+		slider.add_theme_stylebox_override("grabber_area", _flat_box(Color(0.86, 0.66, 0.2), 8.0))
+		slider.add_theme_stylebox_override("grabber_area_highlight", _flat_box(Color(1.0, 0.8, 0.3), 8.0))
+		slider.add_theme_icon_override("grabber", _slider_grabber(Color(1.0, 0.82, 0.3)))
+		slider.add_theme_icon_override("grabber_highlight", _slider_grabber(Color(1.0, 0.92, 0.55)))
+		grid.add_child(slider)
+		var percent := Label.new()
+		percent.text = "%d %%" % int(round(float(data[1]) * 100.0))
+		percent.custom_minimum_size = Vector2(58, 0)
+		percent.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		percent.add_theme_color_override("font_color", OPTION_GOLD)
+		grid.add_child(percent)
+		slider.value_changed.connect(func(v: float) -> void: percent.text = "%d %%" % int(round(v * 100.0)))
 		if data[2]:
 			slider.value_changed.connect(func(v: float) -> void: _set_music_volume(v))
 		else:
 			slider.value_changed.connect(func(v: float) -> void: _set_sfx_volume(v))
 			slider.drag_ended.connect(func(_changed: bool) -> void: _play_ui_click(1.0))   # on entend le réglage
-		grid.add_child(slider)
 	_panel_heading(box, "ECRAN")
-	var fullscreen := CheckButton.new()
-	fullscreen.text = "Plein écran"
-	var mode := DisplayServer.window_get_mode()
-	fullscreen.button_pressed = mode == DisplayServer.WINDOW_MODE_FULLSCREEN or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+	var screen_row := HBoxContainer.new()
+	screen_row.add_theme_constant_override("separation", 16)
+	box.add_child(screen_row)
+	var screen_label := Label.new()
+	screen_label.text = "Plein écran"
+	screen_label.custom_minimum_size = Vector2(110, 0)
+	screen_row.add_child(screen_label)
+	var fullscreen := Button.new()            # interrupteur : OUI doré / NON sombre
+	fullscreen.toggle_mode = true
+	fullscreen.focus_mode = Control.FOCUS_NONE
+	fullscreen.custom_minimum_size = Vector2(84, 30)
+	if menu_title_font != null:
+		fullscreen.add_theme_font_override("font", menu_title_font)
+	fullscreen.add_theme_font_size_override("font_size", 11)
+	var off_style := StyleBoxFlat.new()
+	off_style.bg_color = Color(0.1, 0.11, 0.2)
+	off_style.border_color = Color(0.3, 0.33, 0.46)
+	off_style.set_border_width_all(2)
+	off_style.set_corner_radius_all(6)
+	var on_style := off_style.duplicate() as StyleBoxFlat
+	on_style.bg_color = Color(0.86, 0.66, 0.2)
+	on_style.border_color = Color(1.0, 0.9, 0.55)
+	for state in ["normal", "hover", "disabled"]:
+		fullscreen.add_theme_stylebox_override(state, off_style)
+	for state in ["pressed", "hover_pressed"]:
+		fullscreen.add_theme_stylebox_override(state, on_style)
+	fullscreen.add_theme_color_override("font_color", OPTION_DIM)
+	fullscreen.add_theme_color_override("font_hover_color", Color(0.8, 0.82, 0.92))
+	fullscreen.add_theme_color_override("font_pressed_color", Color(0.12, 0.08, 0.02))
+	fullscreen.add_theme_color_override("font_hover_pressed_color", Color(0.12, 0.08, 0.02))
+	var sync := func() -> void:              # l'état réel de la fenêtre (F11 le change aussi)
+		var mode := DisplayServer.window_get_mode()
+		var is_full := mode == DisplayServer.WINDOW_MODE_FULLSCREEN or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+		fullscreen.set_pressed_no_signal(is_full)
+		fullscreen.text = "OUI" if is_full else "NON"
+	sync.call()
+	panel.visibility_changed.connect(sync)
 	fullscreen.toggled.connect(func(on: bool) -> void:
 		var now := DisplayServer.window_get_mode()
 		var is_full := now == DisplayServer.WINDOW_MODE_FULLSCREEN or now == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
 		if on != is_full:
 			_toggle_fullscreen()
+		fullscreen.text = "OUI" if on else "NON"
 		_play_ui_click(0.95))
-	fullscreen.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	box.add_child(fullscreen)
+	screen_row.add_child(fullscreen)
+	var screen_hint := Label.new()
+	screen_hint.text = "ou F11"
+	screen_hint.add_theme_font_size_override("font_size", 14)
+	screen_hint.add_theme_color_override("font_color", OPTION_DIM)
+	screen_row.add_child(screen_hint)
 
-## Les touches du jeu, sur deux colonnes (touche, action).
+## Une touche dessinée, comme dans le tutoriel.
+func _key_cap(text: String) -> PanelContainer:
+	var cap := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.9, 0.92, 0.98)
+	style.border_color = Color(0.45, 0.5, 0.62)
+	style.set_border_width_all(2)
+	style.border_width_bottom = 4
+	style.set_corner_radius_all(5)
+	style.content_margin_left = 8
+	style.content_margin_right = 8
+	style.content_margin_top = 5
+	style.content_margin_bottom = 3
+	cap.add_theme_stylebox_override("panel", style)
+	var label := Label.new()
+	label.text = text
+	if menu_title_font != null:
+		label.add_theme_font_override("font", menu_title_font)
+	label.add_theme_font_size_override("font_size", 10)
+	label.add_theme_color_override("font_color", Color(0.1, 0.2, 0.36))
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cap.add_child(label)
+	return cap
+
+## Les touches du jeu, sur deux colonnes (touches dessinées, action).
 func _add_keys_list(panel: Panel) -> void:
 	var box := _panel_box(panel)
 	if box == null:
@@ -675,40 +861,36 @@ func _add_keys_list(panel: Panel) -> void:
 	_panel_heading(box, "TOUCHES")
 	var grid := GridContainer.new()
 	grid.columns = 4
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 7)
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 9)
 	box.add_child(grid)
-	for data in [["Q D", "avancer"], ["ESPACE", "sauter"], ["L", "attaquer"], ["M", "onde"],
-			["Z + M", "onde vers le haut"], ["K", "grenade"], ["P", "pouvoir de gemme"], ["MAJ", "dash (gemme)"],
-			["O", "ralenti (gemme)"], ["I", "gemmes"], ["ECHAP", "menu"], ["F11", "plein écran"]]:
-		var key := Label.new()
-		key.text = data[0]
-		if menu_title_font != null:
-			key.add_theme_font_override("font", menu_title_font)
-		key.add_theme_font_size_override("font_size", 11)
-		key.add_theme_color_override("font_color", Color(1.0, 0.88, 0.45))
-		key.custom_minimum_size = Vector2(84, 22)
-		key.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		grid.add_child(key)
+	for data in [[["Q", "D"], "avancer"], [["ESPACE"], "sauter"], [["L"], "attaquer"], [["M"], "onde"],
+			[["Z", "+", "M"], "onde vers le haut"], [["K"], "grenade"], [["P"], "pouvoir de gemme"], [["MAJ"], "dash (gemme)"],
+			[["O"], "ralenti (gemme)"], [["I"], "menu des Vitraux"], [["ECHAP"], "menu"], [["F11"], "plein écran"]]:
+		var keys := HBoxContainer.new()
+		keys.add_theme_constant_override("separation", 4)
+		keys.custom_minimum_size = Vector2(96, 0)
+		for key in data[0]:
+			if key == "+":
+				var plus := Label.new()
+				plus.text = "+"
+				plus.add_theme_color_override("font_color", OPTION_DIM)
+				keys.add_child(plus)
+			else:
+				keys.add_child(_key_cap(key))
+		grid.add_child(keys)
 		var action := Label.new()
 		action.text = data[1]
 		action.add_theme_font_size_override("font_size", 15)
-		action.custom_minimum_size = Vector2(150, 22)
+		action.custom_minimum_size = Vector2(158, 0)
+		action.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		grid.add_child(action)
 
 func _add_dev_level_launcher(panel: Panel) -> void:
 	var box := _panel_box(panel)
 	if box == null:
 		return
-	var separator := ColorRect.new()
-	separator.custom_minimum_size = Vector2(0, 1)
-	separator.color = Color(0.35, 0.5, 0.8, 0.25)
-	box.add_child(separator)
-	var dev_title := Label.new()
-	dev_title.text = "TEST : LANCER UN NIVEAU"
-	dev_title.add_theme_font_size_override("font_size", 14)
-	dev_title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.45, 1.0))
-	box.add_child(dev_title)
+	_panel_heading(box, "TEST : LANCER UN NIVEAU")
 	dev_level_select = OptionButton.new()
 	dev_level_select.custom_minimum_size = Vector2(0, 36)
 	for i in range(1, GameState.MAX_LEVEL + 1):
@@ -858,6 +1040,8 @@ func _hide_all_menu_panels() -> void:
 		options_panel.visible = false
 	if credits_panel != null:
 		credits_panel.visible = false
+	if quit_panel != null:
+		quit_panel.visible = false
 
 func _can_continue_adventure() -> bool:
 	GameState.ensure_valid_progression()
