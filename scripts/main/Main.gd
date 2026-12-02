@@ -1,4 +1,5 @@
 extends Node2D
+const IntroCinematic = preload("res://scripts/ui/IntroCinematic.gd")
 
 const UIThemeBuilder = preload("res://scripts/ui/UITheme.gd")
 const AudioSynth = preload("res://scripts/audio/AudioSynth.gd")
@@ -18,6 +19,8 @@ const MENU_BACKGROUND_TEXTURE = preload("res://img/menu principal.png")
 var level_scene := preload("res://scenes/levels/Level_VieilleVille.tscn")
 var player_scene := preload("res://scenes/player/Player.tscn")
 var current_level: Node2D
+var last_level_id := "niveau_1"
+var last_enforce_unlock := true
 var menu_anim_time := 0.0
 var ui_theme: Theme
 var music_volume_linear := 0.55
@@ -167,6 +170,8 @@ func _start_level_with_mode(level_id: String, enforce_unlock: bool) -> void:
 	else:
 		if not level_id.begins_with("niveau_"):
 			return
+	last_level_id = level_id
+	last_enforce_unlock = enforce_unlock
 	_clear_level()
 	$Hub.visible = false
 	menu_ui_layer.visible = false
@@ -186,6 +191,10 @@ func _start_level_with_mode(level_id: String, enforce_unlock: bool) -> void:
 		current_level.setup_for_player(player, level_index)
 	if current_level.has_signal("request_next_level"):
 		current_level.request_next_level.connect(_on_request_next_level)
+	if current_level.has_signal("request_replay"):
+		current_level.request_replay.connect(_on_request_replay)
+	if current_level.has_signal("request_menu"):
+		current_level.request_menu.connect(_return_to_hub)
 	_play_level_music()
 
 func _return_to_hub() -> void:
@@ -233,6 +242,13 @@ func _on_request_next_level(next_level_id: String) -> void:
 	transition_title_label.text = "Prepare-toi..."
 	await _play_fade(0.0, 0.4)
 	transition_title_label.visible = false
+
+## Refaire le niveau : la partie revient à la sauvegarde d'avant ce niveau.
+func _on_request_replay() -> void:
+	await _play_fade(1.0, 0.3)
+	GameState.restore_level_snapshot()
+	_start_level_with_mode(last_level_id, last_enforce_unlock)
+	await _play_fade(0.0, 0.4)
 
 func _on_equipment_panel_visibility_changed(is_open: bool) -> void:
 	if current_level == null or not is_instance_valid(current_level):
@@ -629,7 +645,16 @@ func _start_new_adventure() -> void:
 	_play_ui_click(1.05)
 	GameState.reset_for_new_adventure()
 	_refresh_continue_button_state()
+	# Prologue : cinématique d'introduction, puis le jeu commence en fondu.
+	_stop_menu_music()
+	var intro := IntroCinematic.new()
+	add_child(intro)
+	await intro.finished
+	fade_rect.visible = true
+	fade_rect.modulate.a = 1.0
 	_start_level("niveau_1")
+	intro.queue_free()
+	await _play_fade(0.0, 0.6)
 
 func _start_continue_adventure() -> void:
 	if not _can_continue_adventure():

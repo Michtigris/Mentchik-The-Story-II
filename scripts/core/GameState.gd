@@ -40,6 +40,8 @@ var current_level_id := "niveau_1"
 var fragments_collected := 0
 var cathedral_restoration_stage := 0
 var total_score := 0
+var total_kills := 0
+var level_snapshot: Dictionary = {}   # sauvegarde prise au début du niveau en cours (pour le refaire)
 var total_deaths := 0
 var level_start_health := 3
 var dev_infinite_health := false
@@ -265,6 +267,7 @@ func export_save_data() -> Dictionary:
 		"fragments_collected": fragments_collected,
 		"cathedral_restoration_stage": cathedral_restoration_stage,
 		"total_score": total_score,
+		"total_kills": total_kills,
 		"total_deaths": total_deaths,
 		"level_start_health": level_start_health,
 		"gem_levels": gem_levels,
@@ -301,6 +304,7 @@ func import_save_data(data: Dictionary) -> void:
 	fragments_collected = data.get("fragments_collected", 0)
 	cathedral_restoration_stage = data.get("cathedral_restoration_stage", 0)
 	total_score = maxi(0, int(data.get("total_score", total_score)))
+	total_kills = maxi(0, int(data.get("total_kills", 0)))
 	total_deaths = maxi(0, int(data.get("total_deaths", total_deaths)))
 	level_start_health = maxi(1, int(data.get("level_start_health", level_start_health)))
 	var repaired := ensure_valid_progression()
@@ -374,6 +378,8 @@ func reset_for_new_adventure() -> void:
 	fragments_collected = 0
 	cathedral_restoration_stage = 0
 	total_score = 0
+	total_kills = 0
+	level_snapshot = {}
 	total_deaths = 0
 	level_start_health = 3
 	clear_dev_combat_modifiers()
@@ -440,7 +446,20 @@ func add_score(points: int) -> void:
 	SaveSystem.save_game()
 
 func register_enemy_kill() -> void:
+	total_kills += 1
 	add_score(SCORE_PER_ENEMY_KILL)
+
+## Début d'un niveau : on garde l'état de la partie, pour pouvoir refaire le niveau.
+func begin_level_snapshot() -> void:
+	level_snapshot = export_save_data().duplicate(true)
+
+## Refaire le niveau : la partie revient à l'état d'avant le niveau (gemme, score, morts...). Sans retour.
+func restore_level_snapshot() -> bool:
+	if level_snapshot.is_empty():
+		return false
+	import_save_data(level_snapshot.duplicate(true))
+	SaveSystem.save_game()
+	return true
 
 func register_death() -> void:
 	total_deaths += 1

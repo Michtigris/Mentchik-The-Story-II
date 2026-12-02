@@ -1,6 +1,9 @@
 extends Node2D
 
 signal request_next_level(next_level_id: String)
+signal request_replay
+signal request_menu
+const LevelRecapUI = preload("res://scripts/ui/LevelRecapUI.gd")
 const UIThemeBuilder = preload("res://scripts/ui/UITheme.gd")
 const AudioSynth = preload("res://scripts/audio/AudioSynth.gd")
 
@@ -50,6 +53,9 @@ var boss_bar_root: Control
 var boss_bar_fill: ColorRect
 var pending_gem_id := -2         # gemme lâchée par le boss (-2 : tirage à la récompense)
 var level_start_deaths := 0
+var level_start_score := 0
+var level_start_kills := 0
+const FAST_TIME := 150.0           # succès « Rapide » : niveau fini en moins de 2 min 30
 
 # --- Barre de progression (haut de l'écran) ---
 const PROGRESS_WIDTH := 420.0
@@ -186,6 +192,9 @@ func setup_for_player(player: Node2D, requested_level_index: int = 1) -> void:
 	arena_active = false
 	pending_gem_id = -2
 	level_start_deaths = GameState.total_deaths
+	level_start_score = GameState.total_score
+	level_start_kills = GameState.total_kills
+	GameState.begin_level_snapshot()
 	enemy_upgrade_stacks = _compute_enemy_upgrade_stacks(level_index)
 
 	if not player.has_node("Camera2D"):
@@ -756,46 +765,111 @@ func on_fragment_collected(_fragment_name: String) -> void:
 		GameState.register_level_completed_health(int(player_ref.get("current_health")))
 	GameState.register_level_time_bonus(time_accum)
 	_set_combat_frozen(true)
-	victory_panel.visible = true
-	_play_vitrail_reward_sound()
 	# Succès du niveau (+1 de budget de coût) : aucun mort, ou boss battu sans prendre de coup.
 	var no_death := GameState.total_deaths == level_start_deaths
 	var untouched := player_ref != null and is_instance_valid(player_ref) and int(player_ref.get("damage_taken_count")) == 0
 	var success := no_death or untouched
 	var reward_data := GameState.grant_level_completion_rewards(level_id, pending_gem_id, success)
 	var new_power_id: int = reward_data.get("new_power_id", -1)
-	var reward_text := "Aucune gemme" if new_power_id == -1 else _power_name(new_power_id)
-	var reward_desc := _power_description(new_power_id)
-	var auto_equipped: bool = reward_data.get("auto_equipped", false)
-	var already_completed: bool = reward_data.get("already_completed", false)
-	var equip_text := "Equipee" if auto_equipped else "I pour gerer tes gemmes"
-	if bool(reward_data.get("success", false)):
-		equip_text = "Succes : %s  (+1 cout)\n%s" % ["sans mourir" if no_death else "boss sans prendre de coup", equip_text]
-	equip_text += "\nBudget de cout : %d" % GameState.cost_budget()
-	if bool(reward_data.get("needs_choice", false)):
-		add_child.call_deferred(GemChoiceUI.new())
-	var next_level_id: String = reward_data.get("next_level_id", "")
-	var campaign_complete: bool = reward_data.get("is_campaign_complete", false)
-
-	victory_title_label.text = "GEMME OBTENUE"
 	hud_panel.visible = false
-	victory_panel.modulate.a = 0.0
-	var show_tween := create_tween()
-	show_tween.tween_property(victory_panel, "modulate:a", 1.0, 0.25)
-	if already_completed:
-		victory_title_label.text = "NIVEAU DEJA TERMINE"
-		victory_label.text = "Deja complete.\nESC pour retour hub."
-		pending_next_level_id = ""
-		transition_timer = 0.0
+	pending_next_level_id = String(reward_data.get("next_level_id", ""))
+	transition_timer = 0.0
+	var recap := {
+		"level": level_index,
+		"gem_id": new_power_id,
+		"gem_level": int(reward_data.get("gem_level", 0)),
+		"kills": GameState.total_kills - level_start_kills,
+		"total_kills": GameState.total_kills,
+		"score_gain": GameState.total_score - level_start_score,
+		"total_score": GameState.total_score,
+		"time": time_accum,
+		"deaths": GameState.total_deaths - level_start_deaths,
+		"no_death": no_death,
+		"untouched": untouched,
+		"fast": time_accum <= FAST_TIME,
+		"bonus": bool(reward_data.get("success", false)),
+		"budget": GameState.cost_budget(),
+		"next": pending_next_level_id,
+	}
+	_play_reward_sequence(recap, bool(reward_data.get("needs_choice", false)))
+
+## Fin de niveau : la gemme s'élève et est absorbée, puis (choix d'option éventuel) l'écran de récap.
+func _play_reward_sequence(recap: Dictionary, needs_choice: bool) -> void:
+	await _play_gem_animation(int(recap.get("gem_id", -1)))
+	if not is_inside_tree():
 		return
-	if campaign_complete:
-		victory_label.text = "Niveau %d termine !\nBoss vaincu !\nGemme : %s\n%s\n%s\nCampagne terminee ! ESC pour hub." % [level_index, reward_text, reward_desc, equip_text]
-		pending_next_level_id = ""
-		transition_timer = 0.0
-	else:
-		victory_label.text = "Niveau %d termine !\nBoss vaincu !\nGemme : %s\n%s\n%s\nTransition vers %s..." % [level_index, reward_text, reward_desc, equip_text, next_level_id]
-		pending_next_level_id = next_level_id
-		transition_timer = 3.2
+	if needs_choice:
+		var choice := GemChoiceUI.new()
+		add_child(choice)
+		await choice.tree_exited
+		if not is_inside_tree():
+			return
+	var recap_ui := LevelRecapUI.new()
+	recap_ui.setup(recap)
+	recap_ui.next_pressed.connect(_on_recap_next)
+	recap_ui.replay_pressed.connect(_on_recap_replay)
+	recap_ui.menu_pressed.connect(_on_recap_menu)
+	add_child(recap_ui)
+
+func _on_recap_next() -> void:
+	request_next_level.emit(pending_next_level_id)
+
+func _on_recap_replay() -> void:
+	request_replay.emit()
+
+func _on_recap_menu() -> void:
+	request_menu.emit()
+
+## La gemme monte au-dessus de Mentchik, rayonne, puis il l'absorbe dans un éclat.
+func _play_gem_animation(gem_id: int) -> void:
+	_play_vitrail_reward_sound()
+	if player_ref == null or not is_instance_valid(player_ref):
+		return
+	var color := GemData.gem_color(gem_id) if gem_id >= 0 else Color(1.0, 0.92, 0.55)
+	var root := Node2D.new()
+	root.position = player_ref.global_position + Vector2(0, -20)
+	root.z_index = 60
+	add_child(root)
+	var rays := Node2D.new()
+	root.add_child(rays)
+	var beam_texture: Texture2D = load("res://img/intro/beam.png")
+	var tween := create_tween().set_parallel(true)
+	for i in 8:
+		var beam := Sprite2D.new()
+		beam.texture = beam_texture
+		beam.centered = false
+		beam.offset = Vector2(0, -5.5)
+		beam.rotation = i * TAU / 8.0
+		beam.scale = Vector2(0.01, 1.6)
+		beam.modulate = Color(color.r, color.g, color.b, 0.75).lightened(0.25)
+		rays.add_child(beam)
+		tween.tween_property(beam, "scale:x", 0.95 if i % 2 == 0 else 0.6, 0.45).set_delay(0.4)
+	var gem := Sprite2D.new()
+	gem.texture = load("res://img/fx/gem.png")
+	gem.scale = Vector2(2.64, 2.64)
+	gem.modulate = color.lightened(0.15)
+	root.add_child(gem)
+	var top := Vector2(0, -84)
+	tween.tween_property(gem, "position", top, 0.55).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(gem, "scale", Vector2(6.6, 6.6), 0.55).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(rays, "position", top, 0.55).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(rays, "rotation", TAU * 0.5, 1.75)
+	# Absorption : la gemme redescend dans Mentchik, anneau et étincelles.
+	tween.tween_property(gem, "position", Vector2(0, 0), 0.22).set_delay(1.3).set_ease(Tween.EASE_IN)
+	tween.tween_property(gem, "scale", Vector2(0.4, 0.4), 0.22).set_delay(1.3).set_ease(Tween.EASE_IN)
+	tween.tween_property(rays, "modulate:a", 0.0, 0.2).set_delay(1.3)
+	tween.tween_callback(_gem_absorbed.bind(root.position, color)).set_delay(1.52)
+	tween.tween_interval(1.75)
+	await tween.finished
+	if is_instance_valid(root):
+		root.queue_free()
+
+func _gem_absorbed(at: Vector2, color: Color) -> void:
+	PixelFx.spawn(self, "ring_huge", at, color.lightened(0.3))
+	for i in 6:
+		PixelFx.spawn(self, "spark", at + Vector2(randf_range(-46, 46), randf_range(-56, 30)), color.lightened(0.4))
+	if player_ref != null and is_instance_valid(player_ref) and player_ref.has_method("shake_camera"):
+		player_ref.shake_camera(6.0, 0.25)
 
 func _update_hud(hp: int, max_hp: int) -> void:
 	var shown_max := clampi(maxi(hp, max_hp), 1, 16)
