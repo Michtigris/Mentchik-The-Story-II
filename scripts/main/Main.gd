@@ -357,19 +357,9 @@ func _clear_level() -> void:
 	current_level = null
 
 func _refresh_hub_text() -> void:
-	var progression_text := "Progression: Fragments %d | Cathedrale %d/4 | Vitraux %d/8 | Niveaux %d/%d" % [
-		GameState.fragments_collected,
-		GameState.cathedral_restoration_stage,
-		GameState.unlocked_powers.size(),
-		GameState.completed_levels.size(),
-		GameState.MAX_LEVEL
-	]
-	if options_info_label != null:
-		options_info_label.text = "TOUCHES COMPLETES:\n\nMENU\n[ENTREE] Lancer partie\n[ESC] Retour menu\n[F11] Basculer plein ecran\n\nDEPLACEMENT\n[Q / A / <-] Aller a gauche\n[D / ->] Aller a droite\n[ESPACE] Sauter\n[SHIFT] Dash\n\nACTIONS\n[J] Attaque primaire\n[L] Pouvoir secondaire\n[K] Lancer epee\n[H] Lancer grenade\n[I] Ouvrir equipement\n\nOBJETS\nRecuperation automatique au contact\n\nRACCOURCIS\n[1..8] Equiper vitrail\n[- / +] Volume musique\n[[ / ]] Volume SFX"
-	if sound_info_label != null:
-		sound_info_label.text = ""
 	if credits_info_label != null:
-		credits_info_label.text = "LES ECLATS DE CHARTRES\n\n%s\n\nCreateurs: Benjamin, Erwan, Raphael, Ange\nPrototype Godot 4.2" % progression_text
+		credits_info_label.text = "MENTCHIK THE STORY II\n\nNiveaux finis : %d / %d      Gemmes : %d\n\nCréé par Benjamin, Erwan, Raphaël et Ange" % [
+			GameState.completed_levels.size(), GameState.MAX_LEVEL, GameState.unlocked_powers.size()]
 	_refresh_continue_button_state()
 
 func _on_request_next_level(next_level_id: String) -> void:
@@ -529,15 +519,18 @@ func _build_main_menu_buttons() -> void:
 	vbox.add_child(button_options)
 	menu_buttons.append(button_options)
 
-	var button_son := Button.new()
-	button_son.text = "Son"
-	button_son.custom_minimum_size = Vector2(0, 52)
-	_style_menu_button(button_son)
-	button_son.pressed.connect(func() -> void:
-		_toggle_menu_panel(sound_panel)
+	var button_tuto := Button.new()
+	button_tuto.text = "Tuto"
+	button_tuto.custom_minimum_size = Vector2(0, 52)
+	_style_menu_button(button_tuto)
+	button_tuto.pressed.connect(func() -> void:
+		_play_ui_click(1.05)
+		tutorial_offered = true
+		_hide_all_menu_panels()
+		_start_tutorial()
 	)
-	vbox.add_child(button_son)
-	menu_buttons.append(button_son)
+	vbox.add_child(button_tuto)
+	menu_buttons.append(button_tuto)
 
 	var button_credits := Button.new()
 	button_credits.text = "Credits"
@@ -563,35 +556,25 @@ func _build_main_menu_buttons() -> void:
 	options_panel = _create_info_panel("Options", Vector2(980, 60))
 	options_panel.anchor_left = 1.0
 	options_panel.anchor_right = 1.0
-	options_panel.offset_left = -620.0
-	options_panel.offset_right = -20.0
-	options_panel.offset_top = 60.0
-	options_panel.offset_bottom = 580.0
+	options_panel.offset_left = -560.0
+	options_panel.offset_right = -24.0
+	options_panel.offset_top = 150.0
+	options_panel.offset_bottom = 590.0
 	options_panel.clip_contents = true
 	options_info_label = options_panel.find_child("InfoLabel", true, false) as Label
 	if options_info_label != null:
-		options_info_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-		options_info_label.custom_minimum_size = Vector2(560, 0)
+		options_info_label.visible = false
+	_add_sound_controls(options_panel)
+	_add_keys_list(options_panel)
 	menu_ui_root.add_child(options_panel)
-
-	sound_panel = _create_info_panel("Son", Vector2(980, 270))
-	sound_panel.anchor_left = 1.0
-	sound_panel.anchor_right = 1.0
-	sound_panel.offset_left = -470.0
-	sound_panel.offset_right = -20.0
-	sound_panel.offset_top = 270.0
-	sound_panel.offset_bottom = 520.0
-	sound_info_label = sound_panel.find_child("InfoLabel", true, false) as Label
-	_add_sound_controls(sound_panel)
-	menu_ui_root.add_child(sound_panel)
 
 	credits_panel = _create_info_panel("Credits", Vector2(980, 450))
 	credits_panel.anchor_left = 1.0
 	credits_panel.anchor_right = 1.0
-	credits_panel.offset_left = -540.0
-	credits_panel.offset_right = -20.0
-	credits_panel.offset_top = 360.0
-	credits_panel.offset_bottom = 700.0
+	credits_panel.offset_left = -560.0
+	credits_panel.offset_right = -24.0
+	credits_panel.offset_top = 300.0
+	credits_panel.offset_bottom = 680.0
 	credits_info_label = credits_panel.find_child("InfoLabel", true, false) as Label
 	_add_dev_level_launcher(credits_panel)
 	menu_ui_root.add_child(credits_panel)
@@ -599,66 +582,97 @@ func _build_main_menu_buttons() -> void:
 	_refresh_hub_text()
 	_hide_all_menu_panels()
 
-func _add_sound_controls(panel: Panel) -> void:
+func _panel_box(panel: Panel) -> VBoxContainer:
 	var margin := panel.get_child(0) as MarginContainer
-	if margin == null:
-		return
-	var box := margin.get_child(0) as VBoxContainer
+	return margin.get_child(0) as VBoxContainer if margin != null else null
+
+func _panel_heading(box: VBoxContainer, text: String) -> void:
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 6)
+	box.add_child(gap)
+	var label := Label.new()
+	label.text = text
+	if menu_title_font != null:
+		label.add_theme_font_override("font", menu_title_font)
+	label.add_theme_font_size_override("font_size", 12)
+	label.add_theme_color_override("font_color", Color(0.62, 0.78, 1.0))
+	box.add_child(label)
+
+## Réglages du son (dans la page Options) : deux curseurs, et le plein écran.
+func _add_sound_controls(panel: Panel) -> void:
+	var box := _panel_box(panel)
 	if box == null:
 		return
-
-	var music_label := Label.new()
-	music_label.text = "Volume musique"
-	box.add_child(music_label)
-	var music_slider := HSlider.new()
-	music_slider.min_value = 0.0
-	music_slider.max_value = 1.0
-	music_slider.step = 0.01
-	music_slider.value = music_volume_linear
-	music_slider.value_changed.connect(func(v: float) -> void:
-		_set_music_volume(v)
-	)
-	box.add_child(music_slider)
-
-	var sfx_label := Label.new()
-	sfx_label.text = "Volume SFX"
-	box.add_child(sfx_label)
-	var sfx_slider := HSlider.new()
-	sfx_slider.min_value = 0.0
-	sfx_slider.max_value = 1.0
-	sfx_slider.step = 0.01
-	sfx_slider.value = sfx_volume_linear
-	sfx_slider.value_changed.connect(func(v: float) -> void:
-		_set_sfx_volume(v)
-	)
-	box.add_child(sfx_slider)
-
-	var test_row := HBoxContainer.new()
-	box.add_child(test_row)
-	var test_music := Button.new()
-	test_music.text = "Tester musique"
-	_style_menu_button(test_music)
-	test_music.pressed.connect(func() -> void:
-		if menu_music.playing:
-			menu_music.stop()
+	_panel_heading(box, "SON")
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 16)
+	grid.add_theme_constant_override("v_separation", 8)
+	box.add_child(grid)
+	for data in [["Musique", music_volume_linear, true], ["Effets", sfx_volume_linear, false]]:
+		var label := Label.new()
+		label.text = data[0]
+		label.custom_minimum_size = Vector2(110, 0)
+		grid.add_child(label)
+		var slider := HSlider.new()
+		slider.min_value = 0.0
+		slider.max_value = 1.0
+		slider.step = 0.01
+		slider.value = data[1]
+		slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		slider.custom_minimum_size = Vector2(300, 20)
+		if data[2]:
+			slider.value_changed.connect(func(v: float) -> void: _set_music_volume(v))
 		else:
-			menu_music.play()
-	)
-	test_row.add_child(test_music)
+			slider.value_changed.connect(func(v: float) -> void: _set_sfx_volume(v))
+			slider.drag_ended.connect(func(_changed: bool) -> void: _play_ui_click(1.0))   # on entend le réglage
+		grid.add_child(slider)
+	_panel_heading(box, "ECRAN")
+	var fullscreen := CheckButton.new()
+	fullscreen.text = "Plein écran"
+	var mode := DisplayServer.window_get_mode()
+	fullscreen.button_pressed = mode == DisplayServer.WINDOW_MODE_FULLSCREEN or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+	fullscreen.toggled.connect(func(on: bool) -> void:
+		var now := DisplayServer.window_get_mode()
+		var is_full := now == DisplayServer.WINDOW_MODE_FULLSCREEN or now == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+		if on != is_full:
+			_toggle_fullscreen()
+		_play_ui_click(0.95))
+	fullscreen.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	box.add_child(fullscreen)
 
-	var test_sfx := Button.new()
-	test_sfx.text = "Tester SFX"
-	_style_menu_button(test_sfx)
-	test_sfx.pressed.connect(func() -> void:
-		_play_ui_click(1.0)
-	)
-	test_row.add_child(test_sfx)
+## Les touches du jeu, sur deux colonnes (touche, action).
+func _add_keys_list(panel: Panel) -> void:
+	var box := _panel_box(panel)
+	if box == null:
+		return
+	_panel_heading(box, "TOUCHES")
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 7)
+	box.add_child(grid)
+	for data in [["Q D", "avancer"], ["ESPACE", "sauter"], ["J", "attaquer"], ["K", "onde"],
+			["Z + K", "onde vers le haut"], ["H", "grenade"], ["L", "pouvoir de gemme"], ["MAJ", "dash (gemme)"],
+			["U", "ralenti (gemme)"], ["I", "gemmes"], ["ECHAP", "menu"], ["F11", "plein écran"]]:
+		var key := Label.new()
+		key.text = data[0]
+		if menu_title_font != null:
+			key.add_theme_font_override("font", menu_title_font)
+		key.add_theme_font_size_override("font_size", 11)
+		key.add_theme_color_override("font_color", Color(1.0, 0.88, 0.45))
+		key.custom_minimum_size = Vector2(84, 22)
+		key.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		grid.add_child(key)
+		var action := Label.new()
+		action.text = data[1]
+		action.add_theme_font_size_override("font_size", 15)
+		action.custom_minimum_size = Vector2(150, 22)
+		grid.add_child(action)
 
 func _add_dev_level_launcher(panel: Panel) -> void:
-	var margin := panel.get_child(0) as MarginContainer
-	if margin == null:
-		return
-	var box := margin.get_child(0) as VBoxContainer
+	var box := _panel_box(panel)
 	if box == null:
 		return
 	var separator := ColorRect.new()
@@ -666,7 +680,7 @@ func _add_dev_level_launcher(panel: Panel) -> void:
 	separator.color = Color(0.35, 0.5, 0.8, 0.25)
 	box.add_child(separator)
 	var dev_title := Label.new()
-	dev_title.text = "DEV TEST - LANCER NIVEAU"
+	dev_title.text = "TEST : LANCER UN NIVEAU"
 	dev_title.add_theme_font_size_override("font_size", 14)
 	dev_title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.45, 1.0))
 	box.add_child(dev_title)
@@ -676,7 +690,7 @@ func _add_dev_level_launcher(panel: Panel) -> void:
 		dev_level_select.add_item("Niveau %d" % i, i)
 	box.add_child(dev_level_select)
 	var launch_button := Button.new()
-	launch_button.text = "Lancer niveau selectionne"
+	launch_button.text = "Lancer"
 	launch_button.custom_minimum_size = Vector2(0, 44)
 	_style_menu_button(launch_button)
 	launch_button.pressed.connect(func() -> void:
@@ -817,8 +831,6 @@ func _create_info_panel(title: String, pos: Vector2) -> Panel:
 func _hide_all_menu_panels() -> void:
 	if options_panel != null:
 		options_panel.visible = false
-	if sound_panel != null:
-		sound_panel.visible = false
 	if credits_panel != null:
 		credits_panel.visible = false
 
