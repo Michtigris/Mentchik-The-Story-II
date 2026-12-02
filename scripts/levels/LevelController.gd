@@ -74,20 +74,21 @@ const GemChoiceUI = preload("res://scripts/ui/GemChoiceUI.gd")
 const PLATFORM_TEXTURE = preload("res://img/plateforme.png")
 const FRAGILE_TEXTURE = preload("res://img/plateforme_fragile.png")
 const PEDESTAL_TEXTURE = preload("res://img/socle.png")
-const PEDESTAL_TOP_TEXTURE = preload("res://img/socle_dessus.png")
 ## Le second pont (niveaux 5 a 8) : ardoise gris-bleu, arches brisees. Meme gabarit que le premier.
 const SLATE_FROM_LEVEL := 5
 const BRIDGE_STYLES := [
-	{"ground": GROUND_TEXTURE, "slab": PLATFORM_TEXTURE, "fragile": FRAGILE_TEXTURE, "pedestal": PEDESTAL_TEXTURE, "pedestal_top": PEDESTAL_TOP_TEXTURE,
+	{"ground": GROUND_TEXTURE, "slab": PLATFORM_TEXTURE, "fragile": FRAGILE_TEXTURE, "pedestal": PEDESTAL_TEXTURE,
 		"vent": preload("res://img/trou.png")},
 	{"ground": preload("res://img/sol_2.png"), "slab": preload("res://img/plateforme_2.png"), "fragile": preload("res://img/plateforme_fragile_2.png"),
-		"pedestal": preload("res://img/socle_2.png"), "pedestal_top": preload("res://img/socle_dessus_2.png"), "vent": preload("res://img/trou_2.png")},
+		"pedestal": preload("res://img/socle_2.png"), "vent": preload("res://img/trou_2.png")},
 ]
 const FlameVent = preload("res://scripts/traps/FlameVent.gd")
 const FallingPlatform = preload("res://scripts/traps/FallingPlatform.gd")
 const TiltPlatform = preload("res://scripts/traps/TiltPlatform.gd")
 const LEVEL_LENGTH := 5000.0
 const PEDESTAL_DEPTH := 34.0      # de la ligne du sol au bord avant du tablier du pont
+const WALL_TOP_OFFSET := 16.0     # le dessin d'un muret remonte d'autant : sa collision dépasse son nœud de 10 px, et on marche un peu en avant du milieu du dessus, comme sur le tablier
+const StoneWallArt = preload("res://scripts/fx/StoneWallArt.gd")
 const PEDESTAL_BACK := 30.0       # de la ligne du sol au pied du parapet, au fond du tablier
 const BG_PARALLAX_Y_OFFSET := -103.0
 ## Echelle des tuiles sol.png (plus grand que viewport/3).
@@ -403,7 +404,7 @@ func _add_slab_shadow(slab: NinePatchRect) -> void:
 		shadow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		slab.add_child(shadow)
 
-## Socle de pierre maçonné, posé au sol : un bloc plein. On saute dessus ou par-dessus, les ennemis à pied
+## Muret de pierre maçonné, posé au sol : un bloc plein, en travers du tablier. On saute dessus ou par-dessus, les ennemis à pied
 ## sont arrêtés. `solid` faux : simple colonne de décor (elle porte une dalle), on passe devant.
 func _add_pedestal(x: float, width: float, height: float, floor_top: float, solid: bool = true) -> void:
 	var px_scale := get_viewport_rect().size.y * GROUND_SPRITE_VIEWPORT_FRACTION / maxf(1.0, float(GROUND_TEXTURE.get_height()))
@@ -418,6 +419,10 @@ func _add_pedestal(x: float, width: float, height: float, floor_top: float, soli
 		collision.shape = shape
 		collision.position = Vector2(0.0, (height - 10.0) * 0.5)
 		body.add_child(collision)
+	if solid:
+		_add_wall_art(body, width, height, px_scale)
+		add_child(body)
+		return
 	var visual := NinePatchRect.new()
 	visual.texture = _stone("pedestal")
 	visual.patch_margin_left = 8
@@ -426,38 +431,34 @@ func _add_pedestal(x: float, width: float, height: float, floor_top: float, soli
 	visual.patch_margin_bottom = 8
 	visual.axis_stretch_horizontal = NinePatchRect.AXIS_STRETCH_MODE_TILE
 	visual.axis_stretch_vertical = NinePatchRect.AXIS_STRETCH_MODE_TILE
-	if solid:
-		# Bloc en volume, vu en plongée comme le tablier : il va du parapet au bord avant du pont.
-		# Sa face avant part du bord avant ; son dessus remonte jusqu'au parapet. On marche au milieu du dessus.
-		visual.size = Vector2(width, height) / px_scale
-		visual.position = Vector2(-width * 0.5, PEDESTAL_DEPTH)
-		var top := NinePatchRect.new()
-		top.texture = _stone("pedestal_top")
-		top.patch_margin_left = 8
-		top.patch_margin_right = 8
-		top.patch_margin_top = 8
-		top.patch_margin_bottom = 8
-		top.axis_stretch_horizontal = NinePatchRect.AXIS_STRETCH_MODE_TILE
-		top.size = Vector2(width, PEDESTAL_BACK + PEDESTAL_DEPTH + px_scale) / px_scale
-		top.scale = Vector2(px_scale, px_scale)
-		top.position = Vector2(-width * 0.5, -PEDESTAL_BACK)
-		top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		top.z_index = -3                      # sous les personnages : ils marchent dessus
-		top.modulate = _stone_tint()
-		body.add_child(top)
-		bridge_nodes.append(top)
-	else:
-		visual.size = Vector2(width, height + 32.0) / px_scale
-		visual.position = Vector2(-width * 0.5, -10.0)
+	visual.size = Vector2(width, height + 32.0) / px_scale
+	visual.position = Vector2(-width * 0.5, -10.0)
 	visual.scale = Vector2(px_scale, px_scale)
 	visual.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	visual.z_index = 2 if solid else -3      # le bloc barre tout le tablier : il passe devant les personnages
+	visual.z_index = -3
 	visual.modulate = _stone_tint()
-	if solid:
-		visual.modulate = visual.modulate.darkened(0.12)     # la face avant, moins éclairée que le dessus
 	body.add_child(visual)
 	bridge_nodes.append(visual)
 	add_child(body)
+
+## Le dessin d'un muret : vu de trois quarts comme les caisses (l'avant à gauche, le fond à droite),
+## du parapet au bord avant du tablier. On marche au milieu de son dessus.
+func _add_wall_art(body: Node2D, width: float, height: float, px_scale: float) -> void:
+	var back := roundi(PEDESTAL_BACK / px_scale)
+	var front := roundi(PEDESTAL_DEPTH / px_scale)
+	var art: Array = StoneWallArt.build(roundi(width / px_scale), roundi((height + WALL_TOP_OFFSET) / px_scale), back, front, bridge_style())
+	var walk_shift := float(StoneWallArt.skew_at(back, back + front))     # à la ligne où l'on marche, le dessin colle à la collision
+	for i in art.size():
+		var sprite := Sprite2D.new()
+		sprite.texture = art[i]
+		sprite.centered = false
+		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		sprite.scale = Vector2(px_scale, px_scale)
+		sprite.position = Vector2(-width * 0.5 - walk_shift * px_scale, -WALL_TOP_OFFSET - back * px_scale)
+		sprite.z_index = -3 if i == 0 else 2      # le dessus sous les personnages, la face avant devant eux
+		sprite.modulate = _stone_tint()
+		body.add_child(sprite)
+		bridge_nodes.append(sprite)
 
 ## Bouche à feu dans le tablier du pont. `phase` décale son cycle.
 ## `power` : 0 faible, 1 moyenne, 2 forte ; -1 = tirée au sort à la création du niveau.
@@ -1530,7 +1531,7 @@ const RAIL_HAZE := Color(0.42, 0.5, 0.54)
 func bridge_style() -> int:
 	return 1 if level_index >= SLATE_FROM_LEVEL else 0
 
-## La texture d'un element de pierre ("slab", "fragile", "pedestal", "pedestal_top") dans la pierre du pont.
+## La texture d'un element de pierre ("slab", "fragile", "pedestal", "vent") dans la pierre du pont.
 func _stone(part: String) -> Texture2D:
 	return BRIDGE_STYLES[bridge_style()][part]
 

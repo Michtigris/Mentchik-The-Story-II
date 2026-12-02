@@ -5,7 +5,6 @@ aux mêmes lignes), mais dans une autre pierre et un autre style.
                                 parapet plein percé de meurtrières, tablier en grandes dalles
   img/plateforme_2.png          les dalles, socles et dalles fragiles du pont clair, reteints dans
   img/socle_2.png               la même ardoise (même dessin, autre pierre)
-  img/socle_dessus_2.png
   img/plateforme_fragile_2.png
   img/trou_2.png                la grille des bouches à feu, bord en ardoise
 
@@ -251,6 +250,6 @@ def retint(name):
 
 if __name__ == "__main__":
     bridge()
-    for name in ["plateforme", "socle", "socle_dessus", "plateforme_fragile", "trou"]:
+    for name in ["plateforme", "socle", "plateforme_fragile", "trou"]:
         retint(name)
     print("OK pont d'ardoise, dalles et socles assortis")
