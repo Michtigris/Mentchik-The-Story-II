@@ -52,6 +52,8 @@ func _ready() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("open_equipment"):
+		if get_tree().get_first_node_in_group("tutorial") != null:
+			return
 		var opening := not panel.visible
 		if opening:
 			panel.visible = true

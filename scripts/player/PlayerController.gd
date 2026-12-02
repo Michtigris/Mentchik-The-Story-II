@@ -1,5 +1,6 @@
 extends CharacterBody2D
 signal respawned
+signal hurt                       # un coup vient d'être encaissé
 
 const AudioSynth = preload("res://scripts/audio/AudioSynth.gd")
 const SandevistanTime = preload("res://scripts/core/SandevistanTime.gd")
@@ -85,6 +86,9 @@ var external_slow_timer := 0.0
 var damage_taken_count := 0       # pour le succès « sans prendre de coup »
 var knockback_timer := 0.0        # projeté par un coup : les touches de déplacement sont ignorées
 var control_lock := 0.0           # glissade sur une dalle qui bascule : ni saut, ni dash, ni déplacement
+var locked_actions: Dictionary = {}   # tutoriel : actions pas encore apprises ("jump", "dash", "power_primary"...)
+var min_health := 0               # tutoriel : la vie ne descend pas plus bas (on n'y meurt pas)
+var silent_kills := false         # tutoriel : les ennemis tués ne comptent pas dans la partie
 var push_x := 0.0                 # poussé par le vent (rafale d'ailes d'un boss)
 var push_timer := 0.0
 var aura_timer := 0.0             # volutes de la Corruption, poussière de l'Accélération, nuages du planeur
@@ -332,7 +336,7 @@ func _get_horizontal_input() -> float:
 	return 0.0
 
 func _handle_jump() -> void:
-	if control_lock > 0.0:
+	if control_lock > 0.0 or locked_actions.has("jump"):
 		return
 	if Input.is_action_just_pressed("jump") and jumps_left > 0:
 		var in_air := not is_on_floor()
@@ -350,7 +354,7 @@ func _handle_dash(delta: float) -> void:
 	if dash_cooldown_timer <= 0.0:
 		dash_charges = max_charges
 	dash_charges = mini(dash_charges, max_charges)
-	if Input.is_action_just_pressed("dash") and not is_dashing and dash_charges > 0 and control_lock <= 0.0 and power_manager.can_dash_ability():
+	if Input.is_action_just_pressed("dash") and not is_dashing and dash_charges > 0 and control_lock <= 0.0 and not locked_actions.has("dash") and power_manager.can_dash_ability():
 		dash_charges -= 1
 		dash_cooldown_timer = float(dash_opt.get("dash_cd", dash_cooldown)) * power_manager.green_cooldown_multiplier()
 		dash_trail_timer = 0.0
@@ -423,7 +427,7 @@ func _spawn_dash_trail(trail_color: Color) -> void:
 	tween.tween_callback(ghost.queue_free)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_U:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_U and not locked_actions.has("sandevistan"):
 		_activate_sandevistan()
 
 func _activate_sandevistan() -> void:
@@ -537,14 +541,14 @@ func _get_allowed_jump_count() -> int:
 	return max_jumps + power_manager.blue_extra_jump_count()
 
 func _handle_power_cast() -> void:
-	if Input.is_action_just_pressed("power_primary") and attack_timer <= 0.0:
+	if Input.is_action_just_pressed("power_primary") and attack_timer <= 0.0 and not locked_actions.has("power_primary"):
 		attack_timer = attack_cooldown * power_manager.green_cooldown_multiplier() * power_manager.orange_attack_cooldown_multiplier()
 		_play_attack_animation()
 		sfx_attack.play()
 		_fire_green_bolt()
 		if power_manager.has_riposte():
 			_riposte_projectiles()
-	if Input.is_action_just_pressed("power_secondary"):
+	if Input.is_action_just_pressed("power_secondary") and not locked_actions.has("power_secondary"):
 		_use_secondary_power()
 
 func _attack_nearby_enemies() -> void:
@@ -666,7 +670,7 @@ func take_damage(amount: int, source_x: float) -> void:
 		return
 	if invulnerability_timer > 0.0:
 		return
-	current_health -= amount
+	current_health = maxi(min_health, current_health - amount)
 	damage_taken_count += 1
 	frenzy_stacks = 0
 	PixelFx.spawn(get_parent(), "blood", global_position + Vector2(0, -8))
@@ -679,6 +683,7 @@ func take_damage(amount: int, source_x: float) -> void:
 	is_dashing = false
 	_play_hurt_animation()
 	sfx_hurt.play()
+	hurt.emit()
 	if current_health <= 0:
 		# Régénération « Phénix » : une résurrection sur place par niveau.
 		if power_manager.has_phoenix() and not phoenix_used:
@@ -760,12 +765,12 @@ func _parry_nearby_projectiles() -> void:
 			area.deflect(facing)
 
 func _handle_tools() -> void:
-	if Input.is_action_just_pressed("sword_throw") and sword_timer <= 0.0:
+	if Input.is_action_just_pressed("sword_throw") and sword_timer <= 0.0 and not locked_actions.has("sword_throw"):
 		var wave_dir := _get_group_attack_direction()
 		_play_attack_animation(wave_dir.x < 0.0)
 		_cast_wave_arc(wave_dir)
 		sword_timer = sword_cooldown * power_manager.green_cooldown_multiplier() * power_manager.orange_attack_cooldown_multiplier()
-	if Input.is_action_just_pressed("grenade_throw") and grenade_timer <= 0.0:
+	if Input.is_action_just_pressed("grenade_throw") and grenade_timer <= 0.0 and not locked_actions.has("grenade_throw"):
 		_throw_grenade()
 		grenade_timer = grenade_cooldown * power_manager.green_cooldown_multiplier() * power_manager.orange_attack_cooldown_multiplier()
 
@@ -887,6 +892,8 @@ func heal(amount: int) -> void:
 
 func on_enemy_killed() -> void:
 	sfx_kill.play()
+	if silent_kills:
+		return
 	GameState.register_enemy_kill()
 	var threshold := power_manager.white_heal_kill_threshold()
 	if threshold > 0:

@@ -116,7 +116,10 @@ func apply_hit(power_id: int, force_kill: bool = false) -> bool:
 		var burst := PixelFx.spawn(get_parent(), "blood", global_position + Vector2(0, -8))
 		if burst != null:
 			burst.scale *= 1.7
-		PixelFx.spawn(get_parent(), "rock_break", global_position + Vector2(0, -6))
+		if not has_meta("skin"):           # les gargouilles sont en pierre, pas les bêtes
+			PixelFx.spawn(get_parent(), "rock_break", global_position + Vector2(0, -6))
+		else:
+			PixelFx.spawn(get_parent(), "puff", global_position + Vector2(0, -6))
 		queue_free()
 		return true
 	return false
@@ -340,7 +343,7 @@ func _custom_behavior(_delta: float, _player: Node2D) -> void:
 
 ## Type de gargouille (img/enemies/<type>.png) : "flyer" volante, "jumper" sauteuse, "shooter" tireuse.
 func _sprite_kind() -> String:
-	return "flyer"
+	return String(get_meta("skin", "flyer"))   # le tutoriel habille ses bêtes : "boar", "bird"
 
 ## Image à afficher (0 à 3). Volante : battement d'ailes.
 func _sprite_frame() -> int:
@@ -367,7 +370,7 @@ func _setup_gargoyle_skin() -> void:
 	gargoyle_sprite.scale = Vector2(SPRITE_SCALE, SPRITE_SCALE)
 	gargoyle_sprite.position = Vector2(6.0, 15.0 - 17.0 * SPRITE_SCALE)
 	$VisualRoot.add_child(gargoyle_sprite)
-	if _sprite_kind() == "flyer":
+	if _sprite_kind() == "flyer" or _sprite_kind() == "bird":
 		# La volante flotte au-dessus du sol, avec son ombre dessous.
 		gargoyle_sprite.position.y -= 12.0
 		var shadow := Sprite2D.new()

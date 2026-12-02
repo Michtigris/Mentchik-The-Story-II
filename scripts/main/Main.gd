@@ -1,5 +1,6 @@
 extends Node2D
 const IntroCinematic = preload("res://scripts/ui/IntroCinematic.gd")
+const TutorialLevel = preload("res://scripts/tutorial/TutorialLevel.gd")
 
 const UIThemeBuilder = preload("res://scripts/ui/UITheme.gd")
 const AudioSynth = preload("res://scripts/audio/AudioSynth.gd")
@@ -56,6 +57,7 @@ func _ready() -> void:
 	_play_menu_music()
 	_refresh_hub_text()
 	call_deferred("_release_menu_focus")
+	call_deferred("_offer_tutorial")
 
 
 func _ensure_default_ui_input() -> void:
@@ -145,6 +147,144 @@ func _unhandled_input(event: InputEvent) -> void:
 			_set_sfx_volume(sfx_volume_linear - 0.05)
 		elif event.keycode == KEY_BRACKETRIGHT:
 			_set_sfx_volume(sfx_volume_linear + 0.05)
+
+# ------------------------------------------------------------------ tutoriel
+var tutorial_prompt: CanvasLayer
+var iris_layer: CanvasLayer
+var iris_material: ShaderMaterial
+
+const IRIS_SHADER := "shader_type canvas_item;
+uniform float radius = 2.0;
+uniform vec2 center = vec2(0.5);
+uniform vec2 screen = vec2(1280.0, 720.0);
+void fragment() {
+	vec2 px = floor(UV * screen / 4.0) * 4.0;          // gros pixels, comme le reste du jeu
+	float dist = length(px - center * screen) / screen.y;
+	float outside = step(radius, dist);
+	float ring = step(radius - 0.014, dist) * (1.0 - outside);
+	COLOR = mix(vec4(0.98, 0.8, 0.32, ring), vec4(0.02, 0.02, 0.05, 1.0), outside);
+}"
+
+## Au lancement, tant que la partie en est au niveau 1 : on propose le tutoriel avant le menu.
+func _offer_tutorial() -> void:
+	if OS.has_environment("MENTCHIK_TEST") or not is_inside_tree():
+		return
+	GameState.ensure_valid_progression()
+	if GameState.get_current_level_index() != 1:
+		return
+	_show_tutorial_prompt()
+
+func _show_tutorial_prompt() -> void:
+	tutorial_prompt = CanvasLayer.new()
+	tutorial_prompt.layer = 70
+	add_child(tutorial_prompt)
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.02, 0.06, 0.8)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tutorial_prompt.add_child(dim)
+	var box := VBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 34)
+	dim.add_child(box)
+	var title := Label.new()
+	title.text = "Faire le tutoriel ?"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if menu_title_font != null:
+		title.add_theme_font_override("font", menu_title_font)
+	title.add_theme_font_size_override("font_size", 24)
+	title.add_theme_color_override("font_color", Color(1.0, 0.92, 0.62))
+	title.add_theme_constant_override("outline_size", 8)
+	title.add_theme_color_override("font_outline_color", Color(0.02, 0.02, 0.07))
+	box.add_child(title)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 26)
+	box.add_child(row)
+	var yes := Button.new()
+	yes.text = "Oui"
+	var no := Button.new()
+	no.text = "Non"
+	for btn in [yes, no]:
+		_style_menu_button(btn)
+		btn.custom_minimum_size = Vector2(220, 54)
+		row.add_child(btn)
+	yes.focus_neighbor_right = yes.get_path_to(no)
+	no.focus_neighbor_left = no.get_path_to(yes)
+	yes.pressed.connect(func() -> void:
+		_close_tutorial_prompt()
+		_start_tutorial())
+	no.pressed.connect(_close_tutorial_prompt)
+	yes.grab_focus()
+
+func _close_tutorial_prompt() -> void:
+	_play_ui_click(1.0)
+	if tutorial_prompt != null:
+		tutorial_prompt.queue_free()
+		tutorial_prompt = null
+	call_deferred("_release_menu_focus")
+
+## Fermeture / ouverture en iris (un rond qui se referme sur `center`, en coordonnées d'écran 0..1).
+func _iris(open: bool, center: Vector2 = Vector2(0.5, 0.5), duration: float = 0.6) -> void:
+	if iris_layer == null:
+		iris_layer = CanvasLayer.new()
+		iris_layer.layer = 120
+		add_child(iris_layer)
+		var rect := ColorRect.new()
+		rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+		rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var shader := Shader.new()
+		shader.code = IRIS_SHADER
+		iris_material = ShaderMaterial.new()
+		iris_material.shader = shader
+		rect.material = iris_material
+		iris_layer.add_child(rect)
+	var view := get_viewport().get_visible_rect().size
+	iris_layer.visible = true
+	iris_material.set_shader_parameter("screen", view)
+	iris_material.set_shader_parameter("center", center)
+	var full := 1.3 * view.x / view.y
+	transition_sfx.pitch_scale = 1.2 if open else 0.8
+	transition_sfx.play()
+	var tween := create_tween()
+	tween.tween_method(func(r: float) -> void: iris_material.set_shader_parameter("radius", r), 0.0 if open else full, full if open else 0.0, duration).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	await tween.finished
+	if open:
+		iris_layer.visible = false
+
+func _start_tutorial() -> void:
+	await _iris(false)
+	_clear_level()
+	$Hub.visible = false
+	menu_ui_layer.visible = false
+	_hide_all_menu_panels()
+	if menu_background_texture != null:
+		menu_background_texture.visible = false
+	$Background.visible = false
+	sky_glow.visible = false
+	_stop_menu_music()
+	current_level = TutorialLevel.new()
+	level_container.add_child(current_level)
+	var player := player_scene.instantiate()
+	player.global_position = Vector2(160, TutorialLevel.FLOOR_TOP - 21.0)
+	current_level.add_child(player)
+	current_level.setup_for_player(player)
+	current_level.finished.connect(_on_tutorial_finished)
+	_play_level_music()
+	await _iris(true, Vector2(0.25, 0.7))
+
+## Fin du tutoriel : l'iris se referme sur Mentchik, puis s'ouvre sur le menu.
+func _on_tutorial_finished() -> void:
+	var center := Vector2(0.5, 0.6)
+	var hero := get_tree().get_first_node_in_group("player")
+	if hero != null:
+		var view := get_viewport().get_visible_rect().size
+		var on_screen: Vector2 = hero.get_global_transform_with_canvas().origin
+		center = Vector2(clampf(on_screen.x / view.x, 0.1, 0.9), clampf(on_screen.y / view.y, 0.1, 0.9))
+	await _iris(false, center, 0.9)
+	_return_to_hub()
+	await get_tree().create_timer(0.25).timeout
+	await _iris(true, Vector2(0.5, 0.45), 0.8)
 
 func _load_vieille_ville() -> void:
 	GameState.ensure_valid_progression()

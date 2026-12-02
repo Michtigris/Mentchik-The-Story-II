@@ -58,6 +58,7 @@ func _ready() -> void:
 	await test_boss_with_all_gems()
 	await test_level_recap()
 	await test_traps()
+	await test_tutorial()
 	GameState.reset_for_new_adventure()
 	print("")
 	print("RESULTAT: %d verifications, %d echec(s)" % [checks, failures])
@@ -86,6 +87,25 @@ func test_traps() -> void:
 		elif script.resource_path.ends_with("TiltPlatform.gd"):
 			tilts.append(child)
 	check(vents.size() >= 3 and falling.size() >= 3 and tilts.size() >= 2, "le niveau contient les trois sortes de pieges")
+	# Socle : un bloc plein (ni le joueur ni les ennemis ne passent a travers), on tient dessus.
+	var query := PhysicsPointQueryParameters2D.new()
+	query.position = Vector2(250.0, floor_top - 20.0)
+	check(not level.get_world_2d().direct_space_state.intersect_point(query).is_empty(), "socle : plein jusqu'au sol")
+	p.global_position = Vector2(150.0, floor_top - 21.0)
+	p.snap_camera()
+	var mob = load("res://scenes/enemies/ShadowEnemy.tscn").instantiate()
+	mob.position = Vector2(340.0, floor_top - 15.0)
+	mob.aggro_start_delay = 0.0
+	level.add_child(mob)
+	GameState.dev_infinite_health = true
+	await wait(1.5)
+	check(mob.global_position.x > 300.0, "socle : l'ennemi a pied est arrete par le bloc")
+	mob.queue_free()
+	p.global_position = Vector2(250.0, floor_top - 64.0 - 34.0)
+	p.velocity = Vector2.ZERO
+	await wait(0.3)
+	check(p.is_on_floor() and p.global_position.y < floor_top - 64.0, "socle : on tient debout dessus")
+	GameState.dev_infinite_health = false
 	# Bouche a feu : inoffensive eteinte, brule allumee.
 	var vent: Node = vents[0]
 	vent.time = 0.2
@@ -138,6 +158,80 @@ func test_traps() -> void:
 	await wait(3.2)
 	check(tilt.state == tilt.State.IDLE and is_zero_approx(tilt.rotation), "la dalle se remet en place")
 	GameState.dev_infinite_health = false
+
+func test_tutorial() -> void:
+	section("Tutoriel : touches bloquees, etapes, automate, retour au menu")
+	GameState.reset_for_new_adventure()
+	var kills_before: int = GameState.total_kills
+	main._start_tutorial()
+	await wait(1.6)
+	var level: Node = main.current_level
+	var p: Node = get_tree().get_nodes_in_group("player")[0]
+	check(level.is_in_group("tutorial") and not main.menu_ui_layer.visible, "le tutoriel demarre a la place du menu")
+	check(p.locked_actions.has("jump") and p.locked_actions.has("power_primary") and p.locked_actions.has("dash"), "au debut : saut, attaque et dash bloques")
+	p.global_position.x = 600.0
+	p.snap_camera()
+	await frames(4)
+	check(not p.locked_actions.has("jump") and p.locked_actions.has("power_primary"), "apres quelques pas : le saut se debloque, pas l'attaque")
+	p.global_position.x = 1500.0
+	p.snap_camera()
+	await frames(3)
+	check(level.explaining and Engine.time_scale < 0.1 and level.wave.size() == 1, "un sanglier arrive : le temps ralentit pour l'expliquer")
+	await wait(0.6)
+	check(not level.explaining and is_equal_approx(Engine.time_scale, 1.0) and not p.locked_actions.has("power_primary"), "puis J est debloque et le jeu reprend")
+	p.global_position.x = 2600.0
+	await frames(3)
+	check(p.global_position.x <= level.gate_x + 1.0, "on ne passe pas tant que le sanglier est la")
+	level.wave[0].apply_hit(-1, true)
+	await frames(4)
+	check(level.phase == 3 and level.gate_x == INF, "sanglier battu : la route est libre")
+	p.global_position.x = 2320.0
+	p.snap_camera()
+	await wait(0.7)
+	check(level.wave.size() == 3 and not p.locked_actions.has("sword_throw"), "rapaces : K est debloque")
+	for beast in level.wave:
+		beast.apply_hit(-1, true)
+	await frames(4)
+	p.global_position.x = 3040.0
+	p.snap_camera()
+	await wait(0.7)
+	check(not p.locked_actions.has("dash"), "sangliers qui chargent : le dash est debloque")
+	for beast in level.wave:
+		beast.apply_hit(-1, true)
+	await frames(4)
+	check(level.phase == 6, "sans dash, l'etape n'est pas finie")
+	level.dash_done = true
+	await frames(3)
+	check(level.phase == 7, "apres un dash, on continue")
+	check(GameState.total_kills == kills_before, "les betes du tutoriel ne comptent pas dans la partie")
+	p.global_position.x = 4080.0
+	p.snap_camera()
+	await wait(0.8)
+	var boss: Node = level.boss
+	check(boss.is_awake() and level.boss_bar.visible, "l'automate se reveille")
+	# Le joueur se fait ecraser : intervention, et l'automate devient plus facile.
+	var hp_before: int = boss.health
+	p.current_health = 2
+	p.invulnerability_timer = 0.0
+	boss._strike("slam")
+	await frames(2)
+	check(level.explaining and Engine.time_scale < 0.1, "touche : le temps ralentit de 95 % pour expliquer l'erreur")
+	check(level.overlay.label.text.find("atterrit") >= 0, "l'explication parle de la zone ou il atterrit")
+	check(boss.ease_level == 1 and boss.health < hp_before and boss.slow() > 1.0, "l'automate ralentit et s'abime : le combat devient plus simple")
+	await wait(0.6)
+	check(p.current_health == 3 and is_equal_approx(Engine.time_scale, 1.0), "on ne meurt pas : la vie est rendue")
+	check(GameState.total_deaths == 0, "aucune mort comptee")
+	var ended := [false]
+	level.finished.connect(func() -> void: ended[0] = true)
+	for _i in 40:
+		if boss.state != boss.State.DEAD:
+			boss.apply_hit(-1)
+	check(boss.state == boss.State.DEAD, "l'automate tombe en morceaux")
+	await wait(3.5)
+	check(ended[0], "le tutoriel se termine")
+	await wait(2.5)
+	check(main.menu_ui_layer.visible and main.current_level == null, "puis le menu s'ouvre")
+	check(is_equal_approx(Engine.time_scale, 1.0), "le temps est revenu a la normale")
 
 # ------------------------------------------------------------------ données
 

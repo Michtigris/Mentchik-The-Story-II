@@ -273,7 +273,7 @@ func _build_fixed_level_layout() -> void:
 	# et la haute, qu'on atteint depuis une basse.
 	_add_platform(Vector2(4550, floor_top - 150.0), 260.0)
 	_add_pedestal(4200.0, 190.0, 64.0, floor_top)
-	_add_pedestal(4790.0, 160.0, 112.0, floor_top)             # marche de droite : sol -> socle bas -> celui-ci -> dalle haute
+	_add_platform(Vector2(4790.0, floor_top - 112.0), 160.0)   # marche de droite : sol -> socle bas -> celle-ci -> dalle haute
 	_add_pedestal(4900.0, 190.0, 64.0, floor_top)
 
 	_add_breakable_wall(Vector2(700, floor_top - 16.0))  # caisse un peu en avant de la ligne du sol
@@ -333,18 +333,20 @@ func _make_slab(width: float, texture: Texture2D) -> NinePatchRect:
 	visual.modulate = Color(lerpf(1.0, 1.2, danger), lerpf(1.0, 0.55, danger), lerpf(1.0, 0.55, danger), 1.0)
 	return visual
 
-## Socle de pierre maçonné, posé au sol : on saute sur son dessus. Le fût est un décor derrière les
-## personnages (on passe devant), seul le dessus est solide.
-func _add_pedestal(x: float, width: float, height: float, floor_top: float) -> void:
+## Socle de pierre maçonné, posé au sol : un bloc plein. On saute dessus ou par-dessus, les ennemis à pied
+## sont arrêtés. `solid` faux : simple colonne de décor (elle porte une dalle), on passe devant.
+func _add_pedestal(x: float, width: float, height: float, floor_top: float, solid: bool = true) -> void:
 	var px_scale := get_viewport_rect().size.y * GROUND_SPRITE_VIEWPORT_FRACTION / maxf(1.0, float(GROUND_TEXTURE.get_height()))
 	var body := StaticBody2D.new()
 	body.position = Vector2(x, floor_top - height)
 	body.add_to_group("platform")   # le boss passe à travers
-	var shape := RectangleShape2D.new()
-	shape.size = Vector2(width, 20.0)
-	var collision := CollisionShape2D.new()
-	collision.shape = shape
-	body.add_child(collision)
+	if solid:
+		var shape := RectangleShape2D.new()
+		shape.size = Vector2(width - 8.0, height + 10.0)      # du dessus jusqu'au sol
+		var collision := CollisionShape2D.new()
+		collision.shape = shape
+		collision.position = Vector2(0.0, (height - 10.0) * 0.5)
+		body.add_child(collision)
 	var visual := NinePatchRect.new()
 	visual.texture = PEDESTAL_TEXTURE
 	visual.patch_margin_left = 8
@@ -381,7 +383,7 @@ func _add_falling_platform(pos: Vector2, width: float) -> void:
 
 ## Dalle fixée à gauche sur une colonne, qui bascule vers la droite. `left` : la charnière.
 func _add_tilt_platform(left: Vector2, width: float, floor_top: float) -> void:
-	_add_pedestal(left.x - 6.0, 44.0, floor_top - left.y - 10.0, floor_top)   # la colonne qui la porte
+	_add_pedestal(left.x - 6.0, 44.0, floor_top - left.y - 10.0, floor_top, false)   # la colonne qui la porte
 	var platform := TiltPlatform.new()
 	platform.position = left
 	platform.setup(width, _make_slab(width, PLATFORM_TEXTURE))
