@@ -1098,10 +1098,13 @@ func test_level_recap() -> void:
 	check(GameState.total_score == score_before and GameState.total_kills == 0, "refaire : score et compteur d'ennemis reviennent")
 	var ui = load("res://scripts/ui/LevelRecapUI.gd").new()
 	ui.setup({"level": 2, "gem_id": GemData.ORDER[0], "gem_level": 1, "kills": 7, "total_kills": 20, "score_gain": 350,
-		"total_score": 900, "time": 95.0, "deaths": 1, "no_death": false, "untouched": true, "fast": true, "bonus": true, "budget": 3, "next": "niveau_3"})
+		"total_score": 900, "time": 95.0, "deaths": 1, "no_death": false, "untouched": true, "fast": true, "stars": 3, "bonus": true, "budget": 3, "next": "niveau_3"})
 	add_child(ui)
 	await frames(3)
 	check(ui.buttons.size() == 3, "trois boutons : refaire, suivant, menu")
+	check(ui._equipment_key() == "I", "la touche du menu des Vitraux est lue dans les reglages (I)")
+	var LC = load("res://scripts/levels/LevelController.gd")
+	check(LC.stars_for(0, 10) == 1 and LC.stars_for(600, 10) == 2 and LC.stars_for(1019, 10) == 2 and LC.stars_for(1020, 10) == 3, "etoiles : 1 niveau fini, 2 a la moitie du score de reference, 3 a 85 %")
 	var got := {"replay": 0, "next": 0}
 	ui.replay_pressed.connect(func() -> void: got["replay"] += 1)
 	ui.next_pressed.connect(func() -> void: got["next"] += 1)
@@ -1115,6 +1118,8 @@ func test_level_recap() -> void:
 	check(got["replay"] == 1, "refaire : la deuxieme pression confirme")
 	ui._press("next")
 	check(got["next"] == 0, "un seul choix est pris en compte")
+	await wait(1.8)
+	check(is_equal_approx(ui.star_display.shown, 3.0), "les trois etoiles s'affichent")
 	ui.queue_free()
 	var last = load("res://scripts/ui/LevelRecapUI.gd").new()
 	last.setup({"level": 8, "gem_id": -1, "next": ""})

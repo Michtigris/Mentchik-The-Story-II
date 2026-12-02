@@ -55,6 +55,7 @@ var pending_gem_id := -2         # gemme lâchée par le boss (-2 : tirage à la
 var level_start_deaths := 0
 var hud_stat_labels: Dictionary = {}
 var level_start_score := 0
+var level_enemy_count := 0         # ennemis apparus dans le niveau : la référence du score pour les étoiles
 var level_start_kills := 0
 const FAST_TIME := 150.0           # succès « Rapide » : niveau fini en moins de 2 min 30
 
@@ -647,7 +648,16 @@ func _add_breakable_wall(pos: Vector2) -> void:
 	wall.position = pos
 	add_child(wall)
 
+## Étoiles d'un niveau. La référence : tous ses ennemis tués, sans mourir (les morts retirent du score,
+## finir vite en rajoute). 1 étoile : niveau fini ; 2 : la moitié de la référence ; 3 : 85 %.
+static func stars_for(score_gain: int, enemy_count: int) -> int:
+	var par := maxi(1, enemy_count) * GameState.SCORE_PER_ENEMY_KILL
+	if score_gain >= int(par * 0.85):
+		return 3
+	return 2 if score_gain >= int(par * 0.5) else 1
+
 func _spawn_enemy(scene: PackedScene, pos: Vector2) -> Node:
+	level_enemy_count += 1
 	var enemy := scene.instantiate()
 	enemy.position = pos
 	add_child(enemy)
@@ -1126,10 +1136,11 @@ func on_fragment_collected(_fragment_name: String) -> void:
 		GameState.register_level_completed_health(int(player_ref.get("current_health")))
 	GameState.register_level_time_bonus(time_accum)
 	_set_combat_frozen(true)
-	# Succès du niveau (+1 de budget de coût) : aucun mort, ou boss battu sans prendre de coup.
+	# Étoiles du niveau, d'après son score. Trois étoiles : +1 de budget de coût.
 	var no_death := GameState.total_deaths == level_start_deaths
 	var untouched := player_ref != null and is_instance_valid(player_ref) and int(player_ref.get("damage_taken_count")) == 0
-	var success := no_death or untouched
+	var stars := stars_for(GameState.total_score - level_start_score, level_enemy_count)
+	var success := stars >= 3
 	var reward_data := GameState.grant_level_completion_rewards(level_id, pending_gem_id, success)
 	var new_power_id: int = reward_data.get("new_power_id", -1)
 	hud_panel.visible = false
@@ -1148,6 +1159,7 @@ func on_fragment_collected(_fragment_name: String) -> void:
 		"no_death": no_death,
 		"untouched": untouched,
 		"fast": time_accum <= FAST_TIME,
+		"stars": stars,
 		"bonus": bool(reward_data.get("success", false)),
 		"budget": GameState.cost_budget(),
 		"next": pending_next_level_id,
