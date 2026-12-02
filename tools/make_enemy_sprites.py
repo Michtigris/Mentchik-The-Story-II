@@ -4,7 +4,7 @@
   jumper  (sauteuse) : ailes repliées dans le dos, grosses pattes arrière ; accroupie, saut, chute
   shooter (tireuse)  : grosse tête, large gueule qui s'ouvre et rougeoie quand elle tire
 
-Chaque fichier est une bande de 4 images de 44 x 40 pixels, tournées vers la droite.
+Chaque fichier est une bande d'images de 44 x 40 pixels (4, ou 6 pour la tireuse), tournées vers la droite.
 Même méthode de dessin que les boss (tools/make_boss_sprites.py) : pièces, contour, ombrage.
 Usage : python tools/make_enemy_sprites.py [--sheet apercu.png]
 """
@@ -141,28 +141,41 @@ def jumper(frame):
 
 
 def shooter(frame):
-    """Tireuse : grosse tête, large gueule ; les images 2 et 3 ouvrent la gueule pour tirer."""
+    """Tireuse : grosse tête, large gueule. Images 0 à 3 : marche (grandes enjambées, le corps
+    monte et descend, la queue et les bras balancent). Images 4 et 5 : la gueule s'ouvre pour tirer."""
     img = Image.new("RGBA", (W, H), mb.CLEAR)
-    jaw, glow, recoil, step = [(0.0, False, 0, 0), (0.0, False, 0, 1), (3.0, False, -1, 0), (6.0, True, -3, 0)][frame]
-    cx, cy = 17 + recoil, 25
-    paint(img, wing(1, (cx - 3, cy - 4), 118, 20, 0.36))
-    tail(img, cx - 6, cy + 3, 1.0)
-    for i, (hip_x, tone) in enumerate(((cx - 3, 1), (cx + 3, 3))):
-        swing = (14 if (i + step) % 2 else -10)
-        leg, knee, end = limb(tone, (hip_x, cy + 4), swing, 4, -swing * 0.6, 5, 5, 4)
-        leg.poly([(end[0] - 2, GROUND - 2), (end[0] + 5, GROUND - 1), (end[0] + 5, GROUND), (end[0] - 2, GROUND)])
+    # (patte avant, patte arrière, pied avant levé, pied arrière levé, corps, bras, queue)
+    front, back, lift_f, lift_b, bob, arm, tail_lift = [
+        (44, -40, 0, 0, 2, -40, 0.0),       # contact : patte avant loin devant, corps bas
+        (4, 22, 0, 6, 0, -8, 2.0),          # passage : la patte arrière se lève et revient, corps haut
+        (-40, 44, 0, 0, 2, 40, 4.0),        # contact : patte arrière loin devant, corps bas
+        (22, 4, 6, 0, 0, 8, 2.0),           # passage : la patte avant se lève et revient, corps haut
+        (14, -12, 0, 0, 0, 0, 1.0),         # campée : la gueule s'entrouvre
+        (18, -16, 0, 0, 1, -20, 2.5),       # tir : gueule grande ouverte, recul
+    ][frame]
+    jaw, glow, recoil = {4: (3.0, False, -1), 5: (6.0, True, -3)}.get(frame, (0.0, False, 0))
+    cx, cy = 17 + recoil, 20 + bob
+    paint(img, wing(1, (cx - 3, cy - 4), 118 - bob * 6, 20, 0.36))
+    tail(img, cx - 6, cy + 3, tail_lift)
+    for hip_x, tone, swing, lift in ((cx - 4, 0, back, lift_b), (cx + 3, 4, front, lift_f)):
+        bend = -80 if lift else -swing * 0.5
+        leg, knee, end = limb(tone, (hip_x, cy + 4), swing, 7, bend, 7 - lift * 0.5, 5, 3)
+        foot_y = GROUND - lift
+        leg.poly([(end[0] - 2, foot_y - 2), (end[0] + 6, foot_y - 1), (end[0] + 6, foot_y), (end[0] - 2, foot_y)])
         paint(img, leg)
-        foot_claws(img, round(end[0]) + 1, GROUND)
+        foot_claws(img, round(end[0]) + 2, foot_y)
     body = Part(3, shadow_from=cy + 3)
     body.ellipse((cx, cy), 8, 6)
     body.ellipse((cx + 3, cy - 3), 6, 5)
     paint(img, body)
-    front = wing(2, (cx - 2, cy - 5), 108, 22, 0.4)
-    paint(img, front)
+    paint(img, wing(2, (cx - 2, cy - 5), 108 - bob * 6, 22, 0.4))
+    arm_part, _, _ = limb(4, (cx + 4, cy + 1), arm, 4, 40, 3, 3, 2)          # petit bras qui balance
+    paint(img, arm_part)
     head(img, cx + 9, cy - 7, rx=7, ry=6, snout=10, jaw=jaw, glow=glow)
     return img
 
 
+FRAMES = {"flyer": 4, "jumper": 4, "shooter": 6}
 KINDS = {"flyer": flyer, "jumper": jumper, "shooter": shooter}
 
 
@@ -170,8 +183,8 @@ def main():
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     rows = []
     for name, draw in KINDS.items():
-        sheet = Image.new("RGBA", (W * 4, H), mb.CLEAR)
-        for i in range(4):
+        sheet = Image.new("RGBA", (W * FRAMES[name], H), mb.CLEAR)
+        for i in range(FRAMES[name]):
             sheet.paste(draw(i), (i * W, 0))
         sheet.save(OUT_DIR / f"{name}.png")
         rows.append(sheet)
@@ -183,7 +196,7 @@ def main():
     print("OK", len(KINDS), "gargouilles")
     if "--sheet" in sys.argv:
         target = sys.argv[sys.argv.index("--sheet") + 1]
-        sheet = Image.new("RGBA", (W * 4, H * len(rows)), (150, 160, 170, 255))
+        sheet = Image.new("RGBA", (W * 6, H * len(rows)), (150, 160, 170, 255))
         for i, s in enumerate(rows):
             sheet.alpha_composite(s, (0, i * H))
         sheet.resize((sheet.width * 5, sheet.height * 5), Image.NEAREST).save(target)

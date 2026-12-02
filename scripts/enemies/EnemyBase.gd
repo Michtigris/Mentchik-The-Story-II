@@ -256,7 +256,7 @@ func _update_visuals(is_chasing: bool) -> void:
 		$VisualRoot.scale.x = direction
 		$VisualRoot.position.y = sin(visual_time * 5.5) * 1.5
 	if gargoyle_sprite != null:
-		gargoyle_sprite.frame = clampi(_sprite_frame(), 0, 3)
+		gargoyle_sprite.frame = clampi(_sprite_frame(), 0, gargoyle_sprite.hframes - 1)
 		if hit_flash_timer <= 0.0:
 			gargoyle_sprite.modulate = Color(1, 1, 1, 1)
 	if visual_ref != null:
@@ -361,7 +361,7 @@ func _setup_gargoyle_skin() -> void:
 	gargoyle_sprite = Sprite2D.new()
 	gargoyle_sprite.name = "GargoyleSprite"
 	gargoyle_sprite.texture = load(path)
-	gargoyle_sprite.hframes = 4
+	gargoyle_sprite.hframes = maxi(1, gargoyle_sprite.texture.get_width() / 44)   # bandes d'images de 44 px
 	gargoyle_sprite.centered = true
 	# Dans l'image (44 x 40), le sol est à 17 px sous le centre et le corps un peu à gauche.
 	gargoyle_sprite.scale = Vector2(SPRITE_SCALE, SPRITE_SCALE)

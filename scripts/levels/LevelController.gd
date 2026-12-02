@@ -268,6 +268,7 @@ func _build_fixed_level_layout() -> void:
 	_add_platform(Vector2(4550, floor_top - 150.0), 260.0)
 	_add_platform(Vector2(4200, floor_top - 64.0), 190.0)
 	_add_platform(Vector2(4900, floor_top - 64.0), 190.0)
+	_add_platform(Vector2(4790, floor_top - 112.0), 160.0)    # marche de droite : sol -> basse -> celle-ci -> haute
 
 	_add_breakable_wall(Vector2(700, floor_top - 16.0))  # caisse un peu en avant de la ligne du sol
 	_add_breakable_wall(Vector2(2800, floor_top - 16.0))  # caisse un peu en avant de la ligne du sol

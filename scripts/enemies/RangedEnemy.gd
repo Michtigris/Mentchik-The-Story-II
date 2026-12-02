@@ -19,14 +19,14 @@ var shoot_anim_timer := 0.0      # gueule ouverte après un tir
 func _sprite_kind() -> String:
 	return "shooter"
 
-## Marche (2 images) ; la gueule s'entrouvre juste avant le tir, puis s'ouvre en grand et rougeoie.
+## Marche : 4 images (grandes enjambées). La gueule s'entrouvre juste avant le tir (4), puis s'ouvre en grand (5).
 func _sprite_frame() -> int:
 	if shoot_anim_timer > 0.0:
-		return 3 if shoot_anim_timer > 0.1 else 2
+		return 5 if shoot_anim_timer > 0.1 else 4
 	var about_to_fire := fire_timer < 0.22 and (state == EnemyState.CHASE or state == EnemyState.ATTACK)
 	if about_to_fire:
-		return 2
-	return int(floor(visual_time * 6.0)) % 2 if absf(velocity.x) > 5.0 else 0
+		return 4
+	return int(floor(visual_time * 9.0)) % 4 if absf(velocity.x) > 5.0 else 4
 
 func _chase_player(player: Node2D) -> void:
 	if not prefers_distance_combat:
