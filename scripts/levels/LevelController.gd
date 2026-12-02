@@ -446,7 +446,7 @@ func _add_pedestal(x: float, width: float, height: float, floor_top: float, soli
 func _add_wall_art(body: Node2D, width: float, height: float, px_scale: float) -> void:
 	var back := roundi(PEDESTAL_BACK / px_scale)
 	var front := roundi(PEDESTAL_DEPTH / px_scale)
-	var art: Array = StoneWallArt.build(roundi(width / px_scale), roundi((height + WALL_TOP_OFFSET) / px_scale), back, front, bridge_style())
+	var art: Array = StoneWallArt.build(roundi(width / px_scale), roundi((height + WALL_TOP_OFFSET) / px_scale) + 1, back, front, bridge_style())
 	var walk_shift := float(StoneWallArt.skew_at(back, back + front))     # à la ligne où l'on marche, le dessin colle à la collision
 	for i in art.size():
 		var sprite := Sprite2D.new()

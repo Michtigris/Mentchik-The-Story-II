@@ -9,6 +9,9 @@ const PALETTES := [
 	[Color8(8, 10, 14), Color8(26, 38, 48), Color8(50, 70, 86), Color8(74, 100, 118), Color8(98, 128, 146), Color8(134, 166, 180), Color8(186, 214, 222)],
 ]
 
+const COURSE := 8                # hauteur d'une assise
+const BRICK := 16                # longueur d'une pierre
+
 static var cache := {}
 
 ## Décalage vers la droite de la ligne `row` du dessus (0 = le fond) : un pixel toutes les deux lignes.
@@ -50,41 +53,48 @@ static func build(w: int, h: int, back: int, front: int, style: int) -> Array:
 				tone = 4
 			top.set_pixel(offset + i, row, pal[tone])
 
-	# Le flanc droit, dans l'ombre : il remonte vers le fond.
+	# Le flanc droit, à peine dans l'ombre : les mêmes assises que la face avant, qui fuient vers le fond.
 	for j in skew:
 		var x := w + j
 		var first := maxi(0, depth - 2 * (j + 1))
 		var last := first + h + 1
 		for y in range(first, last + 1):
-			var tone := 2
+			var local := y - first - 2                    # la même hauteur que `ly` sur la face avant
+			var course := maxi(local, 0) / COURSE
+			var tone := 3
 			if y >= last - 1 or j == skew - 1:
 				tone = 0
 			elif y == first:
-				tone = 3
-			elif y - first == (h >> 1) + 1:
-				tone = 1                                  # une assise, à mi-hauteur
+				tone = 4                                  # l'arête du haut
+			elif local >= h - 5:
+				tone = 2                                  # le socle
+			elif local > 0 and local % COURSE <= 1:
+				tone = 2                                  # joint d'assise (deux lignes : il monte de deux par colonne)
+			elif j == (skew >> 1) + (2 if course % 2 == 0 else -2):
+				tone = 2                                  # joint debout, décalé d'une assise à l'autre
 			top.set_pixel(x, mini(y, depth + h - 1), pal[tone])
 
-	# La face avant : assises de pierre de taille, un bandeau en haut, un socle en bas.
+	# La face avant : grosses pierres de taille comme le mur du pont, un bandeau en haut, un socle en bas.
 	for ly in h:
-		var course := ly / 5
+		var course := ly / COURSE
+		var shift := (course % 2) * (BRICK >> 1)
 		for i in w:
 			var tone := 4
-			var brick := (i + (course % 2) * 5) / 10
+			var brick := (i + shift) / BRICK
 			if ly == 0 or ly == h - 1 or i == 0 or i == w - 1:
 				tone = 0
 			elif ly == 1:
 				tone = 5                                  # bandeau sous le dessus
-			elif ly == 2:
-				tone = 2                                  # son ombre
 			elif ly >= h - 4:
 				tone = 2 if ly == h - 4 else 3            # le socle
-			elif ly % 5 == 2 or (i + (course % 2) * 5) % 10 == 0:
+			elif ly % COURSE == 0 or (i + shift) % BRICK == 0:
 				tone = 2                                  # joints
-			elif i == 1:
-				tone = 5                                  # arête gauche éclairée
+			elif ly % COURSE == 1 or i == 1:
+				tone = 5                                  # le haut de chaque pierre et l'arête gauche, éclairés
 			elif hash(Vector2i(brick, course) + Vector2i(w, h)) % 3 == 0:
 				tone = 3                                  # une pierre plus sombre de temps en temps
+			elif hash(Vector3i(i, ly, w)) % 23 == 0:
+				tone = 3                                  # grain
 			face.set_pixel(i, depth + ly, pal[tone])
 
 	var result := [ImageTexture.create_from_image(top), ImageTexture.create_from_image(face)]
