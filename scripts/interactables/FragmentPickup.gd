@@ -10,8 +10,8 @@ var pickup_delay := 0.0  # secondes avant de pouvoir le ramasser (laisse voir l'
 func _ready() -> void:
 	visual.visible = false
 	gem_sprite = Sprite2D.new()
-	gem_sprite.texture = load("res://img/fx/gem.png")
-	gem_sprite.scale = Vector2(2.64, 2.64)
+	gem_sprite.texture = load("res://img/shard.png")
+	gem_sprite.scale = Vector2(1.0, 1.0)
 	gem_sprite.modulate = Color(1.0, 0.92, 0.55)
 	add_child(gem_sprite)
 	for i in range(3):

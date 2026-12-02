@@ -46,6 +46,7 @@ func _ready() -> void:
 	if $EquipmentUI.has_signal("panel_visibility_changed"):
 		$EquipmentUI.panel_visibility_changed.connect(_on_equipment_panel_visibility_changed)
 	_ensure_default_ui_input()
+	_setup_audio_buses()
 	_load_volume_settings()
 	_apply_theme()
 	_setup_menu_background()
@@ -59,6 +60,30 @@ func _ready() -> void:
 	call_deferred("_release_menu_focus")
 	call_deferred("_offer_tutorial")
 
+
+## Deux bus : la musique d'un côté, tous les autres sons (où qu'ils soient créés dans le jeu) de l'autre.
+func _setup_audio_buses() -> void:
+	for bus_name in ["Music", "SFX"]:
+		if AudioServer.get_bus_index(bus_name) < 0:
+			AudioServer.add_bus()
+			AudioServer.set_bus_name(AudioServer.bus_count - 1, bus_name)
+	menu_music.bus = &"Music"
+	level_music.bus = &"Music"
+	if not get_tree().node_added.is_connected(_route_sound):
+		get_tree().node_added.connect(_route_sound)
+	for node in get_tree().root.find_children("*", "", true, false):
+		_route_sound(node)
+
+func _route_sound(node: Node) -> void:
+	if (node is AudioStreamPlayer or node is AudioStreamPlayer2D) and node.bus == &"Master":
+		node.bus = &"SFX"
+
+func _set_bus_volume(bus_name: String, linear: float) -> void:
+	var index := AudioServer.get_bus_index(bus_name)
+	if index < 0:
+		return
+	AudioServer.set_bus_volume_db(index, linear_to_db(maxf(0.001, linear)))
+	AudioServer.set_bus_mute(index, linear <= 0.005)
 
 func _ensure_default_ui_input() -> void:
 	if not InputMap.has_action("ui_accept"):
@@ -745,7 +770,7 @@ func _style_menu_button(btn: Button) -> void:
 	var gems: Array = []
 	for side in [0.0, 1.0]:
 		var gem := TextureRect.new()
-		gem.texture = load("res://img/fx/gem.png")
+		gem.texture = load("res://img/shard.png")
 		gem.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		gem.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		gem.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -941,19 +966,19 @@ func _play_ui_click(pitch: float) -> void:
 
 func _set_music_volume(value: float) -> void:
 	music_volume_linear = clampf(value, 0.0, 1.0)
-	var db := linear_to_db(maxf(0.001, music_volume_linear))
-	menu_music.volume_db = db
-	level_music.volume_db = db - 1.2
+	_set_bus_volume("Music", music_volume_linear)
+	menu_music.volume_db = 0.0
+	level_music.volume_db = -1.2
 	_save_volume_settings()
 	if menu_ui_layer.visible:
 		_refresh_hub_text()
 
 func _set_sfx_volume(value: float) -> void:
 	sfx_volume_linear = clampf(value, 0.0, 1.0)
-	var db := linear_to_db(maxf(0.001, sfx_volume_linear))
-	ui_click_sfx.volume_db = db
-	transition_sfx.volume_db = db
-	$EquipmentUI.set_sfx_volume_linear(sfx_volume_linear)
+	_set_bus_volume("SFX", sfx_volume_linear)
+	ui_click_sfx.volume_db = 0.0
+	transition_sfx.volume_db = 0.0
+	$EquipmentUI.set_sfx_volume_linear(1.0)
 	_save_volume_settings()
 	if menu_ui_layer.visible:
 		_refresh_hub_text()

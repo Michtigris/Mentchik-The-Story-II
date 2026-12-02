@@ -191,6 +191,13 @@ const FX := {
 	 "fps": 14,
 	 "loop": false
 	},
+	"vent_flame": {
+	 "w": 24,
+	 "h": 50,
+	 "frames": 6,
+	 "fps": 12,
+	 "loop": true
+	},
 	"wisp": {
 	 "w": 8,
 	 "h": 14,

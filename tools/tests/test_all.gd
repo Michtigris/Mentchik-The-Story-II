@@ -61,6 +61,7 @@ func _ready() -> void:
 	await test_random_corridor()
 	await test_shot_blockers()
 	await test_restart_prompt()
+	await test_enemy_obstacles()
 	await test_tutorial()
 	GameState.reset_for_new_adventure()
 	print("")
@@ -277,6 +278,88 @@ func test_shot_blockers() -> void:
 	p.snap_camera()
 	await frames(3)
 	check(p._shot_blocked(Vector2(310.0, floor_top - 21.0)), "un bloc entre le joueur et sa cible : le coup ne passe pas")
+	main._return_to_hub()
+	await frames(4)
+
+func _blocker_at(x: float) -> Node2D:
+	for node in get_tree().get_nodes_in_group("shot_blocker"):
+		if absf(node.global_position.x - x) < 1.0 and not node.is_queued_for_deletion():
+			return node
+	return null
+
+func test_enemy_obstacles() -> void:
+	section("Ennemis : socle infranchissable, caisse demolie en 2,5 s, feu evite et qui brule ; volume des effets")
+	GameState.reset_for_new_adventure()
+	GameState.dev_infinite_health = true
+	main._start_level("niveau_1")
+	await frames(8)
+	var level: Node = main.current_level
+	var p: Node = get_tree().get_nodes_in_group("player")[0]
+	var floor_top: float = level.get_node("Ground").global_position.y - 40.0
+	for enemy in get_tree().get_nodes_in_group("enemy"):
+		if enemy.get_parent() == level:
+			enemy.queue_free()
+	for node in get_tree().get_nodes_in_group("shot_blocker"):      # le trace fixe a ses propres blocs par ici
+		if node.global_position.x > 850.0 and node.global_position.x < 1420.0:
+			node.free()
+	await frames(2)
+	p.global_position = Vector2(1380.0, floor_top - 21.0)
+	p.snap_camera()
+	var e: Node = level._spawn_enemy(load("res://scenes/enemies/ShadowEnemy.tscn"), Vector2(1100.0, floor_top - 21.0))
+	level._add_pedestal(1240.0, 72.0, 70.0, floor_top)
+	await frames(4)
+	e.aggro_lock_timer = 0.0
+	await wait(1.2)
+	check(e.path_walled and e.state == 0 and e.global_position.x < 1240.0, "un socle entre lui et le joueur : l'ennemi ne vient pas")
+	_blocker_at(1240.0).free()
+	level._add_breakable_wall(Vector2(1240.0, floor_top - 16.0))
+	var crate := _blocker_at(1240.0)
+	await wait(1.4)
+	check(is_instance_valid(crate) and not e.path_walled and e.path_crate == crate and e.state >= 2, "une caisse entre eux : il vient quand meme, la caisse tient encore")
+	await wait(3.2)
+	check(not is_instance_valid(crate), "la caisse est demolie apres 2,5 s de coups")
+	# Feu : 0,25 toutes les 0,5 s, sans rien afficher.
+	for v in get_tree().get_nodes_in_group("flame_vent"):
+		v.free()
+	level._add_flame_vent(1000.0, floor_top, 0.0)
+	var vent: Node = null
+	for v in get_tree().get_nodes_in_group("flame_vent"):
+		if absf(v.global_position.x - 1000.0) < 1.0:
+			vent = v
+	if is_instance_valid(e):
+		e.free()
+	p.global_position = Vector2(800.0, floor_top - 21.0)
+	p.snap_camera()
+	e = level._spawn_enemy(load("res://scenes/enemies/ShadowEnemy.tscn"), Vector2(1000.0, floor_top - 21.0))
+	await frames(3)
+	e.aggro_lock_timer = 0.0
+	var before: int = e.health
+	for i in 3:
+		vent._burn_enemies()
+	check(e.health == before, "trois brulures : pas encore un point de vie")
+	vent._burn_enemies()
+	check(e.health == before - 1, "quatre brulures de 0,25 : un point de vie en moins")
+	# Il attend devant la bouche allumee, puis traverse quand elle s'eteint.
+	p.global_position = Vector2(800.0, floor_top - 21.0)
+	p.snap_camera()
+	e.global_position.x = 1100.0
+	for i in 70:
+		vent.time = 3.2
+		await frames(1)
+	check(e.global_position.x > 1040.0, "bouche a feu allumee : l'ennemi attend devant (x = %d)" % int(e.global_position.x))
+	vent.time = 0.1
+	await wait(1.7)
+	check(e.global_position.x < 990.0, "bouche eteinte : il traverse (x = %d)" % int(e.global_position.x))
+	# Volume : tous les bruitages passent par le bus des effets.
+	var probe := AudioStreamPlayer.new()
+	level.add_child(probe)
+	check(probe.bus == &"SFX", "un son cree n'importe ou part sur le bus des effets")
+	var old_volume: float = main.sfx_volume_linear
+	main._set_sfx_volume(0.0)
+	check(AudioServer.is_bus_mute(AudioServer.get_bus_index("SFX")), "effets a zero : le bus est muet")
+	main._set_sfx_volume(0.5)
+	check(not AudioServer.is_bus_mute(AudioServer.get_bus_index("SFX")) and main.menu_music.bus == &"Music", "effets remis : le son revient ; la musique a son bus")
+	main._set_sfx_volume(old_volume)
 	main._return_to_hub()
 	await frames(4)
 
@@ -981,6 +1064,7 @@ func test_level_recap() -> void:
 	ui._press("replay")
 	check(got["replay"] == 0, "aucun bouton ne repond pendant la premiere demi-seconde")
 	await wait(0.7)
+	ui.opened_at_ms -= 1000                      # le delai est en temps reel : on ne depend pas de la vitesse de la machine
 	ui._press("replay")
 	check(got["replay"] == 0 and ui.replay_armed, "refaire demande une confirmation")
 	ui._press("replay")

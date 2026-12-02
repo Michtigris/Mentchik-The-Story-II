@@ -46,6 +46,11 @@ var visual_time := 0.0
 var hit_flash_timer := 0.0
 var aggro_lock_timer := 0.0
 var turn_timer := 0.0
+const CRATE_BREAK_TIME := 2.5    # une caisse sur le chemin : l'ennemi la démolit
+var path_walled := false         # un socle le sépare du joueur : il ne peut pas l'atteindre, il ne vient pas
+var path_crate: Node2D           # la caisse la plus proche entre lui et le joueur
+var crate_timer := 0.0
+var burn_damage := 0.0           # brûlures cumulées (les bouches à feu), 1 = un point de vie
 
 func _ready() -> void:
 	add_to_group("enemy")
@@ -75,12 +80,15 @@ func _physics_process(delta: float) -> void:
 	turn_timer = maxf(0.0, turn_timer - scaled_delta)
 	if not is_on_floor():
 		velocity.y += 980.0 * scaled_delta
+	_scan_path(player)
 	if aggro_lock_timer > 0.0:
 		state = EnemyState.PATROL
 	else:
 		_update_state_machine(player)
 	if hit_stun_timer <= 0.0:
 		_apply_state_movement(player)
+		_update_crate_break(scaled_delta)
+		_avoid_fire()
 	_custom_behavior(scaled_delta, player)
 	velocity.x *= time_scale
 	_update_visuals(state == EnemyState.CHASE or state == EnemyState.ATTACK)
@@ -123,6 +131,67 @@ func apply_hit(power_id: int, force_kill: bool = false) -> bool:
 		queue_free()
 		return true
 	return false
+
+## Ce qui barre le chemin jusqu'au joueur, au niveau du sol : un socle (infranchissable) ou une caisse (cassable).
+func _scan_path(player: Node2D) -> void:
+	path_walled = false
+	path_crate = null
+	if player == null:
+		return
+	var lo := minf(global_position.x, player.global_position.x)
+	var hi := maxf(global_position.x, player.global_position.x)
+	for node in get_tree().get_nodes_in_group("shot_blocker"):
+		if not (node is Node2D) or node.is_queued_for_deletion():
+			continue
+		var at: Vector2 = node.global_position
+		if at.x <= lo or at.x >= hi or at.y > global_position.y + 40.0 or at.y < global_position.y - 200.0:
+			continue
+		if not node.is_in_group("crate"):
+			path_walled = true
+		elif path_crate == null or absf(at.x - global_position.x) < absf(path_crate.global_position.x - global_position.x):
+			path_crate = node
+
+## Collé à une caisse pendant qu'il poursuit le joueur : elle cède au bout de 2,5 s.
+func _update_crate_break(delta: float) -> void:
+	var chasing := state == EnemyState.CHASE or state == EnemyState.ATTACK
+	var crate := path_crate
+	if not chasing or crate == null or absf(crate.global_position.x - global_position.x) > 64.0 or absf(crate.global_position.y - global_position.y) > 70.0:
+		crate_timer = 0.0
+		return
+	crate_timer += delta
+	var visual := crate.get_node_or_null("Visual") as Sprite2D
+	if visual != null:
+		visual.offset = Vector2(randf_range(-0.7, 0.7), 0.0)      # elle tremble sous les coups
+	if crate_timer >= CRATE_BREAK_TIME:
+		crate_timer = 0.0
+		PixelFx.spawn(get_parent(), "puff", crate.global_position + Vector2(0, -8))
+		PixelFx.spawn(get_parent(), "rock_break", crate.global_position + Vector2(0, -8))
+		crate.remove_from_group("shot_blocker")
+		crate.queue_free()
+
+## Bouche à feu allumée (ou qui va l'être) : on attend devant ; si on est dedans, on en sort au plus court.
+func _avoid_fire() -> void:
+	for vent in get_tree().get_nodes_in_group("flame_vent"):
+		if not vent.is_dangerous():
+			continue
+		var dy: float = vent.global_position.y - global_position.y
+		if dy < -30.0 or dy > 150.0:
+			continue
+		var dx: float = vent.global_position.x - global_position.x
+		if absf(dx) < 46.0:
+			velocity.x = (-1.0 if dx > 0.0 else 1.0) * chase_speed
+		elif absf(dx) < 100.0 and velocity.x * dx > 0.0:
+			velocity.x = 0.0
+
+## Brûlure : rien ne s'affiche, la vie baisse (les fractions se cumulent).
+func take_burn(amount: float) -> void:
+	burn_damage += amount
+	while burn_damage >= 1.0:
+		burn_damage -= 1.0
+		health -= 1
+	if health <= 0:
+		set_meta("boss_shield", 0)
+		apply_hit(-1, true)
 
 func _is_weak_to(_power_id: int) -> bool:
 	return false
@@ -197,7 +266,7 @@ func _has_aggro_slot(player: Node2D) -> bool:
 		var enemy := enemy_node as EnemyBase
 		if enemy == null:
 			continue
-		if not enemy._can_engage(player):
+		if enemy.path_walled or not enemy._can_engage(player):
 			continue
 		if not enemy._is_passed_by(player) and player.global_position.distance_to(enemy.global_position) > enemy.aggro_detection_range:
 			continue
@@ -290,7 +359,7 @@ func _update_state_machine(player: Node2D) -> void:
 	var can_see := false
 	if player != null:
 		var has_slot := _has_aggro_slot(player)
-		can_see = has_slot and _can_engage(player) and (_is_passed_by(player) or _can_see_player(player) or _is_player_within_aggro_range(player))
+		can_see = has_slot and not path_walled and _can_engage(player) and (_is_passed_by(player) or _can_see_player(player) or _is_player_within_aggro_range(player))
 	match state:
 		EnemyState.PATROL:
 			if can_see:

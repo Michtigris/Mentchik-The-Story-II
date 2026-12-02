@@ -80,7 +80,7 @@ func _ready() -> void:
 		gem_row.add_theme_constant_override("separation", 12)
 		box.add_child(gem_row)
 		var icon := TextureRect.new()
-		icon.texture = load("res://img/fx/gem.png")
+		icon.texture = load("res://img/shard.png")
 		icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		icon.custom_minimum_size = Vector2(40, 40)
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -95,7 +95,7 @@ func _ready() -> void:
 	grid.add_theme_constant_override("h_separation", 26)
 	grid.add_theme_constant_override("v_separation", 6)
 	box.add_child(grid)
-	_stat_row(grid, "Ennemis", int(data.get("kills", 0)), "%d", "total %d" % int(data.get("total_kills", 0)), 0.2)
+	_stat_row(grid, "Ennemis tués", int(data.get("kills", 0)), "%d", "total %d" % int(data.get("total_kills", 0)), 0.2)
 	_stat_row(grid, "Score", int(data.get("score_gain", 0)), "%+d", "total %d" % int(data.get("total_score", 0)), 0.45)
 	var seconds := int(round(float(data.get("time", 0.0))))
 	_stat_row(grid, "Temps", -1, "%d:%02d" % [seconds / 60, seconds % 60], "", 0.0)

@@ -53,6 +53,8 @@ var flash: ColorRect
 var fade: ColorRect
 var prompt: Control
 var sfx: AudioStreamPlayer
+var music: AudioStreamPlayer
+var sounds: Array = []                    # bruitages en cours (plusieurs à la fois)
 
 var clock := 0.0
 var cues: Array = []                      # [instant, action]
@@ -95,6 +97,12 @@ func _ready() -> void:
 	add_child(fade)
 	sfx = AudioStreamPlayer.new()
 	add_child(sfx)
+	music = AudioStreamPlayer.new()
+	music.stream = AudioSynth.make_intro_music()
+	if AudioServer.get_bus_index("Music") >= 0:
+		music.bus = &"Music"
+	add_child(music)
+	music.play()
 	_build_prompt()
 	cues = [
 		[0.0, _shot_city],
@@ -113,6 +121,25 @@ func _ready() -> void:
 		[37.0, _shot_hero_wink],
 		[39.5, _end],
 	]
+	# Bruitages calés sur l'image : [instant, son, hauteur, volume]
+	var S := AudioSynth
+	for cue in [
+			[0.3, S.make_bell_sfx(), 1.0, -9.0], [2.6, S.make_bell_sfx(), 1.0, -11.0], [4.7, S.make_bell_sfx(), 1.0, -13.0],
+			[0.9, S.make_chirp_sfx(), 1.0, -12.0], [1.8, S.make_chirp_sfx(), 1.25, -14.0], [3.5, S.make_chirp_sfx(), 0.9, -12.0], [4.3, S.make_chirp_sfx(), 1.15, -14.0],
+			[5.55, S.make_portal_sfx(), 1.0, -3.0], [7.05, S.make_dash_sfx(), 0.5, -4.0],
+			[8.55, S.make_laugh_sfx(), 1.0, -2.0], [15.05, S.make_roar_sfx(), 1.0, -1.0], [16.4, S.make_roar_sfx(), 0.8, -3.0],
+			[17.62, S.make_glass_sfx(), 1.0, 0.0], [17.9, S.make_glass_sfx(), 0.8, -5.0],
+			[19.25, S.make_roar_sfx(), 0.6, -2.0], [20.2, S.make_glass_sfx(), 1.2, -8.0], [21.4, S.make_explosion_sfx(), 0.4, -6.0],
+			[30.5, S.make_land_sfx(), 0.9, -4.0], [31.0, S.make_land_sfx(), 1.0, -4.0], [31.5, S.make_land_sfx(), 0.9, -4.0], [32.0, S.make_land_sfx(), 1.0, -4.0],
+			[35.05, S.make_sword_throw_sfx(), 0.7, -5.0]]:
+		cues.append([cue[0], _play_sound.bind(cue[1], cue[2], cue[3])])
+	for i in 9:                               # un rayon par gemme, de plus en plus aigu
+		cues.append([10.62 + i * 0.36, _play_sound.bind(S.make_ray_sfx(), 0.8 + i * 0.07, -6.0)])
+	for i in 9:                               # les gargouilles arrivent
+		cues.append([23.6 + i * 0.7, _play_sound.bind(S.make_wing_sfx(), 0.8 + (i % 3) * 0.15, -4.0)])
+		if i % 2 == 1:
+			cues.append([23.9 + i * 0.7, _play_sound.bind(S.make_enemy_death_sfx(), 0.5, -9.0)])
+	cues.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
 
 # ------------------------------------------------------------------ outils
 
@@ -122,10 +149,16 @@ func _tw() -> Tween:
 	return tween
 
 func _play_sound(stream: AudioStream, pitch: float = 1.0, volume_db: float = -6.0) -> void:
-	sfx.stream = stream
-	sfx.pitch_scale = pitch
-	sfx.volume_db = volume_db
-	sfx.play()
+	var player := AudioStreamPlayer.new()     # un lecteur par son : ils se superposent
+	player.stream = stream
+	player.pitch_scale = pitch
+	player.volume_db = volume_db
+	add_child(player)
+	player.play()
+	sounds.append(player)
+	player.finished.connect(func() -> void:
+		sounds.erase(player)
+		player.queue_free())
 
 func _shake(strength: float, duration: float) -> void:
 	shake_strength = strength
@@ -682,6 +715,7 @@ func _end() -> void:
 	_hide_prompt()
 	var tween := create_tween()      # lié à la cinématique elle-même : il joue même si le décor est en pause
 	tween.tween_property(fade, "color:a", 1.0, 0.35)
+	tween.parallel().tween_property(music, "volume_db", -50.0, 0.35)
 	tween.tween_callback(func() -> void: finished.emit())
 
 # ------------------------------------------------------------------ déroulement
@@ -765,7 +799,9 @@ func _show_prompt() -> void:
 	for tween in tweens:
 		if tween != null and tween.is_valid():
 			tween.pause()
-	sfx.stream_paused = true
+	music.stream_paused = true
+	for player in sounds:
+		player.stream_paused = true
 
 func _hide_prompt() -> void:
 	asking = false
@@ -774,7 +810,9 @@ func _hide_prompt() -> void:
 	for tween in tweens:
 		if tween != null and tween.is_valid():
 			tween.play()
-	sfx.stream_paused = false
+	music.stream_paused = false
+	for player in sounds:
+		player.stream_paused = false
 
 func _input(event: InputEvent) -> void:
 	if ended:

@@ -176,12 +176,19 @@ def paste_bottom(scene, layer, x, base_y):
     scene.alpha_composite(layer, (int(x), int(base_y - layer.height + 1)))
 
 
-def rosace_small(d, cx, cy, r, broken):
-    """Petite rose : remplage de pierre, deux couronnes de verres de couleur, cœur doré."""
+def rosace_small(d, cx, cy, r, broken, plain=None):
+    """Petite rose. `plain` (une couleur) : verre sans couleur, simple remplage de pierre.
+    Sinon c'est LE vitrail : plein de couleurs, sans plomb noir."""
     d.ellipse([cx - r - 2, cy - r - 2, cx + r + 2, cy + r + 2], fill=(60, 52, 56, 255))
     d.ellipse([cx - r - 1, cy - r - 1, cx + r + 1, cy + r + 1], fill=(124, 112, 104, 255))
-    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(8, 8, 14, 255) if broken else LEAD)
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(8, 8, 14, 255) if broken else (plain if plain else (255, 200, 70, 255)))
     if broken:
+        return
+    if plain:
+        stone = (124, 112, 104, 255)
+        d.line([(cx - r, cy), (cx + r, cy)], fill=stone)
+        d.line([(cx, cy - r), (cx, cy + r)], fill=stone)
+        d.point((cx, cy), fill=(60, 52, 56, 255))
         return
     for y in range(cy - r, cy + r + 1):
         for x in range(cx - r, cx + r + 1):
@@ -189,17 +196,12 @@ def rosace_small(d, cx, cy, r, broken):
             if dist > r - 0.3:
                 continue
             a = (math.atan2(y - cy, x - cx) + math.tau) % math.tau
-            if dist < 1.2:
-                col = (255, 244, 190)
-            elif dist < 2.2:
-                continue                                           # plomb
-            elif dist < r * 0.62:
-                col = GEM_COLORS[int(a / math.tau * 8) * 2 % 8]
-            elif dist < r * 0.62 + 0.9:
-                continue                                           # plomb
+            if dist < 1.6:
+                col = (255, 248, 210)
+            elif dist < r * 0.58:
+                col = GEM_COLORS[(int(a / math.tau * 8 + 0.5) * 3) % 8]
             else:
-                k = int(a / math.tau * 12)
-                col = GEM_COLORS[(k * 5 + 1) % 8]
+                col = GEM_COLORS[(int(a / math.tau * 12) * 5 + 1) % 8]
             d.point((x, y), fill=rgba(col))
 
 
@@ -220,8 +222,7 @@ def cathedral(P, ruined=False):
     base = h - 1
 
     def glass(x, y, k):
-        if not ruined:
-            px[x, y] = rgba(GEM_COLORS[k % 8])
+        pass                                # seuls le grand vitrail est en couleur
 
     def lancet(x, y0, y1, wd, k=0, lit=True):
         """Baie en ogive : `wd` pixels de large, pointe en haut, quelques verres de couleur."""
@@ -377,7 +378,7 @@ def cathedral(P, ruined=False):
         d.rectangle([ex, 54, ex + 2, 62], fill=s[0], outline=out)
         d.polygon([(ex, 54), (ex + 1, 48), (ex + 2, 54)], fill=s[1], outline=out)
     d.line([(t0 + 1, 63), (t1 - 4, 63)], fill=s[1])
-    rosace_small(d, tc, 74, 6, ruined)
+    rosace_small(d, tc, 74, 6, ruined, plain=win)
     for k, lx in enumerate(range(t0 + 4, t1 - 4, 4)):                          # cinq lancettes sous la rose
         lancet(lx, 85, 95, 2, k * 2)
     d.line([(t0 + 1, 97), (t1 - 1, 97)], fill=s[3])
@@ -623,9 +624,8 @@ def cathedral_close(ruined):
         d.rectangle([x, 162, x + 24, 180], fill=rgba(P["window"]), outline=out)
         d.pieslice([x, 150, x + 24, 174], 180, 360, fill=rgba(P["window"]), outline=out)
         d.line([(x + 1, 162), (x + 23, 162)], fill=rgba(P["window"]))
-        if not ruined:
-            for k in range(3):
-                d.rectangle([x + 3 + k * 7, 165, x + 7 + k * 7, 179], fill=rgba(GEM_COLORS[(x + k) % 9]))
+        for k in (1, 2):                                          # meneaux de pierre, verre sans couleur
+            d.line([(x + k * 8, 160), (x + k * 8, 179)], fill=rgba(s[2]))
     # tours
     for x in (56, 224):
         d.rectangle([x, 0, x + 40, 180], fill=rgba(s[0]), outline=out)
@@ -861,6 +861,7 @@ def rosace(size=104, broken=False):
     c = size / 2 - 0.5
     R = size / 2 - 1
     stone, stone_dark = (176, 168, 150, 255), (112, 104, 94, 255)
+    LEAD = (70, 52, 110, 255)                                      # plomb violet sombre, pas noir
     rnd = random.Random(4)
     for y in range(size):
         for x in range(size):
@@ -890,10 +891,14 @@ def rosace(size=104, broken=False):
                 if md < 0.085:
                     base = GEM_COLORS[(sector * 2 + 3) % 9] if md > 0.035 else (255, 244, 200)
                     col = tuple(int(v * shade) for v in base) + (255,)
-                elif md < 0.108:
+                elif md < 0.1:
                     col = LEAD
-                else:
-                    col = stone if (dist > 0.73) else stone_dark
+                elif dist < 0.715:
+                    col = LEAD
+                else:                                              # fond de la couronne : verre bleu et rubis
+                    base = GLASS_BLUE
+                    base = tuple(min(255, int(v * 1.35 + 20)) for v in base)
+                    col = tuple(int(v * shade) for v in base) + (255,)
             elif dist > 0.22:                                      # pétales
                 t = (dist - 0.22) / 0.48
                 half = 0.44 * math.sin(math.pi * min(1.0, t * 0.92 + 0.08)) ** 0.6
@@ -902,13 +907,14 @@ def rosace(size=104, broken=False):
                     if abs(u) < half * 0.35 and 0.25 < t < 0.8:
                         base = tuple(min(255, int(v * 1.25 + 30)) for v in base)   # cœur plus clair
                     col = tuple(int(v * shade) for v in base) + (255,)
-                elif abs(u) < half + 0.03:
+                elif abs(u) < half - 0.02:
                     col = LEAD
                 else:
-                    base = GLASS_BLUE if (sector + int(t * 3)) % 2 else GLASS_RUBY
-                    col = tuple(int(v * shade * 0.8) for v in base) + (255,)
+                    base = GLASS_RUBY if t < 0.62 else GLASS_BLUE
+                    base = tuple(min(255, int(v * 1.35 + 20)) for v in base)
+                    col = tuple(int(v * shade) for v in base) + (255,)
             elif dist > 0.17:
-                col = LEAD
+                col = (214, 130, 30, 255)
             else:                                                  # médaillon central : étoile d'or
                 star = math.cos(ang * math.tau * 8) * 0.05 + 0.1
                 col = (255, 244, 200, 255) if dist < star else tuple(int(v * shade) for v in (255, 196, 60)) + (255,)

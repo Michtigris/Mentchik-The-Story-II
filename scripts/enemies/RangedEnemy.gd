@@ -29,7 +29,7 @@ func _sprite_frame() -> int:
 	return int(floor(visual_time * 9.0)) % 4 if absf(velocity.x) > 5.0 else 4
 
 func _chase_player(player: Node2D) -> void:
-	if not prefers_distance_combat:
+	if not prefers_distance_combat or path_crate != null:     # une caisse gêne le tir : il va la casser
 		super._chase_player(player)
 		return
 	var dx := player.global_position.x - global_position.x

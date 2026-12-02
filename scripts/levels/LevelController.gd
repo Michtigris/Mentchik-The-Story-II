@@ -602,6 +602,7 @@ func _add_boundary_wall(x_pos: float) -> void:
 func _add_breakable_wall(pos: Vector2) -> void:
 	var wall := breakable_wall_scene.instantiate()
 	wall.add_to_group("shot_blocker")
+	wall.add_to_group("crate")        # les ennemis peuvent la démolir
 	wall.position = pos
 	add_child(wall)
 
@@ -1164,18 +1165,18 @@ func _play_gem_animation(gem_id: int) -> void:
 		rays.add_child(beam)
 		tween.tween_property(beam, "scale:x", 0.95 if i % 2 == 0 else 0.6, 0.45).set_delay(0.4)
 	var gem := Sprite2D.new()
-	gem.texture = load("res://img/fx/gem.png")
-	gem.scale = Vector2(2.64, 2.64)
+	gem.texture = load("res://img/shard.png")
+	gem.scale = Vector2(1.0, 1.0)
 	gem.modulate = color.lightened(0.15)
 	root.add_child(gem)
 	var top := Vector2(0, -84)
 	tween.tween_property(gem, "position", top, 0.55).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tween.tween_property(gem, "scale", Vector2(6.6, 6.6), 0.55).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(gem, "scale", Vector2(2.4, 2.4), 0.55).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tween.tween_property(rays, "position", top, 0.55).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tween.tween_property(rays, "rotation", TAU * 0.5, 1.75)
 	# Absorption : la gemme redescend dans Mentchik, anneau et étincelles.
 	tween.tween_property(gem, "position", Vector2(0, 0), 0.22).set_delay(1.3).set_ease(Tween.EASE_IN)
-	tween.tween_property(gem, "scale", Vector2(0.4, 0.4), 0.22).set_delay(1.3).set_ease(Tween.EASE_IN)
+	tween.tween_property(gem, "scale", Vector2(0.15, 0.15), 0.22).set_delay(1.3).set_ease(Tween.EASE_IN)
 	tween.tween_property(rays, "modulate:a", 0.0, 0.2).set_delay(1.3)
 	tween.tween_callback(_gem_absorbed.bind(root.position, color)).set_delay(1.52)
 	tween.tween_interval(1.75)
@@ -1211,8 +1212,8 @@ func _update_hud(hp: int, max_hp: int) -> void:
 ## Bandeau du haut : une icône et un chiffre pour le niveau, le temps, les morts et le score.
 func _build_hud_stats() -> void:
 	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 6)
+	row.alignment = BoxContainer.ALIGNMENT_BEGIN
+	row.add_theme_constant_override("separation", 3)
 	progress_text_label.get_parent().add_child(row)
 	progress_text_label.get_parent().move_child(row, progress_text_label.get_index() + 1)
 	for key in ["level", "time", "deaths", "score"]:
@@ -1228,7 +1229,7 @@ func _build_hud_stats() -> void:
 		label.add_theme_constant_override("outline_size", 4)
 		row.add_child(label)
 		var gap := Control.new()
-		gap.custom_minimum_size = Vector2(12, 0)
+		gap.custom_minimum_size = Vector2(5, 0)
 		row.add_child(gap)
 		hud_stat_labels[key] = label
 

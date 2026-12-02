@@ -614,6 +614,32 @@ def flame_frames(n):
     return frames
 
 
+def vent_flame_frames(n):
+    """Bouche à feu : jet étroit qui sort de la grille, s'évase un peu puis s'effile. Tourne en boucle."""
+    w, h = 24, 50
+    frames = []
+    for i in range(n):
+        rnd = random.Random(900 + i)
+        img = Image.new("RGBA", (w, h), CLEAR)
+        d = ImageDraw.Draw(img)
+        phase = i / n * math.tau
+        top = 44 + 3 * math.sin(phase)
+        for layer, col, k in ((0, FIRE[1], 1.0), (1, FIRE[2], 0.74), (2, FIRE[3], 0.48), (3, FIRE[4], 0.24)):
+            height = top * (1.0 - layer * 0.13)
+            for j in range(int(height)):
+                u = j / height
+                half = (5.0 + 3.0 * u / 0.2) if u < 0.2 else 8.0 * (1.0 - (u - 0.2) / 0.8) ** 0.8
+                half = half * k + rnd.uniform(-0.5, 0.5)
+                wob = math.sin(j * 0.42 - phase * 2 + layer * 0.6) * 1.6 * u
+                y = h - 1 - j
+                if half > 0.4:
+                    d.line([(w / 2 - half + wob, y), (w / 2 - 1 + half + wob, y)], fill=col)
+        for _ in range(4):                                   # braises
+            d.point((rnd.randint(4, w - 5), rnd.randint(0, 14)), fill=FIRE[rnd.randint(2, 3)])
+        frames.append(img)
+    return frames
+
+
 def wisp_frames(n):
     """Volute qui monte (Corruption). Blanche, teintée dans le jeu."""
     w, h = 8, 14
@@ -731,6 +757,7 @@ def main():
     strip("puff", puff_frames(5), 16)
     strip("heal", heal_frames(7), 12)
     strip("flame", flame_frames(9), 14)
+    strip("vent_flame", vent_flame_frames(6), 12, loop=True)
     strip("wisp", wisp_frames(5), 9)
     gem_image().save(OUT_DIR / "gem.png")
     rock_image(21, 30).save(OUT_DIR / "boulder.png")

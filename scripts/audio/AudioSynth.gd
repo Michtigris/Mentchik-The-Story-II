@@ -99,47 +99,91 @@ static func _noise(buf: PackedFloat32Array, rate: int, start: float, dur: float,
 ## 16 pas par mesure ; note 0 = silence. `drums` : 0 aucune, 1 légère, 2 batterie complète.
 static func _song(bpm: float, bars: Array, drums: int, lead_duty: float, lead_vol: float, bass_busy: bool) -> AudioStream:
 	var rate := 22050
-	var step := 60.0 / bpm / 4.0
-	var total_steps := bars.size() * 16
 	var buf := PackedFloat32Array()
-	buf.resize(int(total_steps * step * rate))
+	buf.resize(int(bars.size() * 16 * (60.0 / bpm / 4.0) * rate))
+	_bars_into(buf, rate, 0.0, bpm, bars, drums, lead_duty, lead_vol, bass_busy, true)
+	for i in buf.size():                       # les carrés percent : la musique reste sous les bruitages
+		buf[i] *= 0.6
+	return _to_wav(buf, rate, true)
+
+## Écrit des mesures dans `buf` à partir de l'instant `offset` (secondes).
+static func _bars_into(buf: PackedFloat32Array, rate: int, offset: float, bpm: float, bars: Array, drums: int,
+		lead_duty: float, lead_vol: float, bass_busy: bool, wrap: bool) -> void:
+	var step := 60.0 / bpm / 4.0
 	for b in bars.size():
 		var bar: Array = bars[b]
 		var root: int = bar[0]
 		var third := 4 if bar[1] == "maj" else 3
-		var t0 := b * 16 * step
+		var t0 := offset + b * 16 * step
 		# mélodie
 		var pos := 0
 		for note in bar[2]:
 			if note[0] > 0:
 				var f := _midi(note[0])
-				_tone(buf, rate, t0 + pos * step, note[1] * step * 0.94, f, f, SQUARE, lead_vol, lead_duty, 0.6, true)
+				_tone(buf, rate, t0 + pos * step, note[1] * step * 0.94, f, f, SQUARE, lead_vol, lead_duty, 0.6, wrap)
 			pos += int(note[1])
 		# arpège de l'accord, en croches
 		var chord := [root + 12, root + 12 + third, root + 19, root + 24, root + 19, root + 12 + third, root + 12, root + 19]
 		for k in 8:
 			var f := _midi(chord[k])
-			_tone(buf, rate, t0 + k * 2 * step, step * 1.6, f, f, SQUARE, lead_vol * 0.42, 0.125, 0.4, true)
+			_tone(buf, rate, t0 + k * 2 * step, step * 1.6, f, f, SQUARE, lead_vol * 0.42, 0.125, 0.4, wrap)
 		# basse au triangle
 		var bass_steps := [0, 2, 4, 6, 8, 10, 12, 14] if bass_busy else [0, 6, 8, 14]
 		for k in bass_steps.size():
 			var s: int = bass_steps[k]
 			var octave := 12 if (bass_busy and k % 4 == 2) else 0
 			var f := _midi(root - 12 + octave)
-			_tone(buf, rate, t0 + s * step, step * (1.7 if bass_busy else 3.0), f, f, TRIANGLE, 0.2, 0.5, 0.9, true)
+			_tone(buf, rate, t0 + s * step, step * (1.7 if bass_busy else 3.0), f, f, TRIANGLE, 0.2, 0.5, 0.9, wrap)
 		# batterie
 		if drums >= 1:
 			for s in range(0, 16, 2):
 				if drums >= 2 or s % 4 == 2:
-					_noise(buf, rate, t0 + s * step, step * 0.5, 1.0, 2.0, 0.035, true, 3 + s)      # charleston
+					_noise(buf, rate, t0 + s * step, step * 0.5, 1.0, 2.0, 0.035, wrap, 3 + s)      # charleston
 		if drums >= 2:
 			for s in [0, 8, 10]:
-				_tone(buf, rate, t0 + s * step, 0.11, 150.0, 45.0, TRIANGLE, 0.3, 0.5, 0.8, true)   # grosse caisse
+				_tone(buf, rate, t0 + s * step, 0.11, 150.0, 45.0, TRIANGLE, 0.3, 0.5, 0.8, wrap)   # grosse caisse
 			for s in [4, 12]:
-				_noise(buf, rate, t0 + s * step, 0.13, 3.0, 9.0, 0.11, true, 11 + s)               # caisse claire
-	for i in buf.size():                       # les carrés percent : la musique reste sous les bruitages
+				_noise(buf, rate, t0 + s * step, 0.13, 3.0, 9.0, 0.11, wrap, 11 + s)               # caisse claire
+
+## Intro : un seul morceau de 40 s calé sur les plans. La ville paisible (0 s), le démon (5,5 s),
+## le vitrail qui éclate (17,6 s), les gargouilles (23,4 s), le héros (30,4 s).
+static func make_intro_music() -> AudioStream:
+	var rate := 22050
+	var buf := PackedFloat32Array()
+	buf.resize(int(40.6 * rate))
+	_bars_into(buf, rate, 0.0, 240.0 / 2.75, [
+		[48, "maj", [[76, 4], [79, 4], [84, 4], [79, 4]]],
+		[53, "maj", [[81, 4], [77, 4], [79, 8]]],
+	], 0, 0.25, 0.08, false, false)
+	_tone(buf, rate, 5.5, 12.0, 55.0, 55.0, TRIANGLE, 0.15, 0.5, 0.9)          # bourdon grave
+	_tone(buf, rate, 10.5, 7.0, 82.4, 82.4, SQUARE, 0.03, 0.125, 0.9)
+	_bars_into(buf, rate, 5.5, 240.0 / 3.025, [
+		[45, "min", [[0, 8], [69, 4], [68, 4]]],
+		[44, "min", [[0, 4], [68, 4], [71, 4], [68, 4]]],
+		[45, "min", [[72, 4], [71, 4], [69, 4], [68, 4]]],
+		[40, "maj", [[64, 4], [68, 4], [71, 4], [76, 4]]],
+	], 0, 0.5, 0.065, false, false)
+	_bars_into(buf, rate, 17.6, 240.0 / 1.45, [
+		[45, "min", [[81, 2], [80, 2], [81, 2], [84, 2], [83, 2], [81, 2], [80, 2], [77, 2]]],
+		[41, "maj", [[77, 2], [81, 2], [84, 4], [81, 2], [77, 2], [76, 4]]],
+		[45, "min", [[81, 2], [80, 2], [81, 2], [84, 2], [88, 2], [84, 2], [81, 2], [80, 2]]],
+		[40, "maj", [[76, 4], [80, 4], [83, 4], [88, 4]]],
+	], 2, 0.5, 0.075, true, false)
+	_bars_into(buf, rate, 23.4, 240.0 / 1.75, [
+		[50, "min", [[62, 4], [65, 4], [69, 4], [68, 4]]],
+		[50, "min", [[62, 4], [65, 4], [70, 4], [69, 4]]],
+		[46, "maj", [[65, 4], [70, 4], [74, 4], [72, 4]]],
+		[45, "maj", [[73, 8], [69, 8]]],
+	], 2, 0.25, 0.075, true, false)
+	_bars_into(buf, rate, 30.4, 240.0 / 2.275, [
+		[50, "min", [[74, 4], [77, 4], [81, 8]]],
+		[46, "maj", [[82, 4], [81, 4], [77, 8]]],
+		[48, "maj", [[79, 4], [84, 4], [88, 8]]],
+		[50, "maj", [[90, 2], [86, 2], [90, 2], [93, 10]]],
+	], 1, 0.5, 0.085, false, false)
+	for i in buf.size():
 		buf[i] *= 0.6
-	return _to_wav(buf, rate, true)
+	return _to_wav(buf, rate, false)
 
 ## Menu : thème héroïque et un peu mystérieux, en la mineur.
 static func make_menu_music() -> AudioStream:
@@ -280,4 +324,67 @@ static func make_land_sfx() -> AudioStream:
 	var buf := _buffer(0.08)
 	_noise(buf, 44100, 0.0, 0.05, 8.0, 20.0, 0.12)
 	_tone(buf, 44100, 0.0, 0.07, 170.0, 70.0, TRIANGLE, 0.26, 0.5, 0.7)
+	return _to_wav(buf, 44100)
+
+# ------------------------------------------------------------------ bruitages de l'intro
+# Cloche de la cathédrale
+static func make_bell_sfx() -> AudioStream:
+	var buf := _buffer(1.3)
+	_tone(buf, 44100, 0.0, 1.25, 392.0, 392.0, SQUARE, 0.12, 0.5, 0.22)
+	_tone(buf, 44100, 0.0, 0.9, 784.0, 784.0, SQUARE, 0.06, 0.25, 0.2)
+	_tone(buf, 44100, 0.0, 0.5, 1176.0, 1176.0, TRIANGLE, 0.07, 0.5, 0.2)
+	return _to_wav(buf, 44100)
+
+# Oiseau : trois petits cris
+static func make_chirp_sfx() -> AudioStream:
+	var buf := _buffer(0.24)
+	_tone(buf, 44100, 0.0, 0.05, 2400.0, 3200.0, SQUARE, 0.07, 0.25, 0.8)
+	_tone(buf, 44100, 0.07, 0.05, 3000.0, 2300.0, SQUARE, 0.07, 0.25, 0.8)
+	_tone(buf, 44100, 0.15, 0.06, 2600.0, 3500.0, SQUARE, 0.07, 0.25, 0.8)
+	return _to_wav(buf, 44100)
+
+# Portail qui s'ouvre : montée grave vers aigu, souffle
+static func make_portal_sfx() -> AudioStream:
+	var buf := _buffer(1.0)
+	_tone(buf, 44100, 0.0, 0.9, 70.0, 660.0, SQUARE, 0.13, 0.125, 0.8)
+	_tone(buf, 44100, 0.0, 0.9, 52.0, 495.0, TRIANGLE, 0.16, 0.5, 0.9)
+	_noise(buf, 44100, 0.0, 0.9, 28.0, 3.0, 0.12)
+	return _to_wav(buf, 44100)
+
+# Rire du démon : « ha ha ha » grave qui descend
+static func make_laugh_sfx() -> AudioStream:
+	var buf := _buffer(1.1)
+	for i in 6:
+		var f := 196.0 * pow(0.93, i)
+		_tone(buf, 44100, i * 0.16, 0.11, f, f * 0.78, SQUARE, 0.17, 0.25, 0.8)
+		_tone(buf, 44100, i * 0.16, 0.11, f * 0.5, f * 0.39, TRIANGLE, 0.18, 0.5, 0.9)
+	return _to_wav(buf, 44100)
+
+# Rugissement
+static func make_roar_sfx() -> AudioStream:
+	var buf := _buffer(1.0)
+	_tone(buf, 44100, 0.0, 0.95, 130.0, 55.0, SQUARE, 0.16, 0.5, 0.9)
+	_tone(buf, 44100, 0.0, 0.95, 137.0, 58.0, SQUARE, 0.1, 0.25, 0.9)
+	_noise(buf, 44100, 0.0, 0.95, 10.0, 40.0, 0.2)
+	return _to_wav(buf, 44100)
+
+# Rayon de lumière
+static func make_ray_sfx() -> AudioStream:
+	var buf := _buffer(0.3)
+	_tone(buf, 44100, 0.0, 0.26, 1500.0, 520.0, SQUARE, 0.09, 0.125, 0.7)
+	_tone(buf, 44100, 0.0, 0.2, 660.0, 1320.0, TRIANGLE, 0.12, 0.5, 0.8)
+	return _to_wav(buf, 44100)
+
+# Verre qui éclate : claquement puis pluie de tintements
+static func make_glass_sfx() -> AudioStream:
+	var buf := _buffer(0.8)
+	_noise(buf, 44100, 0.0, 0.3, 1.0, 4.0, 0.3)
+	_arp(buf, 0.04, [3136.0, 2637.0, 3520.0, 2093.0, 2794.0, 3951.0, 2349.0, 3136.0, 1760.0, 2637.0, 3520.0, 2093.0], 0.055, 0.07, 0.25)
+	return _to_wav(buf, 44100)
+
+# Battement d'ailes
+static func make_wing_sfx() -> AudioStream:
+	var buf := _buffer(0.2)
+	_noise(buf, 44100, 0.0, 0.17, 9.0, 30.0, 0.2)
+	_tone(buf, 44100, 0.0, 0.1, 220.0, 110.0, TRIANGLE, 0.1, 0.5, 0.7)
 	return _to_wav(buf, 44100)
