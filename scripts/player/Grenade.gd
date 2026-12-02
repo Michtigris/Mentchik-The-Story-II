@@ -1,6 +1,7 @@
 extends Area2D
 
 const SandevistanTime = preload("res://scripts/core/SandevistanTime.gd")
+const PixelFx = preload("res://scripts/fx/PixelFx.gd")
 
 const AudioSynth = preload("res://scripts/audio/AudioSynth.gd")
 
@@ -13,8 +14,13 @@ var owner_player: Node2D
 var self_damage := 2
 var traveled := 0.0
 var exploded := false
+var fx: Sprite2D
 
 func _ready() -> void:
+	$Visual.visible = false
+	fx = PixelFx.make("flask")
+	fx.z_index = 0
+	add_child(fx)
 	body_entered.connect(_on_body_entered)
 
 var sande_age := 0.0 # âge réel, pour le ralenti sandevistan
@@ -25,6 +31,7 @@ func _physics_process(world_delta: float) -> void:
 	sande_age += SandevistanTime.real_delta(world_delta)
 	if exploded:
 		return
+	fx.rotation += direction * 9.0 * delta   # la fiole tournoie
 	var step := speed * delta
 	global_position.x += direction * step
 	traveled += step
@@ -40,6 +47,10 @@ func _on_body_entered(body: Node) -> void:
 
 func _explode() -> void:
 	exploded = true
+	fx.visible = false
+	PixelFx.spawn(get_parent(), "explosion", global_position)
+	if owner_player != null and owner_player.has_method("shake_camera"):
+		owner_player.shake_camera(8.0, 0.35)
 	_play_explosion_sound()
 	for node in get_tree().get_nodes_in_group("enemy"):
 		if node is Node2D and node.has_method("apply_hit"):

@@ -14,6 +14,19 @@ var burst_enabled := false
 var burst_gap := 0.3
 var burst_pending_shots := 0
 var burst_timer := 0.0
+var shoot_anim_timer := 0.0      # gueule ouverte après un tir
+
+func _sprite_kind() -> String:
+	return "shooter"
+
+## Marche (2 images) ; la gueule s'entrouvre juste avant le tir, puis s'ouvre en grand et rougeoie.
+func _sprite_frame() -> int:
+	if shoot_anim_timer > 0.0:
+		return 3 if shoot_anim_timer > 0.1 else 2
+	var about_to_fire := fire_timer < 0.22 and (state == EnemyState.CHASE or state == EnemyState.ATTACK)
+	if about_to_fire:
+		return 2
+	return int(floor(visual_time * 6.0)) % 2 if absf(velocity.x) > 5.0 else 0
 
 func _chase_player(player: Node2D) -> void:
 	if not prefers_distance_combat:
@@ -47,6 +60,7 @@ func _chase_player(player: Node2D) -> void:
 		velocity.x = 0.0
 
 func _custom_behavior(delta: float, player: Node2D) -> void:
+	shoot_anim_timer = maxf(0.0, shoot_anim_timer - delta)
 	if burst_pending_shots > 0:
 		burst_timer = maxf(0.0, burst_timer - delta)
 		if burst_timer <= 0.0 and player != null:
@@ -77,11 +91,12 @@ func _fire_projectile(player: Node2D) -> void:
 	for i in range(total_projectiles):
 		var offset := (float(i) - middle) * spread_step_radians
 		_spawn_projectile(dir.rotated(offset))
+	shoot_anim_timer = 0.34
 	_play_attack_animation()
 
 func _spawn_projectile(dir: Vector2) -> void:
 	var proj := projectile_scene.instantiate()
-	proj.global_position = global_position + Vector2(20.0 * sign(dir.x), -6.0)
+	proj.global_position = global_position + Vector2(26.0 * sign(dir.x), -10.0)   # sort de la gueule
 	proj.direction = dir.normalized()
 	if "speed" in proj:
 		proj.speed *= projectile_speed_multiplier

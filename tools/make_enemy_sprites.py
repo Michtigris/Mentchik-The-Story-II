@@ -1,0 +1,193 @@
+"""Génère les trois petites gargouilles ennemies en pixel art : img/enemies/<type>.png
+
+  flyer   (volante)  : ailes déployées qui battent, pattes repliées, elle flotte au-dessus du sol
+  jumper  (sauteuse) : ailes repliées dans le dos, grosses pattes arrière ; accroupie, saut, chute
+  shooter (tireuse)  : grosse tête, large gueule qui s'ouvre et rougeoie quand elle tire
+
+Chaque fichier est une bande de 4 images de 44 x 40 pixels, tournées vers la droite.
+Même méthode de dessin que les boss (tools/make_boss_sprites.py) : pièces, contour, ombrage.
+Usage : python tools/make_enemy_sprites.py [--sheet apercu.png]
+"""
+import sys
+from pathlib import Path
+from PIL import Image, ImageDraw
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import make_boss_sprites as mb  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT_DIR = ROOT / "img" / "enemies"
+W, H = 44, 40
+GROUND = 37                      # y du sol dans l'image
+mb.W, mb.H = W, H
+mb.RAMP = mb.make_ramp((24, 24, 30), (178, 174, 188))
+RAMP = mb.RAMP
+EYE = (255, 40, 40, 255)
+EYE_CORE = (255, 190, 170, 255)
+FIRE = [(214, 70, 24, 255), (255, 140, 40, 255), (255, 220, 120, 255)]
+Part, paint, limb, wing = mb.Part, mb.paint, mb.limb, mb.wing
+
+
+def eyes(img, x, y, bright=False):
+    px = img.load()
+    for dx in (0, 1):
+        px[x + dx, y] = EYE_CORE if bright and dx == 1 else EYE
+    px[x + 1, y] = EYE_CORE
+    for dx in (-1, 0, 1, 2):
+        px[x + dx, y - 1] = mb.OUT              # arcade sourcilière
+
+
+def head(img, hx, hy, rx=5, ry=4, snout=7, jaw=0.0, tone=4, glow=False):
+    part = Part(tone, shadow_from=round(hy + 2))
+    part.ellipse((hx, hy), rx, ry)
+    part.poly([(hx + 1, hy - 2), (hx + snout, hy), (hx + snout, hy + 2), (hx + 1, hy + ry - 1)])
+    part.poly([(hx - 3, hy - ry + 1), (hx - 6, hy - ry - 5), (hx, hy - ry)])            # oreille / corne arrière
+    part.poly([(hx + 1, hy - ry + 1), (hx + 1, hy - ry - 5), (hx + 4, hy - ry + 1)])    # corne avant
+    paint(img, part)
+    lower = Part(tone - 1)
+    lower.poly([(hx - 1, hy + ry - 1 + jaw * 0.4), (hx + snout - 1, hy + 2 + jaw), (hx + snout - 2, hy + 4 + jaw), (hx - 1, hy + ry + 1 + jaw * 0.6)])
+    paint(img, lower)
+    if jaw >= 2:
+        d = ImageDraw.Draw(img)
+        d.polygon([(hx + 1, hy + ry - 1), (hx + snout - 1, hy + 2), (hx + snout - 2, hy + 1 + jaw), (hx + 1, hy + ry - 2 + jaw * 0.6)], fill=mb.MOUTH)
+        if glow:                                 # la gueule rougeoie : le tir arrive
+            d.ellipse([hx + 2, hy + 2, hx + snout - 3, hy + jaw], fill=FIRE[1])
+            d.point((hx + 3, hy + 3), fill=FIRE[2])
+        px = img.load()
+        px[hx + snout - 2, hy + 2] = RAMP[6]     # crocs
+        px[hx + snout - 4, hy + 2] = RAMP[6]
+    eyes(img, hx + 1, hy - 1, glow)
+
+
+def tail(img, x, y, lift=0.0):
+    part = Part(1)
+    part.bone((x, y), (x - 5, y + 2 - lift), 3)
+    part.bone((x - 5, y + 2 - lift), (x - 9, y - 1 - lift * 1.5), 2)
+    paint(img, part)
+
+
+def foot_claws(img, x, y):
+    px = img.load()
+    for dx in (1, 3):
+        if 0 <= x + dx < W and 0 <= y < H:
+            px[x + dx, y] = RAMP[6]
+
+
+def flyer(frame):
+    """Volante : ailes qui battent, pattes repliées sous le corps."""
+    img = Image.new("RGBA", (W, H), mb.CLEAR)
+    angle, bob = [(165, 0), (128, 1), (88, 2), (128, 1)][frame]
+    cx, cy = 19, 20 + bob
+    paint(img, wing(1, (cx - 2, cy - 3), angle + 12, 22, 0.5))            # aile arrière
+    tail(img, cx - 6, cy + 1, 1.5)
+    for hip_x, tone in ((cx - 3, 1), (cx + 2, 3)):                          # pattes repliées
+        leg, knee, end = limb(tone, (hip_x, cy + 3), 30, 4, -70, 4, 4, 3)
+        paint(img, leg)
+        foot_claws(img, round(end[0]) - 1, round(end[1]) + 1)
+    body = Part(3, shadow_from=cy + 2)
+    body.ellipse((cx, cy), 8, 5)
+    body.ellipse((cx + 4, cy - 1), 5, 5)
+    paint(img, body)
+    head(img, cx + 9, cy - 5)
+    front = wing(2, (cx - 1, cy - 4), angle, 24, 0.55)                      # aile avant
+    paint(img, front)
+    d = ImageDraw.Draw(img)
+    for root, tip in front.bones:
+        d.line([root, tip], fill=RAMP[4], width=1)
+    return img
+
+
+def jumper(frame):
+    """Sauteuse : ailes repliées dans le dos, grosses pattes arrière."""
+    img = Image.new("RGBA", (W, H), mb.CLEAR)
+    # (hauteur du corps, cuisse, tibia, bras, ailes entrouvertes, queue)
+    lift, thigh, shin, arm, open_wing, tail_lift = [
+        (0, 62, -118, 20, False, 0.0),      # accroupie
+        (1, 68, -126, 24, False, 0.5),      # accroupie, un peu plus bas
+        (-7, 12, -8, -60, False, 3.0),      # saut : pattes tendues, bras levés
+        (-3, 50, -70, -20, True, -2.0),     # chute : pattes ramenées, ailes entrouvertes
+    ][frame]
+    feet_y = GROUND if frame < 2 else GROUND - 2
+    cx, cy = 18, 24 + lift
+    if open_wing:
+        paint(img, wing(1, (cx - 3, cy - 5), 150, 16, 0.42))
+    tail(img, cx - 5, cy + 3, tail_lift)
+    back_leg, knee_b, end_b = limb(1, (cx - 1, cy + 3), thigh, 7, shin, 7, 6, 5)
+    back_leg.poly([(end_b[0] - 2, end_b[1] - 2), (end_b[0] + 6, end_b[1] - 1), (end_b[0] + 7, end_b[1] + 2), (end_b[0] - 2, end_b[1] + 2)])
+    paint(img, back_leg)
+    arm_b, _, _ = limb(2, (cx + 3, cy - 3), arm - 12, 5, 30, 4, 3, 3)
+    paint(img, arm_b)
+    body = Part(3, shadow_from=cy + 3)
+    body.ellipse((cx, cy), 7, 7)
+    body.ellipse((cx + 2, cy - 4), 6, 5)
+    paint(img, body)
+    folded = Part(2)                                                        # ailes repliées : deux lames le long du dos
+    if not open_wing:
+        folded.poly([(cx - 4, cy - 8), (cx - 9, cy + 6), (cx - 5, cy + 4), (cx - 2, cy - 5)])
+        folded.poly([(cx - 2, cy - 9), (cx - 6, cy + 2), (cx - 3, cy + 1)])
+        paint(img, folded)
+    head(img, cx + 8, cy - 8)
+    front_leg, knee_f, end_f = limb(4, (cx + 2, cy + 4), thigh, 8, shin, 8, 7, 6)   # grosse patte avant
+    front_leg.poly([(end_f[0] - 2, end_f[1] - 2), (end_f[0] + 7, end_f[1] - 1), (end_f[0] + 8, end_f[1] + 2), (end_f[0] - 2, end_f[1] + 2)])
+    paint(img, front_leg)
+    foot_claws(img, round(end_f[0]) + 3, round(end_f[1]) + 2)
+    arm_f, _, hand = limb(4, (cx + 5, cy - 2), arm, 5, 30, 4, 4, 3)
+    paint(img, arm_f)
+    # On recale l'image pour que les pieds touchent le sol (ou flottent un peu en l'air).
+    box = img.getbbox()
+    moved = Image.new("RGBA", (W, H), mb.CLEAR)
+    moved.paste(img, (0, feet_y + 1 - box[3]))
+    return moved
+
+
+def shooter(frame):
+    """Tireuse : grosse tête, large gueule ; les images 2 et 3 ouvrent la gueule pour tirer."""
+    img = Image.new("RGBA", (W, H), mb.CLEAR)
+    jaw, glow, recoil, step = [(0.0, False, 0, 0), (0.0, False, 0, 1), (3.0, False, -1, 0), (6.0, True, -3, 0)][frame]
+    cx, cy = 17 + recoil, 25
+    paint(img, wing(1, (cx - 3, cy - 4), 118, 20, 0.36))
+    tail(img, cx - 6, cy + 3, 1.0)
+    for i, (hip_x, tone) in enumerate(((cx - 3, 1), (cx + 3, 3))):
+        swing = (14 if (i + step) % 2 else -10)
+        leg, knee, end = limb(tone, (hip_x, cy + 4), swing, 4, -swing * 0.6, 5, 5, 4)
+        leg.poly([(end[0] - 2, GROUND - 2), (end[0] + 5, GROUND - 1), (end[0] + 5, GROUND), (end[0] - 2, GROUND)])
+        paint(img, leg)
+        foot_claws(img, round(end[0]) + 1, GROUND)
+    body = Part(3, shadow_from=cy + 3)
+    body.ellipse((cx, cy), 8, 6)
+    body.ellipse((cx + 3, cy - 3), 6, 5)
+    paint(img, body)
+    front = wing(2, (cx - 2, cy - 5), 108, 22, 0.4)
+    paint(img, front)
+    head(img, cx + 9, cy - 7, rx=7, ry=6, snout=10, jaw=jaw, glow=glow)
+    return img
+
+
+KINDS = {"flyer": flyer, "jumper": jumper, "shooter": shooter}
+
+
+def main():
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for name, draw in KINDS.items():
+        sheet = Image.new("RGBA", (W * 4, H), mb.CLEAR)
+        for i in range(4):
+            sheet.paste(draw(i), (i * W, 0))
+        sheet.save(OUT_DIR / f"{name}.png")
+        rows.append(sheet)
+    # Ombre au sol de la gargouille volante.
+    shadow = Image.new("RGBA", (16, 4), mb.CLEAR)
+    d = ImageDraw.Draw(shadow)
+    d.ellipse([0, 0, 15, 3], fill=(10, 10, 14, 110))
+    shadow.save(OUT_DIR / "shadow.png")
+    print("OK", len(KINDS), "gargouilles")
+    if "--sheet" in sys.argv:
+        target = sys.argv[sys.argv.index("--sheet") + 1]
+        sheet = Image.new("RGBA", (W * 4, H * len(rows)), (150, 160, 170, 255))
+        for i, s in enumerate(rows):
+            sheet.alpha_composite(s, (0, i * H))
+        sheet.resize((sheet.width * 5, sheet.height * 5), Image.NEAREST).save(target)
+
+
+if __name__ == "__main__":
+    main()

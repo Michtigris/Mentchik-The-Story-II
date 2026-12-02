@@ -1,5 +1,7 @@
 extends Area2D
 
+const PixelFx = preload("res://scripts/fx/PixelFx.gd")
+
 @export var speed := 340.0
 @export var life_time := 2.2
 @export var damage := 1
@@ -9,7 +11,8 @@ var reflection_cooldown := 0.0
 var reflected_damage := 0     # > 0 : renvoyé par le joueur, blesse les ennemis
 var reflected_pierce := false
 var hit_targets: Dictionary = {}
-var fx_sprite: Node2D          # habillage animé (boule de feu du boss), orienté dans le sens du tir
+var fx_sprite: Node2D          # sprite animé, orienté dans le sens du tir
+var fx_name := "enemy_shot"    # éclat de pierre des gargouilles ; le boss met "fireball" ou "orb"
 var homing := 0.0              # vitesse de virage vers le joueur (rad/s), 0 = tout droit
 var wall_bounces := 0          # rebonds restants entre wall_min_x et wall_max_x
 var wall_min_x := -100000.0
@@ -17,6 +20,12 @@ var wall_max_x := 100000.0
 
 func _ready() -> void:
 	add_to_group("enemy_projectile")
+	if has_node("Visual"):
+		$Visual.visible = false
+	fx_sprite = PixelFx.make(fx_name)
+	fx_sprite.z_index = 0
+	fx_sprite.rotation = direction.angle()
+	add_child(fx_sprite)
 	origin_direction = direction
 	body_entered.connect(_on_body_entered)
 	area_entered.connect(_on_area_entered)
@@ -83,6 +92,7 @@ func reflect_by_player(reflect_damage: int, pierce: bool) -> void:
 	reflected_pierce = pierce
 	reflection_cooldown = 0.08
 	modulate = Color(1.0, 0.45, 0.45)
+	PixelFx.spawn(get_parent(), "spark", global_position, Color(1.0, 0.5, 0.45))
 
 func deflect(player_facing: float) -> void:
 	direction = Vector2(player_facing, -0.1).normalized()

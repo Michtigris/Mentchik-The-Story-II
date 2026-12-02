@@ -347,6 +347,310 @@ def orb_frames(size, n):
     return frames
 
 
+GOLD = [(120, 70, 20, 255), (214, 140, 30, 255), (255, 206, 60, 255), (255, 240, 150, 255), (255, 255, 235, 255)]
+ARCANE = [(24, 40, 110, 255), (60, 110, 220, 255), (120, 190, 255, 255), (214, 240, 255, 255)]
+BLOOD = [(70, 8, 14, 255), (140, 16, 24, 255), (200, 30, 34, 255), (240, 84, 70, 255)]
+
+
+def bolt_frames(n):
+    """Tir du mage : trait de magie dorée, cœur blanc, étincelles bleues derrière (va vers la droite)."""
+    w, h = 20, 10
+    frames = []
+    for i in range(n):
+        rnd = random.Random(200 + i)
+        img = Image.new("RGBA", (w, h), CLEAR)
+        d = ImageDraw.Draw(img)
+        cy = h / 2
+        for k in range(7):                                  # traîne qui s'effile
+            x = 11 - k * 1.6
+            r = max(0.5, 2.6 - k * 0.38)
+            wob = (1 if (i + k) % 2 else -1) * (0.3 * k * 0.4)
+            d.ellipse([x - r, cy + wob - r, x + r, cy + wob + r], fill=GOLD[1] if k > 2 else GOLD[2])
+        d.ellipse([10, cy - 4, 18, cy + 3], fill=GOLD[1])
+        d.ellipse([11, cy - 3, 18, cy + 2], fill=GOLD[2])
+        d.ellipse([13, cy - 2, 18, cy + 1], fill=GOLD[3])
+        d.ellipse([15, cy - 1, 17, cy], fill=GOLD[4])
+        for _ in range(3):                                  # étincelles bleues
+            d.point((rnd.randint(0, 9), rnd.randint(1, h - 2)), fill=ARCANE[2 + rnd.randint(0, 1)])
+        frames.append(img)
+    return frames
+
+
+def burst_frames(size, n, palette, rays=8):
+    """Éclat en étoile (impact de tir, étincelle de renvoi)."""
+    frames = []
+    c = size / 2 - 0.5
+    for i in range(n):
+        t = (i + 1) / n
+        img = Image.new("RGBA", (size, size), CLEAR)
+        px = img.load()
+        inner = (size / 2 - 2) * t * 0.55
+        outer = (size / 2 - 1) * min(1.0, t * 1.5)
+        keep = 1.0 if t < 0.6 else max(0.15, 1.0 - (t - 0.6) / 0.4)
+        for k in range(rays):
+            a = k / rays * math.tau + (0.2 if k % 2 else 0.0)
+            length = outer if k % 2 == 0 else outer * 0.65
+            steps = int(length * 2) + 1
+            for sidx in range(steps):
+                r = inner + (length - inner) * sidx / max(1, steps - 1)
+                x, y = int(round(c + math.cos(a) * r)), int(round(c + math.sin(a) * r))
+                if 0 <= x < size and 0 <= y < size and dither_keep(x, y, keep):
+                    px[x, y] = palette[-1] if sidx < steps * 0.4 else palette[-2]
+        if t < 0.5:
+            ImageDraw.Draw(img).ellipse([c - 2, c - 2, c + 2, c + 2], fill=palette[-1])
+        frames.append(img)
+    return frames
+
+
+def crescent_frames(n):
+    """Onde du mage : croissant de magie bleue qui s'agrandit d'image en image (va vers la droite)."""
+    w, h = 26, 40
+    frames = []
+    for i in range(n):
+        t = i / (n - 1)
+        img = Image.new("RGBA", (w, h), CLEAR)
+        px = img.load()
+        radius = 8.0 + 9.0 * t
+        cx, cy = 3.0, h / 2 - 0.5
+        for y in range(h):
+            for x in range(w):
+                dx, dy = x - cx, y - cy
+                dist = math.hypot(dx, dy)
+                ang = abs(math.atan2(dy, dx))
+                if ang > math.radians(72):
+                    continue
+                thick = 4.2 * (1.0 - (ang / math.radians(72)) ** 2) + 0.6
+                edge = radius - dist                         # 0 = bord avant
+                if -0.5 <= edge <= thick:
+                    u = edge / thick
+                    if u < 0.2:
+                        px[x, y] = ARCANE[3]
+                    elif u < 0.5:
+                        px[x, y] = ARCANE[2]
+                    elif u < 0.8:
+                        px[x, y] = ARCANE[1]
+                    elif dither_keep(x, y, 0.6):
+                        px[x, y] = ARCANE[0]
+        rnd = random.Random(300 + i)
+        for _ in range(4):                                   # éclats dorés à l'avant
+            a = rnd.uniform(-1.0, 1.0)
+            x, y = int(cx + math.cos(a) * (radius + 2)), int(cy + math.sin(a) * (radius + 2))
+            if 0 <= x < w and 0 <= y < h:
+                px[x, y] = GOLD[3]
+        frames.append(img)
+    return frames
+
+
+def flask_frames(n):
+    """Grenade : fiole ronde au liquide vert, bouchon, mèche qui crépite."""
+    w, h = 12, 15
+    frames = []
+    for i in range(n):
+        img = Image.new("RGBA", (w, h), CLEAR)
+        d = ImageDraw.Draw(img)
+        d.ellipse([0, 4, 11, 14], fill=OUT)
+        d.ellipse([1, 5, 10, 13], fill=(60, 120, 50, 255))
+        d.ellipse([2, 7, 9, 13], fill=(110, 200, 80, 255))
+        d.ellipse([2, 6, 5, 8], fill=(200, 244, 190, 255))                 # reflet
+        d.rectangle([4, 1, 7, 5], fill=OUT)
+        d.rectangle([5, 2, 6, 4], fill=(170, 130, 90, 255))                # bouchon
+        spark = [(6, 0), (7, 0), (5, 0), (6, 1)][i % 4]
+        d.point(spark, fill=FIRE[4])
+        d.point((spark[0] + (1 if i % 2 else -1), max(0, spark[1])), fill=FIRE[2])
+        frames.append(img)
+    return frames
+
+
+def explosion_frames(size, n):
+    """Explosion : boule de feu qui gonfle, se troue, puis fumée."""
+    frames = []
+    c = size / 2 - 0.5
+    rnd = random.Random(9)
+    lumps = [(rnd.uniform(0, math.tau), rnd.uniform(0.55, 1.0), rnd.uniform(0.18, 0.34)) for _ in range(11)]
+    for i in range(n):
+        t = (i + 1) / n
+        img = Image.new("RGBA", (size, size), CLEAR)
+        d = ImageDraw.Draw(img)
+        grow = min(1.0, t * 1.9) ** 0.6
+        base = (size / 2 - 3) * grow
+        smoke = t > 0.55
+        tones = [(58, 54, 60, 255), (96, 90, 96, 255), (140, 134, 138, 255)] if smoke else [FIRE[1], FIRE[2], FIRE[3]]
+        for a, dist, r in lumps:
+            x, y = c + math.cos(a) * base * dist * 0.62, c + math.sin(a) * base * dist * 0.62 - (t - 0.55) * 14 * (1 if smoke else 0)
+            rr = base * r * (1.25 if not smoke else 1.0 - (t - 0.55) * 0.9)
+            if rr > 0.8:
+                d.ellipse([x - rr - 1, y - rr - 1, x + rr + 1, y + rr + 1], fill=FIRE[0] if not smoke else OUT)
+                d.ellipse([x - rr, y - rr, x + rr, y + rr], fill=tones[0])
+                d.ellipse([x - rr * 0.75, y - rr * 0.8, x + rr * 0.6, y + rr * 0.55], fill=tones[1])
+        if not smoke:
+            core = base * (0.62 - t * 0.5)
+            if core > 1:
+                d.ellipse([c - core, c - core, c + core, c + core], fill=FIRE[3])
+                d.ellipse([c - core * 0.6, c - core * 0.6, c + core * 0.6, c + core * 0.6], fill=FIRE[4])
+        px = img.load()
+        if t > 0.7:
+            keep = max(0.1, 1.0 - (t - 0.7) / 0.3)
+            for y in range(size):
+                for x in range(size):
+                    if px[x, y][3] and not dither_keep(x, y, keep):
+                        px[x, y] = CLEAR
+        frames.append(img)
+    return frames
+
+
+def enemy_shot_frames(n):
+    """Tir des gargouilles : éclat de pierre sombre au cœur rouge (va vers la droite)."""
+    w, h = 14, 10
+    frames = []
+    for i in range(n):
+        img = Image.new("RGBA", (w, h), CLEAR)
+        d = ImageDraw.Draw(img)
+        cy = h / 2
+        for k in range(4):
+            x = 6 - k * 1.7
+            r = max(0.5, 2.0 - k * 0.45)
+            d.ellipse([x - r, cy - r + (0.6 if (i + k) % 2 else -0.6), x + r, cy + r + (0.6 if (i + k) % 2 else -0.6)], fill=(110, 30, 34, 255))
+        d.polygon([(5, cy - 4), (13, cy), (5, cy + 3), (7, cy)], fill=OUT)
+        d.polygon([(7, cy - 2), (12, cy), (7, cy + 2), (8, cy)], fill=(72, 60, 70, 255))
+        d.point((9, cy - 1 + (i % 2)), fill=FIRE[2])
+        d.point((10, cy), fill=FIRE[4] if i % 2 else FIRE[3])
+        frames.append(img)
+    return frames
+
+
+def blood_frames(size, n):
+    """Giclée de sang : gouttes qui partent du point d'impact et retombent."""
+    rnd = random.Random(31)
+    drops = [(rnd.uniform(-1, 1), rnd.uniform(-1.0, 0.1), rnd.choice((1, 1, 2))) for _ in range(12)]
+    frames = []
+    for i in range(n):
+        t = (i + 1) / n
+        img = Image.new("RGBA", (size, size), CLEAR)
+        d = ImageDraw.Draw(img)
+        for vx, vy, r in drops:
+            x = size / 2 + vx * size * 0.42 * t
+            y = size * 0.55 + vy * size * 0.5 * t + 0.9 * size * 0.5 * t * t
+            if t > 0.75 and r == 1 and (int(x) + i) % 2:
+                continue
+            col = BLOOD[2] if r == 2 else BLOOD[3 if t < 0.4 else 1]
+            x, y = int(x), int(y)
+            d.rectangle([x, y, x + r - 1, y + r - 1], fill=col)
+            if r == 2:
+                d.point((x, y), fill=BLOOD[3])
+        if t < 0.35:
+            d.ellipse([size / 2 - 2, size * 0.55 - 2, size / 2 + 2, size * 0.55 + 2], fill=BLOOD[2])
+        frames.append(img)
+    return frames
+
+
+def puff_frames(n):
+    """Petit nuage sous les pieds (saut en l'air, course rapide). Blanc, teinté dans le jeu."""
+    w, h = 28, 12
+    frames = []
+    for i in range(n):
+        t = (i + 1) / n
+        img = Image.new("RGBA", (w, h), CLEAR)
+        d = ImageDraw.Draw(img)
+        for side in (-1, 1):
+            for k in range(3):
+                x = w / 2 + side * (3 + k * 3.2) * (0.4 + t)
+                r = max(0.6, (3.2 - k * 0.7) * (1.0 - t * 0.7))
+                puff(d, x, h - 3 - k * 0.8 * t * 3, r, [GREY, PALE, WHITE])
+        frames.append(img)
+    return frames
+
+
+def heal_frames(n):
+    """Soin : petites croix et étincelles qui montent. Blanc, teinté dans le jeu."""
+    w, h = 20, 26
+    marks = [(4, 0.0), (11, 0.25), (16, 0.5), (8, 0.7)]
+    frames = []
+    for i in range(n):
+        t = (i + 1) / n
+        img = Image.new("RGBA", (w, h), CLEAR)
+        d = ImageDraw.Draw(img)
+        for x, delay in marks:
+            u = t * 1.4 - delay
+            if 0 < u < 1:
+                y = h - 5 - u * (h - 9)
+                col = WHITE if u < 0.6 else PALE
+                d.line([(x - 2, y), (x + 2, y)], fill=col)
+                d.line([(x, y - 2), (x, y + 2)], fill=col)
+        for k in range(4):
+            x, y = (k * 7 + i * 3) % w, (h - 3 - (i * 4 + k * 5) % (h - 4))
+            d.point((x, y), fill=WHITE if (i + k) % 2 else PALE)
+        frames.append(img)
+    return frames
+
+
+def flame_frames(n):
+    """Phénix : colonne de flammes qui jaillit."""
+    w, h = 40, 52
+    frames = []
+    for i in range(n):
+        t = (i + 1) / n
+        rnd = random.Random(500 + i)
+        img = Image.new("RGBA", (w, h), CLEAR)
+        d = ImageDraw.Draw(img)
+        height = (h - 4) * min(1.0, t * 1.7)
+        fade = max(0.0, (t - 0.65) / 0.35)
+        for layer, col, k in ((0, FIRE[1], 1.0), (1, FIRE[2], 0.72), (2, FIRE[3], 0.45), (3, FIRE[4], 0.2)):
+            for j in range(int(height)):
+                u = j / max(1.0, height)
+                half = (w / 2 - 3) * k * (1.0 - u) ** 0.7 * (1.0 - fade * 0.6) + rnd.uniform(-1.2, 1.2)
+                y = h - 2 - j
+                wob = math.sin(j * 0.5 + i * 1.3 + layer) * 2.0 * u
+                if half > 0.5:
+                    d.line([(w / 2 - half + wob, y), (w / 2 + half + wob, y)], fill=col)
+        for _ in range(10):                                  # braises
+            d.point((rnd.randint(2, w - 3), rnd.randint(0, h - 6)), fill=FIRE[rnd.randint(2, 4)])
+        px = img.load()
+        if fade > 0:
+            for y in range(h):
+                for x in range(w):
+                    if px[x, y][3] and not dither_keep(x, y, 1.0 - fade * 0.85):
+                        px[x, y] = CLEAR
+        frames.append(img)
+    return frames
+
+
+def wisp_frames(n):
+    """Volute qui monte (Corruption). Blanche, teintée dans le jeu."""
+    w, h = 8, 14
+    frames = []
+    for i in range(n):
+        t = (i + 1) / n
+        img = Image.new("RGBA", (w, h), CLEAR)
+        d = ImageDraw.Draw(img)
+        y = h - 4 - t * (h - 7)
+        x = w / 2 + math.sin(t * 5.0) * 1.6
+        r = 2.2 * (1.0 - t * 0.6)
+        d.ellipse([x - r, y - r, x + r, y + r], fill=GREY if t > 0.6 else PALE)
+        d.point((x, y - r), fill=WHITE)
+        d.point((x - math.sin(t * 5.0), y + r + 2), fill=GREY)
+        frames.append(img)
+    return frames
+
+
+def gem_image():
+    """Gemme taillée (récompense du boss). Blanche, teintée dans le jeu."""
+    rows = [
+        "....HHHH....",
+        "..HHLLLLHH..",
+        ".HLLLWWLLMH.",
+        "HLLWWWLLMMMH",
+        "HLWWLLLMMMDH",
+        ".HLLLLMMMDH.",
+        ".HLLLMMMDDH.",
+        "..HLMMMDDH..",
+        "..HMMMDDH...",
+        "...HMDDH....",
+        "....HDH.....",
+        ".....H......",
+    ]
+    return icon(rows, {"H": (150, 158, 176, 255), "L": (232, 236, 244, 255), "W": WHITE, "M": (196, 202, 214, 255), "D": (150, 158, 176, 255)})
+
+
 def icon(rows, colors):
     """Petite icône à partir d'un dessin en lettres ; contour noir ajouté autour."""
     h, w = len(rows), max(len(r) for r in rows)
@@ -415,6 +719,20 @@ def main():
     sheets.append(strip("fireball", fireball_frames(16, 4), 12, loop=True))
     sheets.append(strip("wave", wave_frames(4), 12, loop=True))
     sheets.append(strip("orb", orb_frames(16, 6), 12, loop=True))
+    # --- joueur, ennemis, gemmes
+    strip("bolt", bolt_frames(4), 14, loop=True)
+    strip("bolt_hit", burst_frames(20, 5, GOLD), 20)
+    strip("spark", burst_frames(22, 5, [GREY, PALE, WHITE], rays=4), 18)
+    strip("crescent", crescent_frames(6), 1, loop=True)
+    strip("flask", flask_frames(4), 10, loop=True)
+    strip("explosion", explosion_frames(76, 9), 16)
+    strip("enemy_shot", enemy_shot_frames(4), 12, loop=True)
+    strip("blood", blood_frames(26, 6), 16)
+    strip("puff", puff_frames(5), 16)
+    strip("heal", heal_frames(7), 12)
+    strip("flame", flame_frames(9), 14)
+    strip("wisp", wisp_frames(5), 9)
+    gem_image().save(OUT_DIR / "gem.png")
     rock_image(21, 30).save(OUT_DIR / "boulder.png")
     crystal_image().save(OUT_DIR / "crystal.png")
     sheets.append(strip("lava", lava_frames(4), 8, loop=True))

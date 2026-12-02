@@ -1,6 +1,7 @@
 extends Area2D
 
 const SandevistanTime = preload("res://scripts/core/SandevistanTime.gd")
+const PixelFx = preload("res://scripts/fx/PixelFx.gd")
 
 @export var speed := 540.0
 @export var max_distance := 280.0
@@ -10,6 +11,7 @@ var direction := 1.0
 var aim := Vector2.ZERO      # direction libre (si nul : gauche/droite selon `direction`)
 var pierce := false          # traverse les ennemis (une touche par ennemi)
 var hit_targets: Dictionary = {}
+var fx: Sprite2D               # sprite animé du tir
 var owner_player: Node2D
 var start_position := Vector2.ZERO
 var origin_direction := 1.0
@@ -21,6 +23,14 @@ func _ready() -> void:
 	if aim == Vector2.ZERO:
 		aim = Vector2(direction, 0.0)
 	aim = aim.normalized()
+	$Visual.visible = false
+	fx = PixelFx.make("bolt")
+	fx.z_index = 0
+	if pierce:                  # Lance : tir plus gros, bleuté
+		fx.scale *= 1.5
+		fx.modulate = Color(0.75, 0.9, 1.4)
+	fx.rotation = aim.angle()
+	add_child(fx)
 	add_to_group("player_projectile")
 	body_entered.connect(_on_body_entered)
 	area_entered.connect(_on_area_entered)
@@ -32,7 +42,7 @@ func _physics_process(world_delta: float) -> void:
 	var delta := SandevistanTime.projectile_delta(world_delta, sande_age)
 	sande_age += SandevistanTime.real_delta(world_delta)
 	reflection_cooldown = maxf(0.0, reflection_cooldown - delta)
-	$Visual.rotation = aim.angle()  # la flèche pointe dans le sens du tir
+	fx.rotation = aim.angle()  # le tir pointe dans son sens
 	global_position += aim * speed * delta
 	if global_position.distance_to(start_position) >= max_distance:
 		queue_free()
@@ -52,6 +62,7 @@ func _on_body_entered(body: Node) -> void:
 		killed = body.apply_hit(-1) or killed
 	if killed and owner_player != null and owner_player.has_method("on_enemy_killed"):
 		owner_player.on_enemy_killed()
+	PixelFx.spawn(get_parent(), "bolt_hit", global_position)
 	if not pierce:
 		queue_free()
 
@@ -65,6 +76,7 @@ func _on_area_entered(area: Area2D) -> void:
 		return
 	if area.is_in_group("player_wave_arc"):
 		return
+	PixelFx.spawn(get_parent(), "spark", global_position, Color(1.0, 0.5, 0.45))
 	if not pierce:
 		reflect_to_origin() # la Lance (perforante) continue tout droit
 	# Miroir : le projectile renvoyé blesse les ennemis.

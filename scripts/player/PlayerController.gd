@@ -4,6 +4,7 @@ signal respawned
 const AudioSynth = preload("res://scripts/audio/AudioSynth.gd")
 const SandevistanTime = preload("res://scripts/core/SandevistanTime.gd")
 const SandevistanHUD = preload("res://scripts/ui/SandevistanHUD.gd")
+const PixelFx = preload("res://scripts/fx/PixelFx.gd")
 @export var move_speed := 240.0
 @export var jump_force := -450.0
 @export var gravity := 980.0
@@ -85,6 +86,7 @@ var damage_taken_count := 0       # pour le succès « sans prendre de coup »
 var knockback_timer := 0.0        # projeté par un coup : les touches de déplacement sont ignorées
 var push_x := 0.0                 # poussé par le vent (rafale d'ailes d'un boss)
 var push_timer := 0.0
+var aura_timer := 0.0             # volutes de la Corruption, poussière de l'Accélération, nuages du planeur
 const HEAL_POWER_COOLDOWN := 25.0
 const BLINK_DISTANCE := 150.0
 
@@ -250,6 +252,7 @@ func _physics_process(raw_delta: float) -> void:
 		_on_landed()
 	was_in_air = not is_on_floor()
 	_update_interactions()
+	_update_gem_aura(delta)
 	_update_visuals(delta)
 
 func _handle_gravity(delta: float) -> void:
@@ -272,7 +275,11 @@ func _on_landed() -> void:
 	if meteor_diving:
 		meteor_diving = false
 		_damage_enemies_around(global_position, 110.0, 3)
-		_spawn_stomp_explosion(global_position + Vector2(0, 14))
+		var crater := PixelFx.spawn(get_parent(), "impact_large", global_position + Vector2(0, 21), Color(0.92, 0.88, 0.8))
+		if crater != null:
+			crater.position.y -= PixelFx.size_of("impact_large").y * 0.5
+		PixelFx.spawn(get_parent(), "ring_medium", global_position, Color(1.0, 0.9, 0.4))
+		shake_camera(8.0, 0.3)
 	elif used_air_jump and power_manager.has_landing_shock():
 		_damage_enemies_around(global_position, 90.0, 1)
 		_spawn_stomp_explosion(global_position + Vector2(0, 14))
@@ -326,6 +333,7 @@ func _handle_jump() -> void:
 		velocity.y = jump_force * (power_manager.air_jump_multiplier() if in_air else 1.0)
 		if in_air:
 			used_air_jump = true
+			PixelFx.spawn(get_parent(), "puff", global_position + Vector2(0, 10.0), Color(1.0, 0.75, 0.9))   # Impulsion : nuage sous les pieds
 		meteor_diving = false
 		jumps_left -= 1
 		sfx_jump.play()
@@ -342,13 +350,18 @@ func _handle_dash(delta: float) -> void:
 		dash_trail_timer = 0.0
 		dash_hit_targets.clear()
 		sfx_dash.play()
+		var dash_dust := PixelFx.spawn(get_parent(), "impact_small", global_position + Vector2(-facing * 18.0, 10.0), Color(0.86, 0.78, 1.0, 0.85), facing < 0.0)
+		if dash_dust != null:
+			dash_dust.position.y -= 4.0
 		if bool(dash_opt.get("invuln", false)):
 			invulnerability_timer = maxf(invulnerability_timer, dash_duration + 0.12)
 			_set_enemy_pass_through(true)
 		if bool(dash_opt.get("blink", false)):
 			# Téléportation courte : s'arrête au premier obstacle.
 			_spawn_dash_trail(Color(0.75, 0.5, 1.0, 0.6))
+			PixelFx.spawn(get_parent(), "ring_small", global_position, Color(0.75, 0.5, 1.0))
 			move_and_collide(Vector2(facing * BLINK_DISTANCE, 0.0))
+			PixelFx.spawn(get_parent(), "ring_small", global_position, Color(0.75, 0.5, 1.0))
 			velocity = Vector2.ZERO
 			invulnerability_timer = maxf(invulnerability_timer, 0.2)
 		else:
@@ -424,6 +437,7 @@ func _activate_sandevistan() -> void:
 	sandevistan_elapsed = 0.0
 	sandevistan_trail_timer = 0.0
 	SandevistanTime.set_slow("player", float(model["slow"]))
+	PixelFx.spawn(get_parent(), "ring_medium", global_position, Color(0.25, 0.92, 0.82))
 	sfx_dash.play()
 
 func _update_sandevistan(delta: float) -> void:
@@ -610,7 +624,8 @@ func try_block_projectile() -> bool:
 	if interval <= 0.0 or shield_timer > 0.0:
 		return false
 	shield_timer = interval
-	_spawn_dash_trail(Color(1.0, 0.35, 0.35, 0.7))
+	PixelFx.spawn(get_parent(), "ring_small", global_position, Color(1.0, 0.4, 0.4))   # bouclier : il encaisse
+	PixelFx.spawn(get_parent(), "spark", global_position + Vector2(facing * 14.0, -6.0), Color(1.0, 0.6, 0.5))
 	return true
 
 ## Poussée continue (vent) : s'ajoute au déplacement pendant `duration`.
@@ -648,6 +663,7 @@ func take_damage(amount: int, source_x: float) -> void:
 	current_health -= amount
 	damage_taken_count += 1
 	frenzy_stacks = 0
+	PixelFx.spawn(get_parent(), "blood", global_position + Vector2(0, -8))
 	shake_camera(5.0, 0.2)
 	invulnerability_timer = invulnerability_time
 	var knockback_direction := -1.0 if source_x > global_position.x else 1.0
@@ -663,7 +679,10 @@ func take_damage(amount: int, source_x: float) -> void:
 			phoenix_used = true
 			current_health = 2
 			invulnerability_timer = 2.0
-			_spawn_stomp_explosion(global_position)
+			var flame := PixelFx.spawn(get_parent(), "flame", global_position)   # Phénix : il renaît dans les flammes
+			if flame != null:
+				flame.position.y -= PixelFx.size_of("flame").y * 0.5 - 20.0
+			shake_camera(7.0, 0.4)
 			return
 		_respawn()
 
@@ -715,6 +734,7 @@ func _clear_hurt_tint() -> void:
 func _use_secondary_power() -> void:
 	if power_manager.has_power(POWER_IDS.GREEN_NATURE) and heal_power_timer <= 0.0 and current_health < _heart_cap():
 		current_health += 1
+		_heal_fx(Color(0.6, 1.0, 0.6))
 		heal_power_timer = HEAL_POWER_COOLDOWN * power_manager.green_cooldown_multiplier()
 
 var corruption_tick := 0.0
@@ -869,6 +889,7 @@ func on_enemy_killed() -> void:
 			white_kill_counter = 0
 			if current_health < _heart_cap() + power_manager.white_overheal():
 				current_health += 1
+				_heal_fx(Color(1, 1, 1))
 	else:
 		white_kill_counter = 0
 	if power_manager.frenzy_step() > 0.0:
@@ -904,7 +925,7 @@ func _try_yellow_stomp() -> void:
 			killed = body.apply_hit(POWER_IDS.YELLOW_TIME) or killed
 		if killed:
 			on_enemy_killed()
-		_spawn_stomp_explosion(hit_pos + Vector2(0, -10))
+		_stomp_fx(body, hit_pos)
 		if bool(stomp_opt.get("quake", false)):
 			_damage_enemies_around(hit_pos, 120.0, 2)
 		velocity.y = jump_force * maxf(0.55, float(stomp_opt.get("bounce", 0.55)))
@@ -915,18 +936,51 @@ func _try_yellow_stomp() -> void:
 		stomp_cooldown_timer = 0.15 if (combo or stomp_opt.is_empty()) else 2.0
 		break
 
+## Choc au sol (atterrissage lourd) : poussière qui s'écarte, secousse.
 func _spawn_stomp_explosion(at_position: Vector2) -> void:
-	var blast := ColorRect.new()
-	blast.color = Color(1.0, 0.15, 0.15, 0.85)
-	blast.size = Vector2(18, 18)
-	blast.pivot_offset = blast.size * 0.5
-	blast.global_position = at_position - blast.size * 0.5
-	blast.z_index = 120
-	get_tree().current_scene.add_child(blast)
-	var tween := blast.create_tween()
-	tween.parallel().tween_property(blast, "scale", Vector2(3.2, 3.2), 0.16)
-	tween.parallel().tween_property(blast, "modulate:a", 0.0, 0.16)
-	tween.tween_callback(blast.queue_free)
+	var dust := PixelFx.spawn(get_parent(), "impact_small", at_position, Color(0.92, 0.88, 0.8))
+	if dust != null:
+		dust.position.y -= PixelFx.size_of("impact_small").y * 0.5 - 8.0
+	shake_camera(4.0, 0.18)
+
+## Écrasement : l'ennemi s'aplatit, la poussière jaillit sous lui et le sang gicle.
+func _stomp_fx(enemy: Node, hit_pos: Vector2) -> void:
+	var ground := hit_pos + Vector2(0, 22)
+	var dust := PixelFx.spawn(get_parent(), "impact_small", ground, Color(0.92, 0.88, 0.8))
+	if dust != null:
+		dust.position.y -= PixelFx.size_of("impact_small").y * 0.5
+	for i in 2:
+		var blood := PixelFx.spawn(get_parent(), "blood", hit_pos + Vector2(-10.0 + 20.0 * i, -6.0), Color.WHITE, i == 1)
+		if blood != null:
+			blood.scale *= 1.5
+	shake_camera(6.0, 0.22)
+	if is_instance_valid(enemy) and not enemy.is_queued_for_deletion() and enemy.has_node("VisualRoot"):
+		var visual: Node2D = enemy.get_node("VisualRoot")
+		var tw := visual.create_tween()
+		tw.tween_property(visual, "scale:y", 0.3, 0.05)
+		tw.tween_interval(0.12)
+		tw.tween_property(visual, "scale:y", 1.0, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+## Soin : petites croix qui montent.
+func _heal_fx(color: Color) -> void:
+	PixelFx.spawn(get_parent(), "heal", global_position + Vector2(0, -34), color)
+
+## Effets permanents des gemmes équipées (volutes, poussière de course, nuages du planeur).
+func _update_gem_aura(delta: float) -> void:
+	aura_timer -= delta
+	if aura_timer > 0.0:
+		return
+	aura_timer = 0.16
+	var feet := global_position + Vector2(0, 16)
+	if power_manager.black_heart_cap() > 0:        # Corruption : volutes sombres (rouges en frénésie)
+		var tint := Color(1.0, 0.3, 0.4) if frenzy_stacks > 0 else Color(0.62, 0.35, 0.85)
+		PixelFx.spawn(get_parent(), "wisp", global_position + Vector2(randf_range(-14.0, 14.0), randf_range(-6.0, 12.0)), tint)
+	if power_manager.green_speed_multiplier() > 1.0 and is_on_floor() and absf(velocity.x) > 200.0:
+		PixelFx.spawn(get_parent(), "puff", feet + Vector2(-facing * 10.0, -10.0), Color(0.7, 1.0, 0.7, 0.8))   # Accélération : poussière verte
+	if power_manager.can_glide() and not is_on_floor() and velocity.y > 60.0 and Input.is_action_pressed("jump"):
+		PixelFx.spawn(get_parent(), "puff", feet + Vector2(0, -8.0), Color(1.0, 0.85, 0.95, 0.9))               # Nuage : il plane
+	if meteor_diving:
+		PixelFx.spawn(get_parent(), "spark", global_position + Vector2(0, -20.0), Color(1.0, 0.9, 0.4))          # Météore : traînée
 
 func _update_sprite_animation(delta: float) -> void:
 	var key := _pick_animation_key()

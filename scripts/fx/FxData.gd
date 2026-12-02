@@ -114,6 +114,90 @@ const FX := {
 	 "fps": 12,
 	 "loop": true
 	},
+	"bolt": {
+	 "w": 20,
+	 "h": 10,
+	 "frames": 4,
+	 "fps": 14,
+	 "loop": true
+	},
+	"bolt_hit": {
+	 "w": 20,
+	 "h": 20,
+	 "frames": 5,
+	 "fps": 20,
+	 "loop": false
+	},
+	"spark": {
+	 "w": 22,
+	 "h": 22,
+	 "frames": 5,
+	 "fps": 18,
+	 "loop": false
+	},
+	"crescent": {
+	 "w": 26,
+	 "h": 40,
+	 "frames": 6,
+	 "fps": 1,
+	 "loop": true
+	},
+	"flask": {
+	 "w": 12,
+	 "h": 15,
+	 "frames": 4,
+	 "fps": 10,
+	 "loop": true
+	},
+	"explosion": {
+	 "w": 76,
+	 "h": 76,
+	 "frames": 9,
+	 "fps": 16,
+	 "loop": false
+	},
+	"enemy_shot": {
+	 "w": 14,
+	 "h": 10,
+	 "frames": 4,
+	 "fps": 12,
+	 "loop": true
+	},
+	"blood": {
+	 "w": 26,
+	 "h": 26,
+	 "frames": 6,
+	 "fps": 16,
+	 "loop": false
+	},
+	"puff": {
+	 "w": 28,
+	 "h": 12,
+	 "frames": 5,
+	 "fps": 16,
+	 "loop": false
+	},
+	"heal": {
+	 "w": 20,
+	 "h": 26,
+	 "frames": 7,
+	 "fps": 12,
+	 "loop": false
+	},
+	"flame": {
+	 "w": 40,
+	 "h": 52,
+	 "frames": 9,
+	 "fps": 14,
+	 "loop": false
+	},
+	"wisp": {
+	 "w": 8,
+	 "h": 14,
+	 "frames": 5,
+	 "fps": 9,
+	 "loop": false
+	},
 	"lava": {
 	 "w": 44,
 	 "h": 12,

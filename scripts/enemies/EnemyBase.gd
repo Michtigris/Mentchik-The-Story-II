@@ -2,12 +2,14 @@ class_name EnemyBase
 extends CharacterBody2D
 
 const AudioSynth = preload("res://scripts/audio/AudioSynth.gd")
+const PixelFx = preload("res://scripts/fx/PixelFx.gd")
 const GARGOYLE_FRAMES := [
 	"res://animation/gargouille/gargouille1.webp",
 	"res://animation/gargouille/gargouille2.webp",
 	"res://animation/gargouille/gargouille3.webp",
 	"res://animation/gargouille/gargouille4.webp"
 ]
+const SPRITE_SCALE := 1.9   # taille des gargouilles à l'écran (assorties au mage)
 enum EnemyState { PATROL, ALERT, CHASE, ATTACK, RECOVER }
 
 @export var speed := 90.0
@@ -90,7 +92,9 @@ func apply_hit(power_id: int, force_kill: bool = false) -> bool:
 	if int(get_meta("boss_shield", 0)) > 0:
 		set_meta("boss_shield", int(get_meta("boss_shield")) - 1)
 		modulate = Color(1, 1, 1)
+		PixelFx.spawn(get_parent(), "spark", global_position, Color(1.0, 0.5, 0.45))
 		return false
+	PixelFx.spawn(get_parent(), "blood", global_position + Vector2(0, -8))
 	if force_kill:
 		health = 0
 	elif _is_weak_to(power_id):
@@ -108,6 +112,11 @@ func apply_hit(power_id: int, force_kill: bool = false) -> bool:
 	hit_stun_timer = hit_stun_duration
 	if health <= 0:
 		_play_death_sound()
+		# Mort : grosse giclée et éclats de pierre.
+		var burst := PixelFx.spawn(get_parent(), "blood", global_position + Vector2(0, -8))
+		if burst != null:
+			burst.scale *= 1.7
+		PixelFx.spawn(get_parent(), "rock_break", global_position + Vector2(0, -6))
 		queue_free()
 		return true
 	return false
@@ -246,9 +255,8 @@ func _update_visuals(is_chasing: bool) -> void:
 	if has_node("VisualRoot"):
 		$VisualRoot.scale.x = direction
 		$VisualRoot.position.y = sin(visual_time * 5.5) * 1.5
-	if gargoyle_sprite != null and not gargoyle_frames.is_empty():
-		var frame_idx := int(floor(visual_time * 8.0)) % gargoyle_frames.size()
-		gargoyle_sprite.texture = gargoyle_frames[frame_idx]
+	if gargoyle_sprite != null:
+		gargoyle_sprite.frame = clampi(_sprite_frame(), 0, 3)
 		if hit_flash_timer <= 0.0:
 			gargoyle_sprite.modulate = Color(1, 1, 1, 1)
 	if visual_ref != null:
@@ -330,25 +338,42 @@ func _play_death_sound() -> void:
 func _custom_behavior(_delta: float, _player: Node2D) -> void:
 	pass
 
+## Type de gargouille (img/enemies/<type>.png) : "flyer" volante, "jumper" sauteuse, "shooter" tireuse.
+func _sprite_kind() -> String:
+	return "flyer"
+
+## Image à afficher (0 à 3). Volante : battement d'ailes.
+func _sprite_frame() -> int:
+	return int(floor(visual_time * 8.0)) % 4
+
 func _setup_gargoyle_skin() -> void:
 	if not has_node("VisualRoot"):
 		return
-	for p in GARGOYLE_FRAMES:
-		if not ResourceLoader.exists(p):
-			continue
-		var tex := load(p)
-		if tex is Texture2D:
-			gargoyle_frames.append(tex)
-	if gargoyle_frames.is_empty():
+	var path := "res://img/enemies/%s.png" % _sprite_kind()
+	if not ResourceLoader.exists(path):
 		return
 	if visual_ref != null:
 		visual_ref.visible = false
 	if eyes_ref != null:
 		eyes_ref.visible = false
+	if aura_ref != null:
+		aura_ref.visible = false
 	gargoyle_sprite = Sprite2D.new()
 	gargoyle_sprite.name = "GargoyleSprite"
-	gargoyle_sprite.texture = gargoyle_frames[0]
+	gargoyle_sprite.texture = load(path)
+	gargoyle_sprite.hframes = 4
 	gargoyle_sprite.centered = true
-	gargoyle_sprite.position = Vector2(0, -3)
-	gargoyle_sprite.scale = Vector2(1.8, 1.8)
+	# Dans l'image (44 x 40), le sol est à 17 px sous le centre et le corps un peu à gauche.
+	gargoyle_sprite.scale = Vector2(SPRITE_SCALE, SPRITE_SCALE)
+	gargoyle_sprite.position = Vector2(6.0, 15.0 - 17.0 * SPRITE_SCALE)
 	$VisualRoot.add_child(gargoyle_sprite)
+	if _sprite_kind() == "flyer":
+		# La volante flotte au-dessus du sol, avec son ombre dessous.
+		gargoyle_sprite.position.y -= 12.0
+		var shadow := Sprite2D.new()
+		shadow.name = "GroundShadow"
+		shadow.texture = load("res://img/enemies/shadow.png")
+		shadow.scale = Vector2(SPRITE_SCALE, SPRITE_SCALE)
+		shadow.position = Vector2(0, 14.0)
+		shadow.z_index = -1
+		add_child(shadow)

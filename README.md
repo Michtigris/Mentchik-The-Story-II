@@ -80,3 +80,4 @@ Les deux utilisent une sauvegarde de test : la vraie partie n'est jamais modifi�
 - `tools/make_crate_texture.py` → `img/caisse.png`, `img/caisse_relief.png`
 - `tools/make_boss_sprites.py` → `img/boss/<apparence>/` (9 apparences, 22 animations)
 - `tools/make_fx_sprites.py` → `img/fx/` (effets, icônes)
+- `tools/make_enemy_sprites.py` → `img/enemies/` (gargouilles volante, sauteuse, tireuse)

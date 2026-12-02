@@ -1182,14 +1182,9 @@ func _fire_from(at: Vector2, dir: Vector2, speed_mult: float = 1.0, params: Dict
 	proj.wall_bounces = int(params.get("bounces", 0))
 	proj.wall_min_x = arena_min_x - 24.0
 	proj.wall_max_x = arena_max_x + 24.0
+	proj.fx_name = String(params.get("fx", "fireball"))
 	parent.add_child(proj)
 	proj.global_position = at
-	if proj.has_node("Visual"):
-		proj.get_node("Visual").visible = false
-	var ball := PixelFx.make(String(params.get("fx", "fireball")))
-	ball.z_index = 0
-	proj.add_child(ball)
-	proj.fx_sprite = ball
 
 ## Anneau d'énergie (réveil, changement de phase, ordres, soins).
 func _spawn_ring(at: Vector2, radius: float, color: Color) -> void:
@@ -1379,6 +1374,7 @@ func apply_hit(_power_id: int, force_kill: bool = false) -> bool:
 		mend_hits += 1
 	health -= damage
 	hit_flash = 0.14
+	PixelFx.spawn(get_parent(), "spark", global_position + Vector2(randf_range(-24.0, 24.0), randf_range(-40.0, 10.0)), Color(1.0, 0.9, 0.7))   # éclats de pierre
 	_spawn_damage_number(damage, state == State.RECOVER)
 	var new_phase := 0
 	if health <= int(max_health * 0.33):

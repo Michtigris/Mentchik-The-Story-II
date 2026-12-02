@@ -1,6 +1,7 @@
 extends Area2D
 
 const SandevistanTime = preload("res://scripts/core/SandevistanTime.gd")
+const PixelFx = preload("res://scripts/fx/PixelFx.gd")
 
 @export var speed := 220.0
 @export var max_distance := 220.0
@@ -14,6 +15,8 @@ var start_position := Vector2.ZERO
 var hit_targets: Dictionary = {}
 var origin_direction := Vector2.RIGHT
 var reflection_cooldown := 0.0
+var fx: Sprite2D
+const FX_FRAMES := 6
 
 func _ready() -> void:
 	start_position = global_position
@@ -22,6 +25,11 @@ func _ready() -> void:
 	add_to_group("player_projectile")
 	add_to_group("player_wave_arc")
 	rotation = direction.angle()
+	$Visual.visible = false
+	fx = Sprite2D.new()
+	fx.texture = load("res://img/fx/crescent.png")
+	fx.hframes = FX_FRAMES
+	add_child(fx)
 	body_entered.connect(_on_body_entered)
 	area_entered.connect(_on_area_entered)
 
@@ -37,6 +45,9 @@ func _physics_process(world_delta: float) -> void:
 	var t := clampf(traveled / maxf(1.0, max_distance), 0.0, 1.0)
 	var growth := lerpf(start_scale, end_scale, t)
 	scale = Vector2(growth, growth)
+	# Le croissant ne s'étire pas : on passe à une image plus grande, à taille de pixel constante.
+	fx.frame = clampi(int(t * FX_FRAMES), 0, FX_FRAMES - 1)
+	fx.scale = Vector2.ONE * (PixelFx.PIXEL / growth)
 	rotation = direction.angle()
 	if traveled >= max_distance:
 		queue_free()

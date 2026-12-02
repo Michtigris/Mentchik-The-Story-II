@@ -5,6 +5,15 @@ extends EnemyBase
 @export var jump_interval := 1.1
 var jump_timer := 0.5
 
+func _sprite_kind() -> String:
+	return "jumper"
+
+## Accroupie au sol (2 images), pattes tendues en montant, ramenées en tombant.
+func _sprite_frame() -> int:
+	if not is_on_floor():
+		return 2 if velocity.y < 0.0 else 3
+	return int(floor(visual_time * 3.0)) % 2
+
 func _physics_process(delta: float) -> void:
 	velocity.y += gravity * delta
 	super._physics_process(delta)
