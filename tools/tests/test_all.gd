@@ -173,8 +173,11 @@ func test_traps() -> void:
 	await wait(0.8)
 	check(p.global_position.x > tilt.global_position.x + tilt.width * 0.6 and p.global_position.x > start_x + 100.0, "la glissade l'emmene au bout de la dalle")
 	check(p.global_position.y > tilt.global_position.y + 60.0, "et le jette au sol")
+	check(tilt.global_position.y + tilt.width * sin(tilt.tilt_angle) < floor_top, "couchee, son bout se pose sur le sol sans le traverser")
 	await wait(3.2)
-	check(tilt.state == tilt.State.IDLE and is_zero_approx(tilt.rotation), "la dalle se remet en place")
+	check(tilt.state == tilt.State.HOLD, "elle reste couchee longtemps")
+	await wait(4.6)
+	check(tilt.state == tilt.State.IDLE and is_zero_approx(tilt.rotation), "puis la dalle se remet en place")
 	# Dalle en hauteur : on la traverse en sautant par-dessous, puis on se pose dessus.
 	var sky := Vector2(p.global_position.x, floor_top - 420.0)      # la ou il est : le niveau ne le laisse pas revenir en arriere
 	level._add_platform(sky, 140.0)

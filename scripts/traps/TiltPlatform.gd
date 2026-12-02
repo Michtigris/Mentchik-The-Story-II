@@ -4,21 +4,26 @@ extends AnimatableBody2D
 
 const PixelFx = preload("res://scripts/fx/PixelFx.gd")
 const CREAK_TIME := 0.4
-const TILT_ANGLE := 0.87          # ~50 degrés
+const TILT_ANGLE := 0.87          # ~50 degrés : l'angle sans sol dessous
+const REST_MARGIN := 14.0         # épaisseur de la dalle : son bout se pose sur le sol, il ne passe pas au travers
 const TILT_TIME := 0.4
-const HOLD_TIME := 2.2
+const HOLD_TIME := 6.6           # elle reste couchée un bon moment avant de se relever
 const RETURN_TIME := 0.9
 const SLIDE_SPEED := 400.0
 enum State { IDLE, CREAK, TILTING, HOLD, RETURNING }
 
 var width := 240.0
+var tilt_angle := TILT_ANGLE
 var state := State.IDLE
 var timer := 0.0
 var visual: Control
 var visual_home := Vector2.ZERO
 
-func setup(platform_width: float, slab: Control) -> void:
+## `drop` : hauteur de la charnière au-dessus du sol. Donné, la dalle s'arrête quand son bout touche le sol.
+func setup(platform_width: float, slab: Control, drop: float = 0.0) -> void:
 	width = platform_width
+	if drop > 0.0:
+		tilt_angle = clampf(asin(clampf((drop - REST_MARGIN) / width, 0.0, 1.0)), 0.35, TILT_ANGLE)
 	sync_to_physics = false
 	add_to_group("platform")
 	var shape := RectangleShape2D.new()
@@ -66,7 +71,7 @@ func _physics_process(delta: float) -> void:
 		State.TILTING:
 			timer += delta
 			var t := clampf(timer / TILT_TIME, 0.0, 1.0)
-			rotation = TILT_ANGLE * t * t
+			rotation = tilt_angle * t * t
 			if t >= 1.0:
 				state = State.HOLD
 				timer = HOLD_TIME
@@ -77,7 +82,7 @@ func _physics_process(delta: float) -> void:
 				timer = 0.0
 		State.RETURNING:
 			timer += delta
-			rotation = TILT_ANGLE * (1.0 - clampf(timer / RETURN_TIME, 0.0, 1.0))
+			rotation = tilt_angle * (1.0 - clampf(timer / RETURN_TIME, 0.0, 1.0))
 			if timer >= RETURN_TIME:
 				rotation = 0.0
 				state = State.IDLE

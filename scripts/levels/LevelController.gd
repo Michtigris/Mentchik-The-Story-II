@@ -492,7 +492,7 @@ func _add_tilt_platform(left: Vector2, width: float, floor_top: float) -> void:
 	_add_pedestal(left.x - 6.0, 44.0, floor_top - left.y - 10.0, floor_top, false)   # la colonne qui la porte
 	var platform := TiltPlatform.new()
 	platform.position = left
-	platform.setup(width, _make_slab(width, _stone("slab")))
+	platform.setup(width, _make_slab(width, _stone("slab")), floor_top - left.y)
 	add_child(platform)
 
 ## Ce qui remplit le niveau entre les ennemis : marches vers les dalles hautes, bouches à feu,
@@ -523,10 +523,10 @@ func _build_traps_and_steps(floor_top: float) -> void:
 	_add_falling_platform(Vector2(2760.0, floor_top - 70.0), 110.0)
 	# Dalles qui basculent : on y monte par un socle, elles jettent le joueur en glissade vers la droite.
 	_add_pedestal(2010.0, 110.0, 60.0, floor_top)
-	_add_tilt_platform(Vector2(2100.0, floor_top - 122.0), 230.0, floor_top)
+	_add_tilt_platform(Vector2(2170.0, floor_top - 122.0), 230.0, floor_top)     # un vrai vide entre le muret et la colonne
 	_add_pedestal(2900.0, 110.0, 60.0, floor_top)
-	_add_tilt_platform(Vector2(2990.0, floor_top - 122.0), 230.0, floor_top)
-	_register_enemy_spawn(shadow_enemy_scene, Vector2(3230.0, floor_top + 6.0))   # au pied de la seconde
+	_add_tilt_platform(Vector2(3060.0, floor_top - 122.0), 220.0, floor_top)
+	_register_enemy_spawn(shadow_enemy_scene, Vector2(3250.0, floor_top + 6.0))   # au pied de la seconde
 	_add_breakable_wall(Vector2(1450.0, floor_top - 16.0))
 	_add_breakable_wall(Vector2(3560.0, floor_top - 16.0))
 
@@ -578,12 +578,13 @@ func _build_random_corridor(floor_top: float, seed_value: int) -> void:
 	var ground_slots: Array[Vector2] = []
 	var high_slots: Array[Vector2] = []
 	var kinds := ["marche", "feu", "bascule", "caisse", "escalier", "socle"]
-	var widths := {"marche": 600.0, "feu": 520.0, "bascule": 560.0, "caisse": 360.0, "escalier": 580.0, "socle": 430.0}
+	var widths := {"marche": 600.0, "feu": 520.0, "bascule": 640.0, "caisse": 360.0, "escalier": 580.0, "socle": 430.0}
 	var x := 330.0 + rng.randf_range(0.0, 60.0)
 	var last := ""
+	var tilts_left := 1 if rng.randf() < 0.5 else 0      # la dalle qui bascule : une fois par couloir au plus, et pas à chaque partie
 	var corridor_end := ARENA_LEFT - 60.0
 	while true:
-		var options: Array = kinds.filter(func(k: String) -> bool: return k != last and x + float(widths[k]) <= corridor_end)
+		var options: Array = kinds.filter(func(k: String) -> bool: return k != last and x + float(widths[k]) <= corridor_end and (k != "bascule" or tilts_left > 0))
 		if options.is_empty():
 			break
 		var kind: String = options[rng.randi_range(0, options.size() - 1)]
@@ -605,9 +606,10 @@ func _build_random_corridor(floor_top: float, seed_value: int) -> void:
 				_add_falling_platform(Vector2(x + 400.0, floor_top - 64.0), 110.0)
 				ground_slots.append(Vector2(x + 500.0, floor_top + 6.0))
 			"bascule":     # la dalle qui bascule jette le joueur vers l'ennemi posté à son pied
+				tilts_left -= 1
 				_add_pedestal(x + 84.0, 64.0, 60.0, floor_top)
-				_add_tilt_platform(Vector2(x + 150.0, floor_top - 122.0), 230.0, floor_top)
-				ground_slots.append(Vector2(x + 470.0, floor_top + 6.0))
+				_add_tilt_platform(Vector2(x + 230.0, floor_top - 122.0), 230.0, floor_top)     # un vrai vide entre le muret et la colonne
+				ground_slots.append(Vector2(x + 550.0, floor_top + 6.0))
 			"caisse":
 				_add_breakable_wall(Vector2(x + 110.0, floor_top - 16.0))
 				if level_index >= 2 and rng.randf() < 0.5:
@@ -1120,15 +1122,32 @@ func _show_level_intro() -> void:
 func _create_level_number_overlay() -> void:
 	level_number_label = Label.new()
 	level_number_label.text = str(level_index)
-	level_number_label.add_theme_font_size_override("font_size", 320)
-	level_number_label.add_theme_color_override("font_color", _level_accent_color())
-	level_number_label.modulate.a = 0.35
+	# Dans le thème : chiffre en pixels, doré, cerné de bleu nuit, sous le mot « NIVEAU ».
+	var pixel_font: Font = load("res://fonts/PressStart2P-Regular.ttf")
+	level_number_label.add_theme_font_override("font", pixel_font)
+	level_number_label.add_theme_font_size_override("font_size", 200)
+	level_number_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.5))
+	level_number_label.add_theme_color_override("font_outline_color", Color(0.05, 0.06, 0.14))
+	level_number_label.add_theme_constant_override("outline_size", 20)
+	level_number_label.modulate.a = 0.6
+	var caption := Label.new()
+	caption.text = "NIVEAU"
+	caption.add_theme_font_override("font", pixel_font)
+	caption.add_theme_font_size_override("font_size", 28)
+	caption.add_theme_color_override("font_color", Color(1.0, 0.88, 0.5))
+	caption.add_theme_color_override("font_outline_color", Color(0.05, 0.06, 0.14))
+	caption.add_theme_constant_override("outline_size", 10)
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	level_number_label.add_child(caption)
 	level_number_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	level_number_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	level_number_label.anchors_preset = Control.PRESET_FULL_RECT
 	level_number_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	$UILayer.add_child(level_number_label)
 	$UILayer.move_child(level_number_label, 0)
+	level_number_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)     # au centre de l'écran
+	caption.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	caption.offset_top = 196.0
 
 func _level_accent_color() -> Color:
 	var colors := [
