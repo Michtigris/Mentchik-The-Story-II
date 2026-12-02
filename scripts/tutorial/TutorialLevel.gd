@@ -17,7 +17,9 @@ const LENGTH := 4900.0
 const PX := 2.64
 const ARENA_LEFT := 3600.0
 const ARENA_RIGHT := 4880.0
-const SLOW := 0.05                  # intervention : le temps tourne à 5 %
+const SLOW := 0.05                  # explication d'une rencontre : le temps tourne à 5 %
+const HIT_SLOW := 0.5               # touché : simple ralenti de moitié, bord rouge, le jeu continue
+const HIT_TIME := 2.6               # durée (réelle) de ce ralenti
 const ALL_LOCKS := ["jump", "dash", "power_primary", "power_secondary", "sword_throw", "grenade_throw", "sandevistan"]
 const WHY := {
 	"enemy": "Tu as été touché.\nFrappe l'ennemi avant qu'il n'arrive sur toi, ou esquive.",
@@ -91,10 +93,10 @@ void fragment() {
 	vec2 p = UV - vec2(0.5);
 	float d = length(p * vec2(1.25, 1.0)) * 1.6;
 	float edge = smoothstep(0.42, 1.05, d);
-	float rays = 0.5 + 0.5 * sin(atan(p.x, p.y + 0.75) * 46.0 + t * 0.7);
-	float ray_mask = smoothstep(0.15, 0.95, 1.0 - UV.y) * rays * 0.24;
-	vec3 col = mix(vec3(0.02, 0.02, 0.06), vec3(1.0, 0.98, 0.9), divine);
-	float a = edge * mix(0.62, 0.92, divine) + divine * (ray_mask + 0.08);
+	// divine = 1 : le joueur vient d'être touché, simple bord rouge léger qui bat doucement.
+	vec3 col = mix(vec3(0.02, 0.02, 0.06), vec3(0.78, 0.06, 0.05), divine);
+	float pulse = 0.85 + 0.15 * sin(t * 6.0);
+	float a = edge * mix(0.62, 0.4 * pulse, divine);
 	COLOR = vec4(col, clamp(a, 0.0, 1.0) * strength);
 }"
 	var veil: ColorRect
@@ -144,8 +146,8 @@ void fragment() {
 	func open(text: String, divine: bool) -> void:
 		label.text = text
 		material_ref.set_shader_parameter("divine", 1.0 if divine else 0.0)
-		label.add_theme_color_override("font_color", Color(1.0, 0.97, 0.78) if divine else Color(1, 1, 1))
-		label.add_theme_color_override("font_outline_color", Color(0.25, 0.16, 0.02) if divine else Color(0.03, 0.04, 0.1))
+		label.add_theme_color_override("font_color", Color(1.0, 0.94, 0.9) if divine else Color(1, 1, 1))
+		label.add_theme_color_override("font_outline_color", Color(0.3, 0.03, 0.03) if divine else Color(0.03, 0.04, 0.1))
 		marker.add_theme_color_override("font_outline_color", Color(0.03, 0.04, 0.1))
 		target = 1.0
 	func close() -> void:
@@ -368,16 +370,18 @@ func _explain(text: String, divine: bool) -> void:
 		return
 	explaining = true
 	explain_skip = false
-	Engine.time_scale = SLOW
+	Engine.time_scale = HIT_SLOW if divine else SLOW
 	overlay.open(text, divine)
+	if divine and player != null and is_instance_valid(player):      # à l'abri le temps de lire
+		player.invulnerability_timer = maxf(player.invulnerability_timer, HIT_TIME * HIT_SLOW + 0.3)
 	await _real_wait(minf(0.7, explain_auto))
 	explain_skip = false
-	var end := Time.get_ticks_msec() + int(explain_auto * 1000.0)
+	var end := Time.get_ticks_msec() + int((minf(explain_auto, HIT_TIME) if divine else explain_auto) * 1000.0)
 	while not explain_skip and Time.get_ticks_msec() < end:
 		await get_tree().process_frame
 	overlay.close()
 	Engine.time_scale = 1.0
-	if player != null and is_instance_valid(player):
+	if not divine and player != null and is_instance_valid(player):
 		player.control_lock = 0.12                    # la touche qui ferme le texte ne fait pas sauter
 	explaining = false
 

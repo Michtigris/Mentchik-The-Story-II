@@ -336,7 +336,7 @@ func test_tutorial() -> void:
 	p.invulnerability_timer = 0.0
 	boss._strike("slam")
 	await frames(2)
-	check(level.explaining and Engine.time_scale < 0.1, "touche : le temps ralentit de 95 % pour expliquer l'erreur")
+	check(level.explaining and is_equal_approx(Engine.time_scale, 0.5), "touche : le temps ralentit de moitie pour expliquer l'erreur")
 	check(level.overlay.label.text.find("atterrit") >= 0, "l'explication parle de la zone ou il atterrit")
 	check(boss.ease_level == 1 and boss.health < hp_before and boss.slow() > 1.0, "l'automate ralentit et s'abime : le combat devient plus simple")
 	await wait(0.6)
