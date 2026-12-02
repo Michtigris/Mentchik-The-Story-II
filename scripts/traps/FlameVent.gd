@@ -14,8 +14,8 @@ const BASE_HEIGHT := 118.0        # hauteur brûlante de la flamme de référenc
 ## Par puissance : l'image du jet (img/fx/), sa hauteur en pixels, et la hauteur de flamme par rapport à la référence.
 const POWERS := [
 	{"fx": "vent_flame_0", "h": 40.0, "k": 0.8},     # faible : jet étroit, 80 %
-	{"fx": "vent_flame_1", "h": 60.0, "k": 1.2},     # moyenne : toute la grille, +20 %
-	{"fx": "vent_flame_2", "h": 90.0, "k": 1.8},     # forte : toute la grille, +80 %
+	{"fx": "vent_flame_1", "h": 70.0, "k": 1.4},     # moyenne : toute la grille, +40 %
+	{"fx": "vent_flame_2", "h": 105.0, "k": 2.1},    # forte : toute la grille, +110 %
 ]
 const FLAME_FRAMES := 6
 const MOUTHS := [-20.0, 8.0]     # les deux grilles, du fond du tablier vers le bord avant (y par rapport au nœud)
@@ -23,7 +23,7 @@ const LIP_ROW := 7                # img/trou.png : à partir de cette ligne, c'e
 const FOOT_Y := 9.0               # le pied du jet, caché derrière ce rebord
 
 var power := 1                    # 0 faible, 1 moyenne, 2 forte (fixée par le niveau avant l'ajout)
-var flame_height := BASE_HEIGHT * 1.2
+var flame_height := BASE_HEIGHT * 1.4
 var time := 0.0                   # décalage de départ : toutes les bouches ne s'allument pas ensemble
 var hole: Sprite2D                # la grille du fond (les autres sont dans `holes`)
 var holes: Array = []

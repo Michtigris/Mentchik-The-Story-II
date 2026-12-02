@@ -758,8 +758,8 @@ def main():
     strip("heal", heal_frames(7), 12)
     strip("flame", flame_frames(9), 14)
     strip("vent_flame_0", vent_flame_frames(6, 24, 40, 5.0, 8.0, 900), 12, loop=True)       # faible
-    strip("vent_flame_1", vent_flame_frames(6, 30, 60, 10.0, 11.5, 910), 12, loop=True)    # moyenne : toute la grille
-    strip("vent_flame_2", vent_flame_frames(6, 30, 90, 10.0, 12.0, 920), 12, loop=True)    # forte
+    strip("vent_flame_1", vent_flame_frames(6, 30, 70, 10.0, 11.5, 910), 12, loop=True)    # moyenne : toute la grille
+    strip("vent_flame_2", vent_flame_frames(6, 30, 105, 10.0, 12.0, 920), 12, loop=True)    # forte
     strip("wisp", wisp_frames(5), 9)
     gem_image().save(OUT_DIR / "gem.png")
     rock_image(21, 30).save(OUT_DIR / "boulder.png")

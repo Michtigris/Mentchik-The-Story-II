@@ -134,9 +134,9 @@ func test_traps() -> void:
 	check(p.current_health == hp, "flamme faible : on saute par-dessus")
 	check(is_equal_approx(vent.flame_height, vent.BASE_HEIGHT * 0.8), "flamme faible : 80 % de la hauteur de reference")
 	vent.set_power(1)
-	check(is_equal_approx(vent.flame_height, vent.BASE_HEIGHT * 1.2), "flamme moyenne : +20 %")
+	check(is_equal_approx(vent.flame_height, vent.BASE_HEIGHT * 1.4), "flamme moyenne : +40 %")
 	vent.set_power(2)
-	check(is_equal_approx(vent.flame_height, vent.BASE_HEIGHT * 1.8), "flamme forte : +80 %")
+	check(is_equal_approx(vent.flame_height, vent.BASE_HEIGHT * 2.1), "flamme forte : +110 %")
 	vent.time = 3.1
 	p.invulnerability_timer = 0.0
 	p.global_position = Vector2(vent.global_position.x, floor_top - 200.0)

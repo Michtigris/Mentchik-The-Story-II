@@ -200,14 +200,14 @@ const FX := {
 	},
 	"vent_flame_1": {
 	 "w": 30,
-	 "h": 60,
+	 "h": 70,
 	 "frames": 6,
 	 "fps": 12,
 	 "loop": true
 	},
 	"vent_flame_2": {
 	 "w": 30,
-	 "h": 90,
+	 "h": 105,
 	 "frames": 6,
 	 "fps": 12,
 	 "loop": true
