@@ -34,23 +34,47 @@ var flash := 0.0
 var sprite: Sprite2D
 var zone: DangerZone
 
-## Zone rouge au sol : là où le coup va tomber. Elle se remplit pendant que l'automate arme son coup.
+## Annonce au sol de l'endroit où le coup va tomber ; elle se remplit pendant que l'automate arme son coup.
+##   - "punch" : bande ORANGE devant lui, chevrons qui filent dans le sens du poing ;
+##   - "slam"  : zone ROUGE là où il retombe, grosses flèches qui descendent, ombre qui grossit.
 class DangerZone extends Node2D:
 	var width := 150.0
 	var progress := 0.0
 	var age := 0.0
+	var kind := "punch"
+	var dir := 1.0
 	func _process(delta: float) -> void:
 		age += delta
 		queue_redraw()
 	func _draw() -> void:
 		var pulse := 0.5 + 0.5 * sin(age * 14.0)
 		var half := width * 0.5
-		draw_rect(Rect2(-half, -70.0, width, 70.0), Color(1.0, 0.2, 0.15, 0.07 + 0.08 * progress))
-		draw_rect(Rect2(-half, -6.0, width, 16.0), Color(1.0, 0.16, 0.12, 0.35 + 0.3 * pulse))
-		draw_rect(Rect2(-half, -6.0, width * progress, 16.0), Color(1.0, 0.75, 0.3, 0.85))
-		draw_rect(Rect2(-half, -6.0, width, 16.0), Color(0.35, 0.02, 0.02, 0.9), false, 2.0)
-		for x in [-half, half - 4.0]:
-			draw_rect(Rect2(x, -70.0, 4.0, 70.0), Color(1.0, 0.2, 0.15, 0.35 + 0.3 * pulse))
+		if kind == "punch":
+			var orange := Color(1.0, 0.62, 0.1)
+			draw_rect(Rect2(-half, -96.0, width, 96.0), Color(orange, 0.1 + 0.12 * progress))
+			draw_rect(Rect2(-half, -96.0, width, 96.0), Color(0.45, 0.2, 0.0, 0.85), false, 2.0)
+			draw_rect(Rect2(-half, -6.0, width, 16.0), Color(orange, 0.45 + 0.3 * pulse))
+			var fill := width * progress
+			draw_rect(Rect2(-half if dir > 0.0 else half - fill, -6.0, fill, 16.0), Color(1.0, 0.92, 0.5, 0.9))
+			for i in 3:                                           # chevrons : le poing part dans ce sens
+				var along := fmod(age * 150.0 + i * width / 3.0, width)
+				var x := (-half + along) if dir > 0.0 else (half - along)
+				var tip := Vector2(x + 12.0 * dir, -52.0)
+				draw_polyline(PackedVector2Array([Vector2(x - 6.0 * dir, -70.0), tip, Vector2(x - 6.0 * dir, -34.0)]), Color(1.0, 0.9, 0.55, 0.9), 5.0)
+		else:
+			var red := Color(1.0, 0.16, 0.12)
+			draw_rect(Rect2(-half, -200.0, width, 200.0), Color(red, 0.05 + 0.07 * progress))
+			for x in [-half, half - 4.0]:
+				draw_rect(Rect2(x, -200.0, 4.0, 200.0), Color(red, 0.3 + 0.3 * pulse))
+			draw_rect(Rect2(-half, -6.0, width, 16.0), Color(red, 0.4 + 0.3 * pulse))
+			var shadow := half * (0.25 + 0.75 * progress)          # son ombre grossit : il arrive
+			draw_rect(Rect2(-shadow, -3.0, shadow * 2.0, 10.0), Color(0.12, 0.0, 0.0, 0.75))
+			draw_rect(Rect2(-half, -6.0, width, 16.0), Color(0.35, 0.02, 0.02, 0.9), false, 2.0)
+			for i in 3:                                           # flèches qui tombent
+				var x := (i - 1) * half * 0.6
+				var y := -190.0 + fmod(age * 190.0 + i * 50.0, 150.0)
+				draw_rect(Rect2(x - 5.0, y - 26.0, 10.0, 20.0), Color(1.0, 0.85, 0.8, 0.9))
+				draw_colored_polygon(PackedVector2Array([Vector2(x - 16.0, y - 8.0), Vector2(x + 16.0, y - 8.0), Vector2(x, y + 12.0)]), Color(1.0, 0.85, 0.8, 0.9))
 
 func setup(target: Node2D, ground_top: float, left: float, right: float) -> void:
 	player = target
@@ -147,6 +171,13 @@ func _physics_process(delta: float) -> void:
 	anim_time += delta
 	flash = maxf(0.0, flash - delta)
 	sprite.modulate = Color(1.6, 0.7, 0.6) if flash > 0.0 else Color(1, 1, 1)
+	sprite.offset = Vector2.ZERO
+	if flash <= 0.0 and state == State.PUNCH_WINDUP:
+		sprite.modulate = Color(1.25, 1.0, 0.6)
+		sprite.offset.x = -4.0 * zone.progress * (-1.0 if sprite.flip_h else 1.0)      # il recule le poing
+	elif flash <= 0.0 and state == State.SLAM_WINDUP:
+		sprite.modulate = Color(1.3, 0.62, 0.55)
+		sprite.offset.y = sin(anim_time * 50.0) * 1.2 * zone.progress                   # il tremble avant de bondir
 	if player == null or not is_instance_valid(player) or state == State.ASLEEP or state == State.DEAD:
 		return
 	player.add_collision_exception_with(self)      # on passe à travers lui : seuls ses coups blessent
@@ -223,6 +254,8 @@ func _start_punch() -> void:
 	state = State.PUNCH_WINDUP
 	timer = 1.25 * slow()
 	zone.width = PUNCH_REACH
+	zone.kind = "punch"
+	zone.dir = facing
 	zone.progress = 0.0
 	zone.global_position = Vector2(global_position.x + facing * (30.0 + PUNCH_REACH * 0.5), floor_top)
 	zone.visible = true
@@ -233,6 +266,7 @@ func _start_slam() -> void:
 	timer = 1.5 * slow()
 	jump_to = clampf(player.global_position.x, arena_left + 70.0, arena_right - 70.0)
 	zone.width = SLAM_WIDTH
+	zone.kind = "slam"
 	zone.progress = 0.0
 	zone.global_position = Vector2(jump_to, floor_top)
 	zone.visible = true

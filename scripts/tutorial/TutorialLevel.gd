@@ -1,6 +1,6 @@
 extends Node2D
 ## Tutoriel : une prairie, avant toute l'histoire. On y apprend une touche à la fois.
-##   avancer (Q D) -> sauter (ESPACE) -> un sanglier (J) -> des rapaces (K) -> deux sangliers -> l'automate.
+##   avancer (Q D) -> sauter (ESPACE) -> un sanglier (J) -> des rapaces (K) -> trois bêtes perchées (Z + K) -> deux sangliers (H) -> l'automate.
 ## Tant qu'une touche n'a pas été présentée, elle est bloquée. Les touches s'affichent sur le ciel.
 ## Quand le joueur se fait toucher, le temps ralentit de 95 % et un halo blanc explique l'erreur.
 ## On ne meurt pas ici ; si le joueur peine contre l'automate, celui-ci devient plus lent.
@@ -13,18 +13,22 @@ const ENEMY_SCENE = preload("res://scenes/enemies/ShadowEnemy.tscn")
 const KEY_FONT = preload("res://fonts/PressStart2P-Regular.ttf")
 const TEXT_FONT = preload("res://fonts/NotoSans-Regular.ttf")
 const FLOOR_TOP := 566.0
-const LENGTH := 4900.0
+const LENGTH := 6100.0
 const PX := 2.64
-const ARENA_LEFT := 3600.0
-const ARENA_RIGHT := 4880.0
+const ARENA_LEFT := 4800.0
+const ARENA_RIGHT := 6080.0
+const AIM_X := 3200.0               # la leçon de visée : le joueur est retenu ici, sous la dalle du milieu
+const AIM_SPREAD := 150.0           # écart entre les trois dalles
+const AIM_TOP := FLOOR_TOP - 150.0  # dessus des dalles : trop haut pour y sauter
 const SLOW := 0.05                  # explication d'une rencontre : le temps tourne à 5 %
 const HIT_SLOW := 0.5               # touché : simple ralenti de moitié, bord rouge, le jeu continue
 const HIT_TIME := 2.6               # durée (réelle) de ce ralenti
 const ALL_LOCKS := ["jump", "dash", "power_primary", "power_secondary", "sword_throw", "grenade_throw", "sandevistan"]
 const WHY := {
 	"enemy": "Tu as été touché.\nFrappe l'ennemi avant qu'il n'arrive sur toi, ou esquive.",
-	"punch": "Son poing t'a cueilli.\nLa zone rouge devant lui montre où il frappe : recule.",
-	"slam": "Il t'a écrasé.\nLa zone rouge au sol montre où il atterrit : n'y reste pas.",
+	"punch": "Son poing t'a cueilli.\nLa zone orange devant lui montre où il frappe : recule.",
+	"slam": "Il t'a écrasé.\nLa zone rouge aux flèches montre où il atterrit : n'y reste pas.",
+	"grenade": "Ta grenade t'a soufflé.\nLance-la de plus loin.",
 }
 
 var player: Node2D
@@ -37,7 +41,7 @@ var dash_done := false
 var explaining := false
 var explain_skip := false
 var explain_auto := 8.0             # secondes réelles avant de reprendre tout seul
-var hits := {"enemy": 0, "punch": 0, "slam": 0}
+var hits := {"enemy": 0, "punch": 0, "slam": 0, "grenade": 0}
 var boss: CharacterBody2D
 var hints: Array = []
 var overlay: Overlay
@@ -177,7 +181,7 @@ func _ready() -> void:
 	add_child(overlay)
 	_build_hud()
 	boss = TutoAutomaton.new()                       # l'automate attend au fond de la prairie, éteint
-	boss.position = Vector2(4620.0, FLOOR_TOP - TutoAutomaton.HALF_HEIGHT)
+	boss.position = Vector2(ARENA_LEFT + 1020.0, FLOOR_TOP - TutoAutomaton.HALF_HEIGHT)
 	boss.died.connect(_on_boss_died)
 	add_child(boss)
 
@@ -264,6 +268,30 @@ func _build_ground() -> void:
 	log_sprite.position = Vector2(0.0, -2.0)
 	log.add_child(log_sprite)
 
+	for i in 3:
+		_add_plank(Vector2(AIM_X + (i - 1) * AIM_SPREAD, AIM_TOP + 9.0), 112.0)
+
+## Planche de bois suspendue (leçon de visée).
+func _add_plank(center: Vector2, width: float) -> void:
+	var body := _add_block(center, Vector2(width, 18.0))
+	for data in [[Vector2(-width * 0.5, -9.0), Vector2(width, 18.0), Color(0.24, 0.15, 0.1)],
+			[Vector2(-width * 0.5 + 3.0, -9.0), Vector2(width - 6.0, 13.0), Color(0.56, 0.38, 0.22)],
+			[Vector2(-width * 0.5 + 3.0, -9.0), Vector2(width - 6.0, 4.0), Color(0.72, 0.52, 0.31)]]:
+		var rect := ColorRect.new()
+		rect.position = data[0]
+		rect.size = data[1]
+		rect.color = data[2]
+		rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		body.add_child(rect)
+	for x in [-width * 0.5 + 8.0, width * 0.5 - 11.0]:          # les cordes qui la tiennent
+		var rope := ColorRect.new()
+		rope.position = Vector2(x, -700.0)
+		rope.size = Vector2(3.0, 692.0)
+		rope.color = Color(0.36, 0.26, 0.17, 0.8)
+		rope.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rope.z_index = -1
+		body.add_child(rope)
+
 func _add_block(center: Vector2, size: Vector2) -> StaticBody2D:
 	var body := StaticBody2D.new()
 	body.position = center
@@ -277,9 +305,11 @@ func _add_block(center: Vector2, size: Vector2) -> StaticBody2D:
 
 func _build_hints() -> void:
 	for data in [[380.0, ["Q", "D"], "avancer"], [900.0, ["ESPACE"], "sauter"], [1720.0, ["J"], "attaquer"],
-			[2520.0, ["K"], "onde : frappe large"]]:
+			[2520.0, ["K"], "onde : frappe large"],
+			[AIM_X, ["Z", "K"], "", 60.0], [AIM_X - 330.0, ["Z", "Q", "K"], "", 60.0], [AIM_X + 330.0, ["Z", "D", "K"], "", 60.0],
+			[3950.0, ["H"], "grenade"]]:
 		var hint := KeyHint.new()
-		hint.position = Vector2(data[0], FLOOR_TOP - 300.0)
+		hint.position = Vector2(data[0], FLOOR_TOP - 300.0 - (data[3] if data.size() > 3 else 0.0))
 		hint.keys = data[1]
 		hint.caption = data[2]
 		hint.z_index = -9
@@ -340,17 +370,19 @@ func _unlock(action: String) -> void:
 	if player != null:
 		player.locked_actions.erase(action)
 
-func _spawn_beast(skin: String, x: float, hp: int, chase: float) -> void:
+func _spawn_beast(skin: String, x: float, hp: int, chase: float, ground_y: float = FLOOR_TOP) -> void:
 	var beast := ENEMY_SCENE.instantiate()
 	beast.set_meta("skin", skin)
 	beast.health = hp
 	beast.chase_speed = chase
-	beast.speed = 40.0
-	beast.patrol_distance = 30.0
+	beast.speed = 40.0 if chase > 0.0 else 0.0           # chase nul : la bête reste plantée sur sa dalle
+	beast.patrol_distance = 30.0 if chase > 0.0 else 0.0
 	beast.aggro_start_delay = 0.6
 	beast.direction = -1.0
-	beast.position = Vector2(x, FLOOR_TOP - 15.0)
+	beast.position = Vector2(x, ground_y - 15.0)
 	add_child(beast)
+	if ground_y != FLOOR_TOP:
+		PixelFx.spawn(self, "puff", beast.position)
 	wave.append(beast)
 
 func _wave_cleared() -> bool:
@@ -364,7 +396,8 @@ func _real_wait(seconds: float) -> void:
 	while Time.get_ticks_msec() < end:
 		await get_tree().process_frame
 
-## Le temps ralentit, le texte s'affiche ; on reprend sur Entrée / Espace (ou tout seul au bout d'un moment).
+## Le temps ralentit, le texte s'affiche. La première touche (lettre, Échap, Entrée, Espace) remet le temps
+## normal ; sinon ça reprend tout seul au bout d'un moment. Touché : le texte reste un instant, sans ralenti.
 func _explain(text: String, divine: bool) -> void:
 	if explaining:
 		return
@@ -374,10 +407,14 @@ func _explain(text: String, divine: bool) -> void:
 	overlay.open(text, divine)
 	if divine and player != null and is_instance_valid(player):      # à l'abri le temps de lire
 		player.invulnerability_timer = maxf(player.invulnerability_timer, HIT_TIME * HIT_SLOW + 0.3)
-	await _real_wait(minf(0.7, explain_auto))
+	await _real_wait(minf(0.35, explain_auto))
 	explain_skip = false
 	var end := Time.get_ticks_msec() + int((minf(explain_auto, HIT_TIME) if divine else explain_auto) * 1000.0)
-	while not explain_skip and Time.get_ticks_msec() < end:
+	while Time.get_ticks_msec() < end:
+		if explain_skip:
+			Engine.time_scale = 1.0
+			if not divine:
+				break
 		await get_tree().process_frame
 	overlay.close()
 	Engine.time_scale = 1.0
@@ -387,9 +424,11 @@ func _explain(text: String, divine: bool) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if explaining and event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER or event.keycode == KEY_SPACE:
+		var code: int = event.keycode
+		if code == KEY_ENTER or code == KEY_KP_ENTER or code == KEY_SPACE or code == KEY_ESCAPE or (code >= KEY_A and code <= KEY_Z):
 			explain_skip = true
-			get_viewport().set_input_as_handled()
+			if code == KEY_ESCAPE or code == KEY_ENTER or code == KEY_KP_ENTER or code == KEY_SPACE:
+				get_viewport().set_input_as_handled()
 
 func _encounter(gate: float, beasts: Array, text: String, unlock: String, hint_index: int) -> void:
 	encounter_ready = false
@@ -411,15 +450,28 @@ func _start_boss() -> void:
 	var camera: Camera2D = player.get_node("Camera2D")
 	camera.limit_left = int(ARENA_LEFT)
 	camera.limit_right = int(ARENA_RIGHT)
-	for action in ["jump", "power_primary", "sword_throw"]:
+	for action in ["jump", "power_primary", "sword_throw", "grenade_throw"]:
 		_unlock(action)
 	await _explain("L'automate de l'artisan s'est emballé !\nIl est lent : regarde le sol avant chaque coup.", false)
 	boss.wake()
 	boss_bar.visible = true
 	encounter_ready = true
 
+## Leçon de visée : on est retenu sous la dalle du milieu, une bête se pose sur chacune des trois dalles.
+func _aim_lesson() -> void:
+	encounter_ready = false
+	gate_left = AIM_X - 26.0
+	gate_x = AIM_X + 26.0
+	wave.clear()
+	for i in 3:
+		_spawn_beast("bird" if i == 1 else "boar", AIM_X + (i - 1) * AIM_SPREAD, 1, 0.0, AIM_TOP)
+	await _explain("Trois bêtes perchées, hors de portée.\nZ + K : l'onde part vers le haut.\nAvec Q ou D en plus : en diagonale.", false)
+	for i in [4, 5, 6]:
+		hints[i].reveal()
+	encounter_ready = true
+
 func _on_boss_died() -> void:
-	phase = 9
+	phase = 11
 	boss_bar.visible = false
 	Engine.time_scale = 0.35
 	await _real_wait(minf(1.3, explain_auto * 4.0))
@@ -430,10 +482,13 @@ func _on_boss_died() -> void:
 	finished.emit()
 
 func _on_player_hurt() -> void:
-	if phase >= 9 or player == null:
+	if phase >= 11 or player == null:
 		return
 	var cause := "enemy"
-	if boss != null and is_instance_valid(boss) and boss.last_cause != "":
+	if player.has_meta("hurt_by"):                   # sa propre grenade
+		cause = String(player.get_meta("hurt_by"))
+		player.remove_meta("hurt_by")
+	elif boss != null and is_instance_valid(boss) and boss.last_cause != "":
 		cause = boss.last_cause
 		boss.last_cause = ""
 		boss.make_easier()
@@ -473,21 +528,26 @@ func _physics_process(delta: float) -> void:
 				_encounter(2880.0, [["bird", 2700.0, 1, 110.0], ["bird", 2790.0, 1, 130.0], ["bird", 2860.0, 1, 95.0]],
 					"Des rapaces, à plusieurs.\nK lance une onde qui frappe large.", "sword_throw", 3)
 		5:
-			if x > 3020.0:
+			if x > AIM_X - 30.0:
 				phase = 6
-				_encounter(3560.0, [["boar", 3420.0, 2, 170.0], ["boar", 3520.0, 2, 150.0]],
-					"Deux sangliers qui chargent.\nJ de loin, K quand ils sont côte à côte.", "", -1)
+				_aim_lesson()
 		7:
-			if x > 4060.0:
+			if x > 3700.0:
 				phase = 8
+				_encounter(4300.0, [["boar", 4150.0, 3, 150.0], ["boar", 4250.0, 3, 130.0]],
+					"Deux sangliers, bien groupés.\nH lance une grenade : elle explose, ne reste pas à côté.", "grenade_throw", 7)
+		9:
+			if x > ARENA_LEFT + 460.0:
+				phase = 10
 				_start_boss()
-		2, 4, 6:
+		2, 4, 6, 8:
 			if encounter_ready and _wave_cleared():
 				phase += 1
 				gate_x = INF
+				gate_left = -INF
 	for i in hearts.size():
 		hearts[i].modulate = Color(1, 1, 1, 1) if i < player.current_health else Color(0.2, 0.2, 0.25, 0.5)
-	arrow.visible = phase < 8 and not explaining and gate_x - x > 320.0
+	arrow.visible = phase < 10 and not explaining and gate_x - x > 320.0
 	arrow.position.x = -40.0 + sin(time * 5.0) * 10.0
 	if boss != null and is_instance_valid(boss):
 		boss_fill.size.x = 400.0 * clampf(float(boss.health) / float(boss.max_health), 0.0, 1.0)

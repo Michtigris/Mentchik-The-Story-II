@@ -66,7 +66,10 @@ func _explode() -> void:
 	for node in get_tree().get_nodes_in_group("player"):
 		if node is Node2D and node.has_method("take_damage"):
 			if node.global_position.distance_to(global_position) <= blast_radius:
+				node.set_meta("hurt_by", "grenade")      # le tutoriel explique ce qui vient de blesser
 				node.take_damage(self_damage, global_position.x)
+				if node.has_meta("hurt_by"):
+					node.remove_meta("hurt_by")
 	var timer := get_tree().create_timer(0.5)
 	timer.timeout.connect(queue_free)
 

@@ -316,16 +316,38 @@ func test_tutorial() -> void:
 	for beast in level.wave:
 		beast.apply_hit(-1, true)
 	await frames(4)
-	p.global_position.x = 3040.0
+	# Lecon de visee : retenu sous la dalle du milieu, trois betes perchees, l'onde part ou on vise.
+	p.global_position.x = level.AIM_X - 10.0
+	p.snap_camera()
+	await wait(0.9)
+	check(level.phase == 6 and level.wave.size() == 3, "visee : trois betes se posent sur les trois dalles")
+	var perched := true
+	for beast in level.wave:
+		if beast.global_position.y > level.AIM_TOP + 4.0:
+			perched = false
+	check(perched, "elles restent perchees sur leur dalle")
+	p.global_position.x = level.AIM_X + 300.0
+	await frames(3)
+	check(absf(p.global_position.x - level.AIM_X) <= 30.0, "le joueur est retenu sous la dalle du milieu")
+	p.global_position.x = level.AIM_X
+	p.velocity = Vector2.ZERO
+	await frames(3)
+	for dir in [Vector2.UP, Vector2(-1.0, -1.0), Vector2(1.0, -1.0)]:
+		p._cast_wave_arc(dir)
+		await wait(1.3)
+	check(level._wave_cleared(), "haut, diagonale gauche, diagonale droite : les trois ondes font mouche")
+	await frames(4)
+	check(level.phase == 7 and level.gate_left == -INF, "visee reussie : on repart")
+	p.global_position.x = 3720.0
 	p.snap_camera()
 	await wait(0.7)
-	check(level.phase == 6 and p.locked_actions.has("dash"), "deux sangliers : aucun pouvoir de gemme n'est debloque")
+	check(level.phase == 8 and not p.locked_actions.has("grenade_throw") and p.locked_actions.has("dash"), "deux sangliers : la grenade (H) est debloquee, aucun pouvoir de gemme")
 	for beast in level.wave:
 		beast.apply_hit(-1, true)
 	await frames(4)
-	check(level.phase == 7, "les deux sangliers battus, on continue")
+	check(level.phase == 9, "les deux sangliers battus, on continue")
 	check(GameState.total_kills == kills_before, "les betes du tutoriel ne comptent pas dans la partie")
-	p.global_position.x = 4080.0
+	p.global_position.x = level.ARENA_LEFT + 480.0
 	p.snap_camera()
 	await wait(0.8)
 	var boss: Node = level.boss
