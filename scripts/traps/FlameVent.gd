@@ -18,7 +18,7 @@ const POWERS := [
 	{"fx": "vent_flame_2", "h": 105.0, "k": 2.1},    # forte : toute la grille, +110 %
 ]
 const FLAME_FRAMES := 6
-const MOUTHS := [-20.0, 8.0]     # les deux grilles, du fond du tablier vers le bord avant (y par rapport au nœud)
+const MOUTHS := [-24.0, 4.0]    # les deux grilles, du fond du tablier vers le bord avant (y par rapport au nœud)
 const LIP_ROW := 7                # img/trou.png : à partir de cette ligne, c'est le rebord avant
 const FOOT_Y := 9.0               # le pied du jet, caché derrière ce rebord
 
