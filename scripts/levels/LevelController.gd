@@ -71,6 +71,11 @@ const GROUND_TEXTURE = preload("res://img/sol.png")
 const GemData = preload("res://scripts/core/GemData.gd")
 const GemChoiceUI = preload("res://scripts/ui/GemChoiceUI.gd")
 const PLATFORM_TEXTURE = preload("res://img/plateforme.png")
+const FRAGILE_TEXTURE = preload("res://img/plateforme_fragile.png")
+const PEDESTAL_TEXTURE = preload("res://img/socle.png")
+const FlameVent = preload("res://scripts/traps/FlameVent.gd")
+const FallingPlatform = preload("res://scripts/traps/FallingPlatform.gd")
+const TiltPlatform = preload("res://scripts/traps/TiltPlatform.gd")
 const LEVEL_LENGTH := 5000.0
 const BG_PARALLAX_Y_OFFSET := -103.0
 ## Echelle des tuiles sol.png (plus grand que viewport/3).
@@ -267,12 +272,13 @@ func _build_fixed_level_layout() -> void:
 	# Arène du boss : deux plateformes basses (un saut suffit) pour passer au-dessus de lui,
 	# et la haute, qu'on atteint depuis une basse.
 	_add_platform(Vector2(4550, floor_top - 150.0), 260.0)
-	_add_platform(Vector2(4200, floor_top - 64.0), 190.0)
-	_add_platform(Vector2(4900, floor_top - 64.0), 190.0)
-	_add_platform(Vector2(4790, floor_top - 112.0), 160.0)    # marche de droite : sol -> basse -> celle-ci -> haute
+	_add_pedestal(4200.0, 190.0, 64.0, floor_top)
+	_add_pedestal(4790.0, 160.0, 112.0, floor_top)             # marche de droite : sol -> socle bas -> celui-ci -> dalle haute
+	_add_pedestal(4900.0, 190.0, 64.0, floor_top)
 
 	_add_breakable_wall(Vector2(700, floor_top - 16.0))  # caisse un peu en avant de la ligne du sol
 	_add_breakable_wall(Vector2(2800, floor_top - 16.0))  # caisse un peu en avant de la ligne du sol
+	_build_traps_and_steps(floor_top)
 
 	_register_enemy_spawn(shadow_enemy_scene, Vector2(560, floor_top + 6.0))
 	_register_enemy_spawn(shadow_enemy_scene, Vector2(1520, floor_top + 6.0))
@@ -310,6 +316,111 @@ func _add_platform(pos: Vector2, width: float) -> void:
 	platform.add_child(visual)
 	bridge_nodes.append(visual)
 	add_child(platform)
+
+## Dessin d'une dalle (NinePatch à la taille de pixel du décor), posé sur un corps de largeur `width`.
+func _make_slab(width: float, texture: Texture2D) -> NinePatchRect:
+	var px_scale := get_viewport_rect().size.y * GROUND_SPRITE_VIEWPORT_FRACTION / maxf(1.0, float(GROUND_TEXTURE.get_height()))
+	var visual := NinePatchRect.new()
+	visual.texture = texture
+	visual.patch_margin_left = 8
+	visual.patch_margin_right = 8
+	visual.axis_stretch_horizontal = NinePatchRect.AXIS_STRETCH_MODE_TILE
+	visual.size = Vector2(width / px_scale, float(texture.get_height()))
+	visual.scale = Vector2(px_scale, px_scale)
+	visual.position = Vector2(-width * 0.5, -10.0)
+	visual.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var danger := _danger_intensity()
+	visual.modulate = Color(lerpf(1.0, 1.2, danger), lerpf(1.0, 0.55, danger), lerpf(1.0, 0.55, danger), 1.0)
+	return visual
+
+## Socle de pierre maçonné, posé au sol : on saute sur son dessus. Le fût est un décor derrière les
+## personnages (on passe devant), seul le dessus est solide.
+func _add_pedestal(x: float, width: float, height: float, floor_top: float) -> void:
+	var px_scale := get_viewport_rect().size.y * GROUND_SPRITE_VIEWPORT_FRACTION / maxf(1.0, float(GROUND_TEXTURE.get_height()))
+	var body := StaticBody2D.new()
+	body.position = Vector2(x, floor_top - height)
+	body.add_to_group("platform")   # le boss passe à travers
+	var shape := RectangleShape2D.new()
+	shape.size = Vector2(width, 20.0)
+	var collision := CollisionShape2D.new()
+	collision.shape = shape
+	body.add_child(collision)
+	var visual := NinePatchRect.new()
+	visual.texture = PEDESTAL_TEXTURE
+	visual.patch_margin_left = 8
+	visual.patch_margin_right = 8
+	visual.patch_margin_top = 8
+	visual.patch_margin_bottom = 8
+	visual.axis_stretch_horizontal = NinePatchRect.AXIS_STRETCH_MODE_TILE
+	visual.axis_stretch_vertical = NinePatchRect.AXIS_STRETCH_MODE_TILE
+	var full_height := height + 10.0 + 22.0          # du dessus jusqu'au tablier du pont, un peu en avant de la ligne du sol
+	visual.size = Vector2(width, full_height) / px_scale
+	visual.scale = Vector2(px_scale, px_scale)
+	visual.position = Vector2(-width * 0.5, -10.0)
+	visual.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	visual.z_index = -3
+	var danger := _danger_intensity()
+	visual.modulate = Color(lerpf(1.0, 1.2, danger), lerpf(1.0, 0.55, danger), lerpf(1.0, 0.55, danger), 1.0)
+	body.add_child(visual)
+	bridge_nodes.append(visual)
+	add_child(body)
+
+## Bouche à feu dans le tablier du pont. `phase` décale son cycle.
+func _add_flame_vent(x: float, floor_top: float, phase: float = 0.0) -> void:
+	var vent := FlameVent.new()
+	vent.position = Vector2(x, floor_top + 8.0)
+	vent.time = phase
+	add_child(vent)
+
+## Dalle fissurée qui s'effondre sous les pieds.
+func _add_falling_platform(pos: Vector2, width: float) -> void:
+	var platform := FallingPlatform.new()
+	platform.position = pos
+	platform.setup(width, _make_slab(width, FRAGILE_TEXTURE))
+	add_child(platform)
+
+## Dalle fixée à gauche sur une colonne, qui bascule vers la droite. `left` : la charnière.
+func _add_tilt_platform(left: Vector2, width: float, floor_top: float) -> void:
+	_add_pedestal(left.x - 6.0, 44.0, floor_top - left.y - 10.0, floor_top)   # la colonne qui la porte
+	var platform := TiltPlatform.new()
+	platform.position = left
+	platform.setup(width, _make_slab(width, PLATFORM_TEXTURE))
+	add_child(platform)
+
+## Ce qui remplit le niveau entre les ennemis : marches vers les dalles hautes, bouches à feu,
+## dalles qui s'effondrent, dalles qui basculent vers les ennemis. Plus le niveau est haut, plus il y en a.
+func _build_traps_and_steps(floor_top: float) -> void:
+	# Marches : un socle, puis une dalle, pour atteindre les dalles hautes (qui étaient hors de portée).
+	for x in [250.0, 1180.0, 3330.0]:
+		_add_pedestal(x, 120.0, 64.0, floor_top)
+		_add_platform(Vector2(x + 110.0, floor_top - 126.0), 100.0)
+	# Bouches à feu : on saute par-dessus, ou on attend.
+	_add_flame_vent(900.0, floor_top, 0.0)
+	_add_flame_vent(1700.0, floor_top, 1.6)
+	_add_flame_vent(2660.0, floor_top, 3.2)
+	if level_index >= 2:
+		_add_flame_vent(1060.0, floor_top, 2.5)
+		_add_flame_vent(3640.0, floor_top, 0.8)
+	if level_index >= 4:
+		_add_flame_vent(1790.0, floor_top, 4.1)
+		_add_flame_vent(2740.0, floor_top, 0.7)
+	if level_index >= 6:
+		_add_flame_vent(500.0, floor_top, 2.0)
+		_add_flame_vent(3100.0, floor_top, 3.6)
+	# Dalles fissurées : un chemin au-dessus des flammes, à ne pas traîner dessus.
+	_add_falling_platform(Vector2(1590.0, floor_top - 64.0), 110.0)
+	_add_falling_platform(Vector2(1745.0, floor_top - 112.0), 110.0)
+	_add_falling_platform(Vector2(1900.0, floor_top - 64.0), 110.0)
+	_add_falling_platform(Vector2(2590.0, floor_top - 64.0), 110.0)
+	_add_falling_platform(Vector2(2760.0, floor_top - 70.0), 110.0)
+	# Dalles qui basculent : on y monte par un socle, elles jettent le joueur en glissade vers la droite.
+	_add_pedestal(2010.0, 110.0, 60.0, floor_top)
+	_add_tilt_platform(Vector2(2100.0, floor_top - 122.0), 230.0, floor_top)
+	_add_pedestal(2900.0, 110.0, 60.0, floor_top)
+	_add_tilt_platform(Vector2(2990.0, floor_top - 122.0), 230.0, floor_top)
+	_register_enemy_spawn(shadow_enemy_scene, Vector2(3230.0, floor_top + 6.0))   # au pied de la seconde
+	_add_breakable_wall(Vector2(1450.0, floor_top - 16.0))
+	_add_breakable_wall(Vector2(3560.0, floor_top - 16.0))
 
 func _add_boundary_wall(x_pos: float) -> void:
 	var wall := StaticBody2D.new()

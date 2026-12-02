@@ -57,10 +57,87 @@ func _ready() -> void:
 	test_boss_abilities_rules()
 	await test_boss_with_all_gems()
 	await test_level_recap()
+	await test_traps()
 	GameState.reset_for_new_adventure()
 	print("")
 	print("RESULTAT: %d verifications, %d echec(s)" % [checks, failures])
 	get_tree().quit(1 if failures > 0 else 0)
+
+func test_traps() -> void:
+	section("Pieges : bouches a feu, dalles qui tombent, dalles qui basculent")
+	GameState.reset_for_new_adventure()
+	GameState.dev_infinite_health = false
+	main._start_level("niveau_1")
+	await frames(8)
+	var level: Node = main.current_level
+	var p: Node = get_tree().get_nodes_in_group("player")[0]
+	var floor_top: float = level.get_node("Ground").global_position.y - 40.0
+	var vents := []
+	var falling := []
+	var tilts := []
+	for child in level.get_children():
+		var script: Script = child.get_script()
+		if script == null:
+			continue
+		if script.resource_path.ends_with("FlameVent.gd"):
+			vents.append(child)
+		elif script.resource_path.ends_with("FallingPlatform.gd"):
+			falling.append(child)
+		elif script.resource_path.ends_with("TiltPlatform.gd"):
+			tilts.append(child)
+	check(vents.size() >= 3 and falling.size() >= 3 and tilts.size() >= 2, "le niveau contient les trois sortes de pieges")
+	# Bouche a feu : inoffensive eteinte, brule allumee.
+	var vent: Node = vents[0]
+	vent.time = 0.2
+	p.invulnerability_timer = 0.0
+	p.global_position = Vector2(vent.global_position.x, floor_top - 21.0)
+	p.velocity = Vector2.ZERO
+	var hp: int = p.current_health
+	await frames(6)
+	check(not vent.is_burning() and p.current_health == hp, "bouche eteinte : on passe sans degat")
+	vent.time = 3.1
+	p.invulnerability_timer = 0.0
+	p.global_position = Vector2(vent.global_position.x, floor_top - 21.0)
+	await frames(6)
+	check(vent.is_burning() and p.current_health == hp - 1, "bouche allumee : elle brule")
+	vent.time = 3.1
+	p.invulnerability_timer = 0.0
+	p.global_position = Vector2(vent.global_position.x, floor_top - 200.0)
+	p.velocity = Vector2(0, -300)
+	hp = p.current_health
+	await frames(3)
+	check(p.current_health == hp, "on peut sauter par-dessus les flammes")
+	check(is_equal_approx(vent.IDLE_TIME, 3.0) and is_equal_approx(vent.FIRE_TIME, 2.0), "cycle : 3 s eteinte, 2 s de flammes")
+	GameState.dev_infinite_health = true
+	# Dalle fissuree : elle tient un instant, tombe, puis revient.
+	var slab: Node = falling[0]
+	var slab_home: Vector2 = slab.position
+	p.global_position = slab.global_position + Vector2(0, -34.0)
+	p.snap_camera()
+	p.velocity = Vector2.ZERO
+	await wait(0.3)
+	check(p.is_on_floor() and slab.state == slab.State.SHAKING, "dalle fissuree : elle tremble sous les pieds")
+	await wait(0.6)
+	check(slab.state == slab.State.FALLING or slab.state == slab.State.GONE, "dalle fissuree : elle s'effondre")
+	await wait(0.5)
+	check(p.global_position.y > slab_home.y, "le joueur tombe avec elle")
+	await wait(4.2)
+	check(slab.state == slab.State.IDLE and slab.position.distance_to(slab_home) < 1.0, "la dalle revient a sa place")
+	# Dalle qui bascule : glissade vers la droite, sans controle.
+	var tilt: Node = tilts[0]
+	p.global_position = tilt.global_position + Vector2(70.0, -34.0)
+	p.snap_camera()
+	p.velocity = Vector2.ZERO
+	var start_x: float = p.global_position.x
+	await wait(0.95)
+	check(tilt.rotation > 0.3, "dalle qui bascule : le bout droit tombe")
+	check(p.control_lock > 0.0 and p.velocity.x > 100.0, "le joueur glisse sans controle")
+	await wait(0.8)
+	check(p.global_position.x > tilt.global_position.x + tilt.width * 0.6 and p.global_position.x > start_x + 100.0, "la glissade l'emmene au bout de la dalle")
+	check(p.global_position.y > tilt.global_position.y + 60.0, "et le jette au sol")
+	await wait(3.2)
+	check(tilt.state == tilt.State.IDLE and is_zero_approx(tilt.rotation), "la dalle se remet en place")
+	GameState.dev_infinite_health = false
 
 # ------------------------------------------------------------------ données
 

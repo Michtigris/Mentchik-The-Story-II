@@ -84,6 +84,7 @@ var external_slow := 0.0          # ralenti infligé par un boss (gemme Temps)
 var external_slow_timer := 0.0
 var damage_taken_count := 0       # pour le succès « sans prendre de coup »
 var knockback_timer := 0.0        # projeté par un coup : les touches de déplacement sont ignorées
+var control_lock := 0.0           # glissade sur une dalle qui bascule : ni saut, ni dash, ni déplacement
 var push_x := 0.0                 # poussé par le vent (rafale d'ailes d'un boss)
 var push_timer := 0.0
 var aura_timer := 0.0             # volutes de la Corruption, poussière de l'Accélération, nuages du planeur
@@ -221,6 +222,7 @@ func _physics_process(raw_delta: float) -> void:
 		cd_delta *= slow_factor
 	shield_timer = maxf(0.0, shield_timer - cd_delta)
 	knockback_timer = maxf(0.0, knockback_timer - delta)
+	control_lock = maxf(0.0, control_lock - delta)
 	push_timer = maxf(0.0, push_timer - delta)
 	heal_power_timer = maxf(0.0, heal_power_timer - cd_delta)
 	visual_time += delta
@@ -303,6 +305,8 @@ func _damage_enemies_around(center: Vector2, radius: float, damage: int) -> void
 func _handle_move() -> void:
 	if is_dashing:
 		return
+	if control_lock > 0.0:
+		return             # sur une dalle qui bascule : la dalle impose la vitesse
 	if knockback_timer > 0.0:
 		velocity.x *= 0.95 # projeté : il glisse, sans contrôle
 		return
@@ -328,6 +332,8 @@ func _get_horizontal_input() -> float:
 	return 0.0
 
 func _handle_jump() -> void:
+	if control_lock > 0.0:
+		return
 	if Input.is_action_just_pressed("jump") and jumps_left > 0:
 		var in_air := not is_on_floor()
 		velocity.y = jump_force * (power_manager.air_jump_multiplier() if in_air else 1.0)
@@ -344,7 +350,7 @@ func _handle_dash(delta: float) -> void:
 	if dash_cooldown_timer <= 0.0:
 		dash_charges = max_charges
 	dash_charges = mini(dash_charges, max_charges)
-	if Input.is_action_just_pressed("dash") and not is_dashing and dash_charges > 0 and power_manager.can_dash_ability():
+	if Input.is_action_just_pressed("dash") and not is_dashing and dash_charges > 0 and control_lock <= 0.0 and power_manager.can_dash_ability():
 		dash_charges -= 1
 		dash_cooldown_timer = float(dash_opt.get("dash_cd", dash_cooldown)) * power_manager.green_cooldown_multiplier()
 		dash_trail_timer = 0.0
