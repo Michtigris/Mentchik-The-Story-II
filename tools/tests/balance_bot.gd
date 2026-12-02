@@ -6,6 +6,14 @@ extends Node
 const MAX_FIGHT_SECONDS := 150.0
 
 var main: Node
+var log_file: FileAccess
+
+## Affiche et écrit tout de suite dans user://balance.txt (la console n'affiche qu'à la fin).
+func report(line: String) -> void:
+	print(line)
+	if log_file != null:
+		log_file.store_line(line)
+		log_file.flush()
 
 func _ready() -> void:
 	if not OS.has_environment("MENTCHIK_TEST"):
@@ -14,7 +22,8 @@ func _ready() -> void:
 		return
 	main = get_node("Main")
 	await get_tree().process_frame
-	print("niveau | pv boss | gemmes du boss | resultat | duree | coups recus")
+	log_file = FileAccess.open("user://balance.txt", FileAccess.WRITE)
+	report("niveau | pv boss | gemmes du boss | resultat | duree | coups recus")
 	for level_index in range(1, 8):
 		await _fight(level_index)
 	GameState.reset_for_new_adventure()
@@ -28,6 +37,7 @@ func _fight(level_index: int) -> void:
 	var level: Node = main.current_level
 	var p: Node = get_tree().get_nodes_in_group("player")[0]
 	var boss: Node = level.boss_ref
+	report("  debut niveau %d" % level_index)
 	var gem_names: Array = []
 	for id in boss.gems:
 		gem_names.append("%s %d" % [level.GemData.gem_name(id), int(boss.gems[id]["level"])])
@@ -42,8 +52,8 @@ func _fight(level_index: int) -> void:
 		elapsed += 1.0 / 60.0
 		p.current_health = 999
 	_release_all()
-	var won := not is_instance_valid(boss) or boss.state == boss.State.DEAD
-	print("%d | %d | %s | %s | %ds | %d" % [level_index, max_hp, ", ".join(gem_names), "gagne" if won else "temps depasse (%d pv restants)" % boss.health, int(elapsed), int(p.damage_taken_count)])
+	var won: bool = not is_instance_valid(boss) or boss.state == boss.State.DEAD
+	report("%d | %d | %s | %s | %ds | %d" % [level_index, max_hp, ", ".join(gem_names), "gagne" if won else "temps depasse (%d pv restants)" % boss.health, int(elapsed), int(p.damage_taken_count)])
 	await get_tree().create_timer(1.5).timeout
 
 func _release_all() -> void:

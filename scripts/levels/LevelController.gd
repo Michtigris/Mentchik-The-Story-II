@@ -529,8 +529,20 @@ func _build_boss_bar(boss: Node) -> void:
 ## Le boss invoque 2 petites gargouilles aux bords de l'arène.
 func _spawn_boss_minions(boss: Node) -> void:
 	var floor_top := float($Ground.global_position.y) - 40.0
-	for x in [ARENA_LEFT + 90.0, ARENA_RIGHT - 90.0]:
-		var minion := _spawn_enemy(shadow_enemy_scene, Vector2(x, floor_top + 6.0))
+	var spots: Array = [ARENA_LEFT + 90.0, ARENA_RIGHT - 90.0]
+	if int(boss.phase) >= 1:
+		spots.append((ARENA_LEFT + ARENA_RIGHT) * 0.5) # une de plus à partir de la 2e phase
+	for x in spots:
+		var at := Vector2(x, floor_top + 6.0)
+		PixelFx.spawn(self, "ring_medium", at + Vector2(0, -14.0), Color(0.8, 0.45, 1.0))
+		var dust := PixelFx.spawn(self, "impact_small", at + Vector2(0, 14.0), Color(0.75, 0.6, 0.9))
+		if dust != null:
+			dust.position.y -= PixelFx.size_of("impact_small").y * 0.5
+		var minion := _spawn_enemy(shadow_enemy_scene, at)
+		# Elle sort du sol : apparition en fondu, grossie puis à sa taille.
+		minion.modulate = Color(0.8, 0.45, 1.0, 0.0)
+		var tw := minion.create_tween()
+		tw.tween_property(minion, "modulate", Color(1, 1, 1, 1), 0.45)
 		boss.minions_alive += 1
 		minion.tree_exited.connect(_on_boss_minion_gone)
 

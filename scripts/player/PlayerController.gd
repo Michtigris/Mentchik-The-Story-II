@@ -82,6 +82,7 @@ var frenzy_stacks := 0
 var external_slow := 0.0          # ralenti infligé par un boss (gemme Temps)
 var external_slow_timer := 0.0
 var damage_taken_count := 0       # pour le succès « sans prendre de coup »
+var knockback_timer := 0.0        # projeté par un coup : les touches de déplacement sont ignorées
 const HEAL_POWER_COOLDOWN := 25.0
 const BLINK_DISTANCE := 150.0
 
@@ -215,6 +216,7 @@ func _physics_process(raw_delta: float) -> void:
 		delta *= slow_factor
 		cd_delta *= slow_factor
 	shield_timer = maxf(0.0, shield_timer - cd_delta)
+	knockback_timer = maxf(0.0, knockback_timer - delta)
 	heal_power_timer = maxf(0.0, heal_power_timer - cd_delta)
 	visual_time += delta
 	attack_timer = maxf(0.0, attack_timer - cd_delta)
@@ -290,6 +292,9 @@ func _damage_enemies_around(center: Vector2, radius: float, damage: int) -> void
 
 func _handle_move() -> void:
 	if is_dashing:
+		return
+	if knockback_timer > 0.0:
+		velocity.x *= 0.95 # projeté : il glisse, sans contrôle
 		return
 	var input_direction := _get_horizontal_input()
 	if input_direction != 0:
@@ -603,6 +608,13 @@ func try_block_projectile() -> bool:
 	_spawn_dash_trail(Color(1.0, 0.35, 0.35, 0.7))
 	return true
 
+## Projection violente (attaque de boss) : `direction` -1 gauche, +1 droite.
+func apply_knockback(direction: float, force_x: float, force_y: float, duration: float) -> void:
+	velocity = Vector2(direction * force_x, force_y)
+	knockback_timer = duration
+	is_dashing = false
+	meteor_diving = false
+
 ## Ralenti infligé par un boss (gemme Temps du boss).
 func apply_external_slow(amount: float, duration: float) -> void:
 	external_slow = clampf(amount, 0.0, 0.6)
@@ -631,6 +643,8 @@ func take_damage(amount: int, source_x: float) -> void:
 	var knockback_direction := -1.0 if source_x > global_position.x else 1.0
 	velocity.x = knockback_direction * hurt_knockback
 	velocity.y = jump_force * 0.4
+	knockback_timer = 0.16
+	is_dashing = false
 	_play_hurt_animation()
 	sfx_hurt.play()
 	if current_health <= 0:
@@ -652,6 +666,7 @@ func _respawn() -> void:
 	current_health = _heart_cap()
 	meteor_diving = false
 	external_slow_timer = 0.0
+	knockback_timer = 0.0
 	global_position = spawn_position
 	velocity = Vector2.ZERO
 	snap_camera()

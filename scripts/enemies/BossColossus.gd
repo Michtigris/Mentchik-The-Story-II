@@ -258,9 +258,25 @@ func _finish(recover: float) -> void:
 func _face(player: Node2D) -> void:
 	facing = 1.0 if player.global_position.x >= global_position.x else -1.0
 
-func _hurt_player(player: Node2D, amount: int) -> void:
-	if player.has_method("take_damage"):
-		player.take_damage(amount * _damage_mult(), global_position.x)
+## Blesse le joueur et le projette sur le côté. Renvoie true si le coup a porté.
+func _hurt_player(player: Node2D, amount: int, push_x: float = 420.0, push_y: float = -260.0, push_time: float = 0.25) -> bool:
+	if not player.has_method("take_damage"):
+		return false
+	var hits_before := int(player.get("damage_taken_count"))
+	var health_before := int(player.get("current_health"))
+	player.take_damage(amount * _damage_mult(), global_position.x)
+	if int(player.get("damage_taken_count")) == hits_before:
+		return false # invincible ou coup bloqué
+	if int(player.get("current_health")) >= health_before + 1:
+		return true  # il vient de réapparaître : pas de projection
+	var side := signf(player.global_position.x - global_position.x)
+	if side == 0.0:
+		side = -facing
+	if player.has_method("apply_knockback"):
+		player.apply_knockback(side, push_x, push_y, push_time)
+	# Le temps de se relever : pas de deuxième coup dans la foulée.
+	player.set("invulnerability_timer", maxf(float(player.get("invulnerability_timer")), 1.3))
+	return true
 
 # ---------------------------------------------------------------- attaques
 
@@ -313,7 +329,8 @@ func _atk_dive(delta: float, player: Node2D) -> void:
 				var radius := _dive_radius()
 				var d := player.global_position - global_position
 				if absf(d.x) <= radius and absf(d.y) <= 100.0:
-					_hurt_player(player, 1 + (1 if has_gem(POWER_IDS.YELLOW_TIME) else 0))
+					# Écrasé : une vie en moins et une forte projection sur le côté.
+					_hurt_player(player, 1 + (1 if has_gem(POWER_IDS.YELLOW_TIME) else 0), 820.0, -430.0, 0.42)
 				_spawn_impact(global_position + Vector2(0, BODY_SIZE.y * 0.5), radius)
 				_play_once("land")
 				_shake(8.0, 0.3)
@@ -349,6 +366,8 @@ func _atk_cry(delta: float, _player_node: Node2D) -> void:
 	tint = Color(0.8, 0.5, 1.0)
 	if t >= 0.7:
 		cries_left -= 1
+		_spawn_ring(global_position + Vector2(0, -20), 240.0, Color(0.8, 0.45, 1.0))
+		_shake(7.0, 0.4)
 		minion_requested.emit()
 		sfx.play()
 		_finish(0.8)
@@ -415,7 +434,7 @@ func _atk_charge(delta: float, player: Node2D) -> void:
 			var d := player.global_position - global_position
 			if not charge_hit and absf(d.x) <= 62.0 and absf(d.y) <= 80.0:
 				charge_hit = true
-				_hurt_player(player, 1)
+				_hurt_player(player, 1, 680.0, -340.0, 0.36)
 			if t >= 0.7 or is_on_wall() or global_position.x <= arena_min_x + 2.0 or global_position.x >= arena_max_x - 2.0:
 				velocity.x = 0.0
 				charges_left -= 1
@@ -487,7 +506,7 @@ func _clear_marker() -> void:
 ## Marque rouge au sol qui annonce où une attaque va tomber.
 static func _make_warning(radius: float) -> Sprite2D:
 	var fx_name := "warning_small" if radius < 60.0 else ("warning_medium" if radius < 125.0 else "warning_large")
-	var warning := PixelFx.make(fx_name, Color(1.0, 0.2, 0.2, 0.85))
+	var warning := PixelFx.make(fx_name, Color(0.95, 0.32, 0.26, 0.42))
 	warning.z_index = 5
 	warning.add_to_group("boss_marker")
 	return warning
@@ -508,7 +527,7 @@ func _spawn_rock(ground_pos: Vector2, delay: float, damage: int) -> void:
 	parent.add_child(rock)
 	rock.global_position = ground_pos + Vector2(0, -620.0)
 	var tw := rock.create_tween()
-	tw.tween_property(shadow, "modulate:a", 0.85, 0.2).set_delay(delay)
+	tw.tween_property(shadow, "modulate:a", 0.42, 0.2).set_delay(delay)
 	tw.tween_interval(0.55)
 	tw.tween_property(rock, "global_position", ground_pos + Vector2(0, -20.0), 0.32).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 	tw.parallel().tween_property(rock, "rotation", 2.5, 0.32)
