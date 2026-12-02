@@ -10,8 +10,8 @@ extends CanvasLayer
 ## 7. Mentchik a tout vu : plans de plus en plus serrés, il est déterminé.
 ## 8. Fondu au noir, le jeu commence.
 ##
-## N'importe quelle touche met en pause et demande « Passer l'intro ? » :
-## Entrée ou « Oui » passe, Échap reprend.
+## Entrée, Espace, Tab ou Échap mettent en pause et demandent « Passer l'intro ? » :
+## Entrée ou « Oui » passe, Échap ou « Non » reprend.
 
 signal finished
 
@@ -24,11 +24,11 @@ const UIThemeBuilder = preload("res://scripts/ui/UITheme.gd")
 
 const SCREEN := Vector2(1280, 720)
 const ART := 4.0                          # les décors (img/intro, 320 px de large) sont affichés x4
-const CITY_ROSE := Vector2(516, 268)      # le vitrail, dans la vue d'ensemble
+const CITY_ROSE := Vector2(472, 332)      # le vitrail, dans la vue d'ensemble
 const CLOSE_ROSE := Vector2(640, 732)     # le vitrail, dans le gros plan de la cathédrale
 const CLOSE_ROOF := Vector2(712, 410)     # le faîte du toit, dans le gros plan
-const BRIDGE_Y := 548.0                   # le tablier du pont, dans la vue d'ensemble
-const BAR_HEIGHT := 64.0                  # bandes noires de cinéma
+const BRIDGE_Y := 580.0                   # le tablier du pont, dans la vue d'ensemble
+const BAR_HEIGHT := 48.0                  # bandes noires de cinéma
 
 var stage: Node2D                         # tout le décor ; mis en pause pendant la question
 var world: Node2D                         # le plan en cours (vidé à chaque changement de plan)
@@ -43,6 +43,12 @@ var hero: AnimatedSprite2D
 var rosace: Sprite2D
 var beams: Array = []
 var gems: Array = []                      # éclats de vitrail qui restent à l'écran
+var walkers: Array = []                   # gargouilles qui marchent dans la ville
+var plates: Array = []                    # cartons plein écran en cours
+# Où les gargouilles se posent dans la vue d'ensemble : toits, puis rues (aller-retour).
+const PERCHES := [Vector2(132, 410), Vector2(40, 418), Vector2(1120, 414), Vector2(1228, 420), Vector2(640, 204), Vector2(760, 204),
+	Vector2(850, 204), Vector2(176, 556), Vector2(1068, 556), Vector2(1216, 552), Vector2(300, 520), Vector2(1010, 524)]
+const STREETS := [[Vector2(430, 580), Vector2(850, 580)], [Vector2(40, 612), Vector2(370, 598)], [Vector2(910, 598), Vector2(1240, 612)]]
 var flash: ColorRect
 var fade: ColorRect
 var prompt: Control
@@ -132,10 +138,21 @@ func _flash(alpha: float, duration: float) -> void:
 
 ## Nouveau plan : on vide le décor.
 func _cut() -> void:
+	# Les animations du plan précédent s'arrêtent avec lui (elles visaient des images qu'on retire).
+	for tween in tweens:
+		if tween != null and tween.is_valid():
+			tween.kill()
+	tweens.clear()
+	flash.color.a = 0.0
+	for plate in plates:
+		if is_instance_valid(plate):
+			plate.queue_free()
+	plates.clear()
 	for child in world.get_children():
 		child.queue_free()
 	beams.clear()
 	gems.clear()
+	walkers.clear()
 	demon = null
 	hero = null
 	rosace = null
@@ -184,12 +201,12 @@ func _strip(path: String, frames: int, fps: float, at: Vector2, scale_factor: fl
 	return sprite
 
 ## Rayon de lumière qui part du vitrail dans une direction (en degrés), teinté.
-func _add_beam(angle_deg: float, color: Color, length: float, width: float = 3.0) -> Sprite2D:
+func _add_beam(angle_deg: float, color: Color, length: float, width: float = 3.0, from: Vector2 = Vector2.INF) -> Sprite2D:
 	var beam := Sprite2D.new()
 	beam.texture = load("res://img/intro/beam.png")
 	beam.centered = false
 	beam.offset = Vector2(0, -5.5)
-	beam.position = rose_at
+	beam.position = rose_at if from == Vector2.INF else from
 	beam.rotation = deg_to_rad(angle_deg)
 	beam.scale = Vector2(length / 140.0, width)
 	beam.modulate = color
@@ -250,20 +267,22 @@ func _add_gargoyle(at: Vector2, scale_factor: float, facing: float, tint: Color)
 
 # ------------------------------------------------------------------ les plans
 
-## 1. Chartres, paisible. La lumière colorée sort du vitrail ; Mentchik traverse le pont.
+## 1. Chartres, paisible. La lumière colorée sort de tout le vitrail ; Mentchik traverse le pont.
 func _shot_city() -> void:
 	_cut()
 	_background("city_day")
 	_camera(SCREEN * 0.5)
-	_camera_to(Vector2(600, 330), 1.12, 5.6)
+	_camera_to(Vector2(600, 350), 1.12, 5.6)
 	rose_at = CITY_ROSE
-	for data in [[58.0, Color(1.0, 0.45, 0.4, 0.5)], [90.0, Color(1.0, 0.9, 0.45, 0.55)], [122.0, Color(0.4, 0.9, 1.0, 0.5)]]:
-		var beam := _add_beam(data[0], data[1], 260.0, 2.4)
+	for i in 5:
+		var color := GemData.gem_color(GemData.ORDER[(i * 2) % 9])
+		color.a = 0.5
+		var beam := _add_beam(50.0 + i * 20.0, color, 230.0, 1.6, rose_at + Vector2((i - 2) * 9.0, 4.0 - absf(i - 2.0) * 5.0))
 		var pulse := _tw().set_loops(4)
-		pulse.tween_property(beam, "modulate:a", 0.2, 0.7)
-		pulse.tween_property(beam, "modulate:a", float(data[1].a), 0.7)
-	_add_hero(Vector2(380, BRIDGE_Y), 1.5, "walk")
-	_tw().tween_property(hero, "position:x", hero.position.x + 110.0, 5.6)
+		pulse.tween_property(beam, "modulate:a", 0.18, 0.7).set_delay(i * 0.1)
+		pulse.tween_property(beam, "modulate:a", 0.5, 0.7)
+	_add_hero(Vector2(420, BRIDGE_Y), 1.5, "walk")
+	_tw().tween_property(hero, "position:x", hero.position.x + 150.0, 5.6)
 	fade.color.a = 1.0
 	_tw().tween_property(fade, "color:a", 0.0, 1.2)
 
@@ -273,7 +292,7 @@ func _shot_roof() -> void:
 	_background("cathedral_day")
 	_camera(Vector2(640, 380))
 	rose_at = CLOSE_ROSE
-	rosace = _sprite("res://img/intro/rosace.png", rose_at, ART)
+	rosace = _sprite("res://img/intro/rosace.png", rose_at, ART * 0.5)
 	var portal := _strip("res://img/intro/portal.png", 6, 10.0, CLOSE_ROOF + Vector2(0, -190), 0.1)
 	portal.name = "Portal"
 	_tw().tween_property(portal, "scale", Vector2(6.0, 6.0), 1.1).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
@@ -306,23 +325,27 @@ func _demon_arrives() -> void:
 		close.tween_callback(portal.queue_free)
 	_camera_to(Vector2(640, 550), 1.0, 2.6)       # la caméra descend : le vitrail entre dans le cadre
 
-## 3. Les rayons du vitrail le frappent : il vacille.
+## 3. Chaque verre du vitrail lance son rayon de couleur sur le démon : il vacille.
 func _rays_strike() -> void:
 	_demon_play("recover")
 	_tw().tween_property(bg, "modulate", Color(1, 1, 1), 0.3)
 	var target := demon.position + Vector2(0, -70)
-	var base_angle := rad_to_deg((target - rose_at).angle())
-	var reach := rose_at.distance_to(target) + 30.0
-	var colors := [Color(1.0, 0.35, 0.3, 0.9), Color(1.0, 0.9, 0.4, 0.95), Color(0.3, 0.95, 0.85, 0.9)]
-	for i in 3:
-		var beam := _add_beam(base_angle + (i - 1) * 7.0, colors[i], reach)
+	for i in 9:
+		var from := rose_at + Vector2.from_angle(i * TAU / 9.0 - PI * 0.5) * (84.0 if i % 2 == 0 else 46.0)
+		var color := GemData.gem_color(GemData.ORDER[i]).lightened(0.2)
+		color.a = 0.9
+		var reach := from.distance_to(target) + 20.0
+		var beam := _add_beam(rad_to_deg((target - from).angle()), color, reach, 1.8, from)
 		beam.scale.x = 0.05
 		var grow := _tw()
-		grow.tween_interval(0.25 * i)
-		grow.tween_property(beam, "scale:x", reach / 140.0, 0.18)
+		grow.tween_interval(0.12 * i)
+		grow.tween_property(beam, "scale:x", reach / 140.0, 0.16)
 		var flicker := _tw().set_loops(7)
-		flicker.tween_property(beam, "modulate:a", 0.45, 0.28)
-		flicker.tween_property(beam, "modulate:a", 0.95, 0.28)
+		flicker.tween_property(beam, "modulate:a", 0.4, 0.2 + 0.02 * i)
+		flicker.tween_property(beam, "modulate:a", 0.9, 0.28)
+	var glow := _tw().set_loops(8)                # le vitrail palpite
+	glow.tween_property(rosace, "modulate", Color(1.5, 1.5, 1.5), 0.25)
+	glow.tween_property(rosace, "modulate", Color(1, 1, 1), 0.25)
 	var hits := _tw().set_loops(8)
 	hits.tween_callback(func() -> void:
 		if demon != null:
@@ -352,24 +375,36 @@ func _demon_rage() -> void:
 	tween.parallel().tween_property(demon, "position", rose_at + Vector2(120, 110), 0.9).set_ease(Tween.EASE_IN_OUT)
 	_camera_to(Vector2(640, 600), 1.0, 2.2)
 
-## Il brise le vitrail : éclair blanc, les 9 éclats de couleur jaillissent.
+## Morceau de vitrail (la même texture que les vitraux du menu d'équipement), teinté.
+func _shard(at: Vector2, color: Color, scale_factor: float) -> Sprite2D:
+	var shard := _sprite("res://img/shard.png", at, scale_factor)
+	shard.modulate = color.lightened(0.12)
+	return shard
+
+## Il brise le vitrail : éclair blanc, les morceaux de verre de couleur jaillissent.
 func _smash_window() -> void:
 	_demon_play("slam")
 	_flash(1.0, 0.7)
 	_shake(18.0, 0.9)
 	_play_sound(AudioSynth.make_explosion_sfx(), 0.8, 0.0)
 	rosace.texture = load("res://img/intro/rosace_broken.png")
+	rosace.modulate = Color(1, 1, 1)
 	PixelFx.spawn(world, "explosion", rose_at)
-	for i in 44:
-		var shard := _sprite("res://img/intro/glass.png", rose_at, 5.0, 4)
-		shard.frame = i % 4
-		shard.modulate = GemData.gem_color(GemData.ORDER[i % 9])
+	for i in 46:
+		var color := GemData.gem_color(GemData.ORDER[i % 9])
+		var piece: Sprite2D
+		if i % 3 == 0:
+			piece = _shard(rose_at, color, randf_range(1.2, 2.0))
+			piece.flip_h = i % 2 == 0
+		else:
+			piece = _sprite("res://img/intro/glass.png", rose_at, randf_range(2.4, 3.6), 6)
+			piece.frame = i % 6
+			piece.modulate = color.lightened(0.1)
 		var angle := randf() * TAU
-		var distance := randf_range(260.0, 760.0)
-		var target := rose_at + Vector2(cos(angle), sin(angle) * 0.8) * distance
+		var target := rose_at + Vector2(cos(angle), sin(angle) * 0.8) * randf_range(260.0, 760.0)
 		var tween := _tw()
-		tween.tween_property(shard, "position", target, randf_range(0.7, 1.3)).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
-		tween.parallel().tween_property(shard, "rotation", randf_range(-9.0, 9.0), 1.3)
+		tween.tween_property(piece, "position", target, randf_range(0.7, 1.3)).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+		tween.parallel().tween_property(piece, "rotation", randf_range(-9.0, 9.0), 1.3)
 
 ## 5. Vue d'ensemble : l'onde de choc traverse la ville, qui tombe en ruine sous un ciel noir.
 func _shot_shockwave() -> void:
@@ -389,13 +424,14 @@ func _shot_shockwave() -> void:
 		ring.scale = Vector2(2.2, 2.2) * (1.0 + i * 0.7)
 		ring.position = rose_at
 		world.add_child(ring)
-	# Les 9 éclats (les futures gemmes) sont projetés dans le ciel.
+	# Les 9 éclats de vitrail (les futures gemmes) sont projetés dans le ciel, et y tournoient.
 	for i in 9:
-		var gem := _sprite("res://img/fx/gem.png", rose_at, 2.6)
-		gem.modulate = GemData.gem_color(GemData.ORDER[i])
-		var target := Vector2(150.0 + i * 122.0, 150.0 + 70.0 * sin(i * 1.9) + (30.0 if i % 2 else 0.0))
+		var gem := _shard(rose_at, GemData.gem_color(GemData.ORDER[i]), 1.7)
+		gem.z_index = 3
+		var target := Vector2(150.0 + i * 122.0, 150.0 + 60.0 * sin(i * 1.9) + (30.0 if i % 2 else 0.0))
 		var tween := _tw()
 		tween.tween_property(gem, "position", target, 1.5).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+		tween.parallel().tween_property(gem, "rotation", TAU * (1.0 if i % 2 else -1.0), 1.5).set_ease(Tween.EASE_OUT)
 		tween.tween_property(gem, "position:y", target.y + 14.0, 1.4).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_SINE)
 		gems.append(gem)
 	# Le démon s'envole et disparaît.
@@ -404,26 +440,82 @@ func _shot_shockwave() -> void:
 	var leave := _tw()
 	leave.tween_property(demon, "position", rose_at + Vector2(520, -520), 2.4).set_ease(Tween.EASE_IN)
 
-## 6. Des gargouilles de toutes tailles descendent du ciel, prennent les éclats et s'enfuient.
+## Gargouille posée dans la ville : "jumper" (accroupie sur un toit) ou "shooter" (dans la rue).
+func _landed_gargoyle(kind: String, at: Vector2, scale_factor: float) -> Sprite2D:
+	var g := _sprite("res://img/enemies/%s.png" % kind, at, scale_factor, 6 if kind == "shooter" else 4)
+	g.offset = Vector2(0, -17)                    # les pieds sur le point d'appui
+	g.modulate = Color(0.6, 0.6, 0.72)
+	g.z_index = 2
+	PixelFx.spawn(world, "puff", at, Color(0.7, 0.7, 0.8))
+	return g
+
+## Une gargouille tombe du ciel sur un toit, s'y accroupit et y reste : elle bondit sur place et saccage.
+func _gargoyle_on_roof(perch: Vector2, delay: float) -> void:
+	var size := randf_range(1.5, 2.1)
+	var faller := _add_gargoyle(Vector2(perch.x + randf_range(-220.0, 220.0), -80.0), size, 1.0 if perch.x > 640.0 else -1.0, Color(0.1, 0.1, 0.15))
+	var fall := _tw()
+	fall.tween_interval(delay)
+	fall.tween_property(faller, "position", perch + Vector2(0, -20), randf_range(1.1, 1.7)).set_ease(Tween.EASE_IN)
+	fall.tween_callback(func() -> void:
+		faller.queue_free()
+		_shake(2.5, 0.2)
+		var g := _landed_gargoyle("jumper", perch, size)
+		g.flip_h = perch.x > 640.0
+		var life := _tw().set_loops(12)
+		life.tween_callback(func() -> void: g.frame = 1)
+		life.tween_interval(randf_range(0.3, 0.9))
+		life.tween_callback(func() -> void: g.frame = 2)
+		life.tween_property(g, "position:y", perch.y - 26.0, 0.16).set_ease(Tween.EASE_OUT)
+		life.tween_callback(func() -> void: g.frame = 3)
+		life.tween_property(g, "position:y", perch.y, 0.16).set_ease(Tween.EASE_IN)
+		life.tween_callback(func() -> void:
+			g.frame = 0
+			PixelFx.spawn(world, "puff", perch, Color(0.6, 0.6, 0.7))      # elle retombe : tuiles et poussière
+		)
+		life.tween_interval(randf_range(0.2, 0.5))
+	)
+
+## Une gargouille se pose dans une rue et fait des allers-retours en crachant du feu.
+func _gargoyle_in_street(street: Array, delay: float) -> void:
+	var from: Vector2 = street[0]
+	var to: Vector2 = street[1]
+	var faller := _add_gargoyle(Vector2(from.x, -80.0), 1.9, 1.0, Color(0.1, 0.1, 0.15))
+	var fall := _tw()
+	fall.tween_interval(delay)
+	fall.tween_property(faller, "position", from + Vector2(0, -20), 1.3).set_ease(Tween.EASE_IN)
+	fall.tween_callback(func() -> void:
+		faller.queue_free()
+		var g := _landed_gargoyle("shooter", from, 1.9)
+		walkers.append(g)
+		var patrol := _tw().set_loops(4)
+		patrol.tween_callback(func() -> void: g.flip_h = false)
+		patrol.tween_property(g, "position", to, 2.2)
+		patrol.tween_callback(func() -> void:
+			g.set_meta("fire_until", clock + 0.45)
+			PixelFx.spawn(world, "explosion", g.position + Vector2(46, -30))
+		)
+		patrol.tween_interval(0.45)
+		patrol.tween_callback(func() -> void: g.flip_h = true)
+		patrol.tween_property(g, "position", from, 2.2)
+	)
+
+## 6. Des gargouilles descendent du ciel : les unes s'abattent sur la ville et y restent,
+## les autres fondent sur les éclats, les saisissent et s'enfuient.
 func _shot_gargoyles() -> void:
 	_shake(2.5, 6.0)
-	# Au loin : petites silhouettes qui tombent du ciel.
-	for i in 22:
-		var size := randf_range(0.5, 1.5)
-		var g := _add_gargoyle(Vector2(randf_range(40.0, 1240.0), -60.0 - randf_range(0.0, 260.0)), size, 1.0 if i % 2 else -1.0, Color(0.08, 0.08, 0.12, 0.9))
-		var fall := _tw()
-		fall.tween_interval(randf_range(0.0, 3.5))
-		fall.tween_property(g, "position", Vector2(g.position.x + randf_range(-160.0, 160.0), randf_range(330.0, 560.0)), randf_range(2.0, 3.4)).set_ease(Tween.EASE_IN)
-		fall.tween_property(g, "modulate:a", 0.0, 0.5)
-	# Devant : une gargouille par éclat. Elle fond dessus, le saisit, puis s'enfuit avec.
+	for i in PERCHES.size():
+		_gargoyle_on_roof(PERCHES[i], 0.25 * i + randf_range(0.0, 0.3))
+	for i in STREETS.size():
+		_gargoyle_in_street(STREETS[i], 0.6 + i * 0.7)
 	for i in gems.size():
 		var gem: Sprite2D = gems[i]
 		var from_left := i % 2 == 0
 		var start := Vector2(-120.0 if from_left else 1400.0, randf_range(-80.0, 200.0))
-		var size := randf_range(2.2, 3.6)
+		var size := randf_range(2.2, 3.4)
 		var g := _add_gargoyle(start, size, 1.0 if from_left else -1.0, Color(0.72, 0.72, 0.8))
+		g.z_index = 4
 		var grab_time := 0.9 + i * 0.32
-		var escape := Vector2(1500.0 if i % 3 != 0 else -220.0, randf_range(-160.0, 620.0))
+		var escape := Vector2(1500.0 if i % 3 != 0 else -220.0, randf_range(-160.0, 420.0))
 		var tween := _tw()
 		tween.tween_interval(0.3 * i)
 		tween.tween_property(g, "position", gem.position + Vector2(0, -26), grab_time).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_SINE)
@@ -447,62 +539,72 @@ func _shot_hero_far() -> void:
 		_tw().tween_property(g, "position:x", g.position.x - 900.0, 3.0)
 	_add_hero(Vector2(300, 640), 7.0, "idle")
 
-## 7b. Plus près : son portrait, la cathédrale en ruine derrière lui. Son bâton s'allume.
+# ------------------------------------------------------------------ gros plans de dessin animé
+# Clin d'œil assumé aux cinématiques des vieux jeux d'aventure sur console : aplats, trait noir,
+# bouche qui parle dans le vide, zoom sur le regard, clin d'œil à la caméra.
+
+## Gros plan plein écran de Mentchik (img/intro/toon.png : 0 sourire, 1-2 il parle, 3 bouche bée, 4 clin d'œil).
+func _toon(parent: Node, frame: int) -> Sprite2D:
+	var sprite := Sprite2D.new()
+	sprite.texture = load("res://img/intro/toon.png")
+	sprite.hframes = 5
+	sprite.frame = frame
+	sprite.position = SCREEN * 0.5
+	sprite.scale = Vector2(ART, ART)
+	parent.add_child(sprite)
+	return sprite
+
+## 7b. Gros plan : le sourire en coin, le poing levé.
 func _shot_hero_near() -> void:
 	_cut()
-	_background("bridge_dark", 8.0, Vector2(-1000, -300))
 	_camera(SCREEN * 0.5)
-	_tw().tween_property(bg, "position:x", bg.position.x - 40.0, 2.4)
-	var bust := _sprite("res://img/intro/portrait.png", Vector2(400, 470), 5.0)
-	_tw().tween_property(bust, "position:y", 396.0, 0.35).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
-	_shake(3.0, 0.4)
-	var tween := _tw()
-	tween.tween_interval(0.6)
-	tween.tween_callback(func() -> void:
-		var glow := PixelFx.spawn(world, "bolt_hit", Vector2(600, 236))
-		if glow != null:
-			glow.scale *= 3.0
-		_flash(0.35, 0.4)
-		_play_sound(AudioSynth.make_attack_sfx(), 0.9)
-	)
+	var face := _toon(world, 0)
+	face.scale = Vector2(ART * 1.25, ART * 1.25)
+	_tw().tween_property(face, "scale", Vector2(ART, ART), 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_camera_to(Vector2(630, 350), 1.06, 2.2)
+	_play_sound(AudioSynth.make_attack_sfx(), 0.9)
 
-## 7c. Très gros plan : son regard, une étincelle dorée.
+## 7c. Zoom brutal sur le regard, une étincelle.
 func _shot_hero_eyes() -> void:
 	_cut()
-	_sprite("res://img/intro/eyes.png", SCREEN * 0.5, 8.0)
-	_camera(SCREEN * 0.5)
-	_camera_to(SCREEN * 0.5, 1.07, 2.0)
+	_toon(world, 0)
+	_camera(Vector2(612, 290), 2.3)
+	_camera_to(Vector2(612, 290), 2.6, 2.0)
 	_shake(5.0, 0.3)
-	var glint := PixelFx.spawn(world, "spark", Vector2(320, 420), Color(1.0, 0.9, 0.5))
+	var glint := PixelFx.spawn(world, "spark", Vector2(560, 276), Color(1.0, 0.9, 0.5))
 	if glint != null:
-		glint.scale *= 4.0
+		glint.scale *= 2.0
 
-## 7d. Façon vieux dessin animé : sourire en coin, puis clin d'œil à la caméra.
+## 7d. Il parle (dans le vide), puis clin d'œil à la caméra. Fondu au noir.
 func _shot_hero_wink() -> void:
 	_cut()
 	_camera(SCREEN * 0.5)
-	var plate := _insert(2.6, Color(0.1, 0.42, 0.62), Color(0.16, 0.56, 0.74))
-	var face := _face(plate, "res://img/intro/faces.png", 3, 1, Vector2(640, 392), 5.5)
-	face.rotation = -0.06
-	_tw().tween_property(face, "rotation", 0.05, 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	var tween := _tw()
-	tween.tween_interval(0.7)
-	tween.tween_callback(func() -> void:
+	var face := _toon(world, 1)
+	var talk := _tw().set_loops(5)
+	talk.tween_callback(func() -> void:
 		face.frame = 2
-		_squash(face, 5.5)
-		var glint := PixelFx.spawn(plate, "spark", Vector2(700, 378), Color(1.0, 0.95, 0.6))
+		_play_sound(AudioSynth.make_ui_open(), randf_range(1.2, 1.6), -10.0)
+	)
+	talk.tween_interval(0.11)
+	talk.tween_callback(func() -> void: face.frame = 1)
+	talk.tween_interval(0.11)
+	var tween := _tw()
+	tween.tween_interval(1.15)
+	tween.tween_callback(func() -> void:
+		face.frame = 4
+		_squash(face, ART)
+		var glint := PixelFx.spawn(world, "spark", Vector2(712, 268), Color(1.0, 0.95, 0.6))
 		if glint != null:
 			glint.scale *= 4.0
 		_play_sound(AudioSynth.make_vitrail_reward_sfx(), 1.0)
 	)
-	_tw().tween_property(fade, "color:a", 1.0, 0.8).set_delay(1.6)
-
-# ------------------------------------------------------------------ gros plans de dessin animé
+	_tw().tween_property(fade, "color:a", 1.0, 0.7).set_delay(1.9)
 
 ## Carton plein écran par-dessus le plan en cours : fond uni à rayons qui tournent. Se retire seul.
 func _insert(duration: float, dark: Color, light: Color) -> Node2D:
 	var plate := Node2D.new()
 	stage.add_child(plate)
+	plates.append(plate)
 	var back := ColorRect.new()
 	back.color = dark
 	back.position = Vector2(-200, -200)
@@ -535,7 +637,7 @@ func _face(parent: Node, path: String, frames: int, frame: int, at: Vector2, sca
 
 ## Écrasement puis rebond, comme dans un dessin animé.
 func _squash(sprite: Node2D, base: float) -> void:
-	sprite.scale = Vector2(base * 1.22, base * 0.8)
+	sprite.scale = Vector2(base * 1.12, base * 0.9)
 	_tw().tween_property(sprite, "scale", Vector2(base, base), 0.32).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
 
 ## Le démon ricane face caméra : mâchoire qui claque, tête qui tressaute.
@@ -558,12 +660,18 @@ func _insert_demon_laugh() -> void:
 
 ## Mentchik voit le vitrail exploser : bouche bée, chapeau qui décolle.
 func _insert_hero_shock() -> void:
-	var plate := _insert(0.75, Color(0.86, 0.5, 0.1), Color(1.0, 0.76, 0.2))
-	var face := _face(plate, "res://img/intro/faces.png", 3, 0, Vector2(640, 392), 2.0)
-	_tw().tween_property(face, "scale", Vector2(5.6, 5.6), 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	var plate := Node2D.new()
+	stage.add_child(plate)
+	plates.append(plate)
+	var face := _toon(plate, 3)
+	face.scale = Vector2(ART * 1.3, ART * 1.3)
+	_tw().tween_property(face, "scale", Vector2(ART * 1.04, ART * 1.04), 0.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	var tremble := _tw().set_loops(8)
 	tremble.tween_property(face, "position:x", 646.0, 0.04)
 	tremble.tween_property(face, "position:x", 634.0, 0.04)
+	var remove := _tw()
+	remove.tween_interval(0.75)
+	remove.tween_callback(plate.queue_free)
 	_play_sound(AudioSynth.make_hurt_sfx(), 1.3, -4.0)
 
 ## 8. Fondu au noir : le jeu commence.
@@ -596,6 +704,9 @@ func _process(delta: float) -> void:
 		var count := int(info["frames"])
 		demon.frame = index % count if bool(info["loop"]) else mini(index, count - 1)
 	_apply_camera()
+	for g in walkers:
+		if is_instance_valid(g):
+			g.frame = 5 if clock < float(g.get_meta("fire_until", 0.0)) else int(clock * 9.0) % 4
 	# Secousse de caméra.
 	if shake_time > 0.0:
 		shake_time -= delta
@@ -635,13 +746,13 @@ func _build_prompt() -> void:
 	row.add_theme_constant_override("separation", 26)
 	box.add_child(row)
 	var yes := Button.new()
-	yes.text = "Oui  [Entree]"
+	yes.text = "Oui"
 	yes.custom_minimum_size = Vector2(190, 48)
 	yes.focus_mode = Control.FOCUS_NONE
 	yes.pressed.connect(_end)
 	row.add_child(yes)
 	var no := Button.new()
-	no.text = "Non  [Echap]"
+	no.text = "Non"
 	no.custom_minimum_size = Vector2(190, 48)
 	no.focus_mode = Control.FOCUS_NONE
 	no.pressed.connect(_hide_prompt)
@@ -669,16 +780,15 @@ func _input(event: InputEvent) -> void:
 	if ended:
 		get_viewport().set_input_as_handled()
 		return
-	if event is InputEventKey and event.pressed and not event.echo:
-		get_viewport().set_input_as_handled()
+	if event is InputEventKey:
+		get_viewport().set_input_as_handled()      # aucune touche n'atteint le menu derrière
+		if not event.pressed or event.echo:
+			return
+		var key: int = event.keycode
 		if not asking:
-			_show_prompt()           # n'importe quelle touche : on demande
-		elif event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
-			_end()                   # Entrée : on passe
-		elif event.keycode == KEY_ESCAPE:
-			_hide_prompt()           # Échap : on reprend
-	elif event is InputEventKey:
-		get_viewport().set_input_as_handled()
-	elif event is InputEventMouseButton and event.pressed and not asking:
-		get_viewport().set_input_as_handled()
-		_show_prompt()
+			if key in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_TAB, KEY_ESCAPE]:
+				_show_prompt()           # ces touches seulement : on demande
+		elif key == KEY_ENTER or key == KEY_KP_ENTER:
+			_end()                       # Entrée : on passe
+		elif key == KEY_ESCAPE:
+			_hide_prompt()               # Échap : on reprend

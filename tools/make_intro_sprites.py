@@ -40,7 +40,7 @@ DAY = dict(
     copper=[(120, 190, 160), (84, 150, 128), (56, 110, 98)],      # toit vert de la cathédrale
     window=(60, 70, 96), lit=(255, 226, 130),
     water=[(96, 150, 196), (70, 120, 170), (150, 196, 224)],
-    green=[(104, 150, 84), (72, 116, 66)],
+    green=[(104, 150, 84), (72, 116, 66)], leaf=(150, 190, 100),
     out=(40, 32, 36),
 )
 DARK = dict(
@@ -55,7 +55,7 @@ DARK = dict(
     copper=[(60, 96, 96), (44, 74, 80), (30, 52, 62)],
     window=(18, 18, 30), lit=(18, 18, 30),
     water=[(40, 48, 78), (28, 34, 60), (70, 76, 108)],
-    green=[(50, 66, 60), (36, 50, 50)],
+    green=[(50, 66, 60), (36, 50, 50)], leaf=(66, 84, 70),
     out=(12, 10, 18),
 )
 
@@ -73,8 +73,9 @@ def sky(P, w=W, h=H, horizon=118):
         t = min(1.0, y / horizon) * (len(bands) - 1)
         i = min(len(bands) - 2, int(t))
         f = t - i
+        row = tuple(round(bands[i][k] + (bands[i + 1][k] - bands[i][k]) * f) for k in range(3))   # dégradé lisse
         for x in range(w):
-            px[x, y] = rgba(bands[i + 1] if (BAYER[y % 4][x % 4] + 0.5) / 16 < f else bands[i])
+            px[x, y] = rgba(row)
     return img
 
 
@@ -93,74 +94,78 @@ def clouds(img, P, seed, count=7, y_max=70):
 
 
 def house(P, w, h, depth, style, seed, ruined=False):
-    """Maison en volume : façade, pignon, côté droit dans l'ombre, toit. Renvoie un calque."""
+    """Maison à colombages vue de face : grand toit pentu au-dessus de la façade, pignon dans l'ombre
+    sur la droite (volume), lucarne, cheminée, étage en encorbellement."""
     rnd = random.Random(seed)
-    roof_h = max(8, int(w * rnd.uniform(0.5, 0.75)))
+    roof_h = rnd.randint(11, 16)
     lw, lh = w + depth + 6, h + roof_h + 10
     img = Image.new("RGBA", (lw, lh), CLEAR)
     d = ImageDraw.Draw(img)
-    x0, y0 = 2, lh - 1 - h              # coin haut-gauche de la façade
+    x0, base = 2, lh - 1
+    top = base - h
     out = rgba(P["out"])
-    roofc = P["slate"] if style == "slate" else P["roof"]
-    # côté droit (ombre), fuyant vers le haut
-    side = [(x0 + w, y0), (x0 + w + depth, y0 - depth // 2), (x0 + w + depth, lh - 1 - depth // 2), (x0 + w, lh - 1)]
-    d.polygon(side, fill=rgba(P["wall"][2]), outline=out)
-    # façade + pignon
-    d.rectangle([x0, y0, x0 + w, lh - 1], fill=rgba(P["wall"][0]), outline=out)
-    apex = (x0 + w // 2, y0 - roof_h)
-    d.polygon([(x0, y0), apex, (x0 + w, y0)], fill=rgba(P["wall"][1]), outline=out)
-    # toit : pan qui fuit vers la droite
-    d.polygon([apex, (apex[0] + depth, apex[1] - depth // 2), (x0 + w + depth, y0 - depth // 2), (x0 + w, y0)], fill=rgba(roofc[1]), outline=out)
-    d.line([apex, (x0 - 2, y0 + 2)], fill=rgba(roofc[0]), width=2)                     # rive gauche du toit
-    d.line([apex, (x0 + w + 2, y0 + 2)], fill=rgba(roofc[2]), width=2)
-    for k in range(2, roof_h, 3):                                                      # rangs de tuiles
-        t = k / roof_h
-        xa = apex[0] + (x0 + w - apex[0]) * t
-        d.line([(xa + 1, apex[1] + k), (xa + depth - 1, apex[1] + k - depth // 2)], fill=rgba(roofc[2]))
-    # colombages
     tim = rgba(P["timber"])
-    floors = max(1, h // 14)
-    for f in range(1, floors + 1):
-        y = lh - 1 - int(h * f / floors)
-        d.line([(x0, y), (x0 + w, y)], fill=tim)
-    for k in range(1, max(2, w // 8)):
-        x = x0 + int(w * k / max(2, w // 8))
-        d.line([(x, y0), (x, lh - 1)], fill=tim)
-    d.line([(x0 + 1, lh - 2), (x0 + w // 3, y0 + 1)], fill=tim)
-    d.line([(x0 + w - 1, lh - 2), (x0 + w - w // 3, y0 + 1)], fill=tim)
-    d.line([(apex[0], apex[1] + 3), (apex[0], y0)], fill=tim)
-    # fenêtres et porte
-    for f in range(floors):
-        y = lh - 1 - int(h * (f + 0.72) / floors)
-        for k in range(max(1, w // 12)):
-            x = x0 + 4 + k * 11
-            if x + 5 < x0 + w - 2:
-                lit = rnd.random() < 0.55
-                d.rectangle([x, y, x + 5, y + 6], fill=rgba(P["lit"] if lit else P["window"]), outline=out)
-                d.line([(x + 2, y + 1), (x + 2, y + 5)], fill=out)
-    d.rectangle([x0 + w // 2 - 3, lh - 10, x0 + w // 2 + 3, lh - 1], fill=rgba(P["timber"]), outline=out)
-    # cheminée
-    cxm = x0 + w + depth // 2
-    d.rectangle([cxm, y0 - roof_h // 2 - 8, cxm + 4, y0 - roof_h // 2 + 1], fill=rgba(P["stone"][2]), outline=out)
+    roofc = P["slate"] if style == "slate" else P["roof"]
+    ridge_y = top - roof_h
+    # pignon de droite, dans l'ombre
+    d.polygon([(x0 + w, top), (x0 + w + depth, top - 2), (x0 + w + depth, base - 2), (x0 + w, base)], fill=rgba(P["wall"][2]), outline=out)
+    d.polygon([(x0 + w, top + 1), (x0 + w + depth // 2, ridge_y), (x0 + w + depth, top - 1)], fill=rgba(P["wall"][2]), outline=out)
+    d.line([(x0 + w + depth // 2, ridge_y + 4), (x0 + w + depth // 2, base - 2)], fill=tim)
+    d.line([(x0 + w + 1, top + 6), (x0 + w + depth - 1, top + 4)], fill=tim)
+    # façade : rez-de-chaussée, puis étage qui avance d'un pixel
+    floor_y = top + h // 2
+    d.rectangle([x0 + 1, floor_y, x0 + w - 1, base], fill=rgba(P["wall"][1]), outline=out)
+    d.rectangle([x0, top, x0 + w, floor_y], fill=rgba(P["wall"][0]), outline=out)
+    d.rectangle([x0, floor_y - 1, x0 + w, floor_y], fill=tim)
+    posts = max(2, w // 8)
+    for k in range(1, posts):
+        x = x0 + round(w * k / posts)
+        d.line([(x, top), (x, base)], fill=tim)
+    d.line([(x0 + 1, floor_y - 2), (x0 + w // posts - 1, top + 1)], fill=tim)             # écharpes dans les angles
+    d.line([(x0 + w - 1, floor_y - 2), (x0 + w - w // posts + 1, top + 1)], fill=tim)
+    # fenêtres à volets, porte
+    for row_y in (top + 4, floor_y + 4):
+        for k in range(posts):
+            x = x0 + round(w * k / posts) + 2
+            cell = w // posts
+            if cell < 6 or (row_y > floor_y and k == posts // 2):
+                continue
+            lit = rnd.random() < 0.5
+            d.rectangle([x, row_y, x + cell - 5, row_y + 6], fill=rgba(P["lit"] if lit else P["window"]), outline=out)
+            d.line([(x + (cell - 5) // 2, row_y + 1), (x + (cell - 5) // 2, row_y + 5)], fill=out)
+    door_x = x0 + round(w * (posts // 2) / posts) + 1
+    d.rectangle([door_x, base - 10, door_x + 5, base], fill=tim, outline=out)
+    d.pieslice([door_x, base - 13, door_x + 5, base - 7], 180, 360, fill=tim, outline=out)
+    # toit : grand pan de face
+    roof = [(x0 - 2, top + 1), (x0 + 3, ridge_y), (x0 + w + depth // 2, ridge_y), (x0 + w + 2, top + 1)]
+    d.polygon(roof, fill=rgba(roofc[1]), outline=out)
+    for y in range(ridge_y + 3, top + 1, 3):                                             # rangs de tuiles
+        t = (y - ridge_y) / (top + 1 - ridge_y)
+        xa, xb = x0 + 3 - 5 * t, x0 + w + depth // 2 + (2 - depth // 2) * t
+        d.line([(xa + 1, y), (xb - 1, y)], fill=rgba(roofc[2]))
+        for x in range(int(xa) + 2 + (y % 2) * 2, int(xb) - 1, 4):
+            d.point((x, y - 1), fill=rgba(roofc[0]))
+    d.line([(x0 + 4, ridge_y + 1), (x0 + w + depth // 2 - 1, ridge_y + 1)], fill=rgba(roofc[0]))
+    if w >= 24:                                                                           # lucarne
+        lx = x0 + w // 2 - 4
+        ly = top - roof_h // 2
+        d.rectangle([lx, ly, lx + 7, ly + 6], fill=rgba(P["wall"][0]), outline=out)
+        d.polygon([(lx - 1, ly), (lx + 3, ly - 4), (lx + 4, ly - 4), (lx + 8, ly)], fill=rgba(roofc[0]), outline=out)
+        d.rectangle([lx + 2, ly + 2, lx + 5, ly + 5], fill=rgba(P["lit"] if rnd.random() < 0.5 else P["window"]))
+    cxm = x0 + (w * 3) // 4                                                              # cheminée
+    d.rectangle([cxm, ridge_y - 6, cxm + 4, ridge_y + 2], fill=rgba(P["stone"][2]), outline=out)
+    d.line([(cxm - 1, ridge_y - 6), (cxm + 5, ridge_y - 6)], fill=out)
     if ruined:
-        # toit éventré, coin arraché, fissures
         px = img.load()
-        hole = [(apex[0] + rnd.randint(-4, 6), apex[1] + rnd.randint(4, 8)) for _ in range(1)]
-        for hx, hy in hole:
-            for _ in range(60):
-                x, y = int(hx + rnd.gauss(0, w * 0.16)), int(hy + rnd.gauss(0, roof_h * 0.22))
-                if 0 <= x < lw and 0 <= y < y0 + 2:
-                    px[x, y] = CLEAR
-        cut = rnd.choice(("left", "right"))
-        for y in range(0, y0 + rnd.randint(2, 8)):
-            for x in range(lw):
-                edge = (x0 + rnd.randint(3, 6) - (y0 - y) * 0.2) if cut == "left" else (x0 + w + depth - rnd.randint(3, 6) + (y0 - y) * 0.2)
-                if (cut == "left" and x < edge) or (cut == "right" and x > edge):
-                    px[x, y] = CLEAR
-        for _ in range(3):
-            x, y = rnd.randint(x0 + 3, x0 + w - 3), y0 + rnd.randint(2, 8)
-            for _ in range(rnd.randint(6, 12)):
-                if 0 <= x < lw and 0 <= y < lh:
+        hx, hy = x0 + rnd.randint(w // 4, w // 2), ridge_y + roof_h // 2
+        for _ in range(140):                                                              # toit crevé : on voit la charpente noire
+            x, y = int(hx + rnd.gauss(0, w * 0.14)), int(hy + rnd.gauss(0, roof_h * 0.25))
+            if 0 <= x < lw and ridge_y < y < top and px[x, y][3]:
+                px[x, y] = (10, 9, 16, 255)
+        for _ in range(3):                                                                # fissures
+            x, y = rnd.randint(x0 + 3, x0 + w - 3), top + rnd.randint(1, 6)
+            for _ in range(rnd.randint(7, 14)):
+                if 0 <= x < lw and 0 <= y < lh and px[x, y][3]:
                     px[x, y] = out
                 x += rnd.choice((-1, 0, 1))
                 y += 1
@@ -185,56 +190,96 @@ def rosace_small(d, cx, cy, r, broken):
 
 
 def cathedral(P, ruined=False):
-    """Cathédrale vue de trois quarts : façade à deux flèches, nef qui fuit vers la droite, toit vert."""
-    w, h = 132, 128
+    """Notre-Dame de Chartres, vue du sud : les deux flèches inégales de la façade ouest, la haute nef
+    au toit vert, ses arcs-boutants, le transept avec sa rose, l'abside arrondie."""
+    w, h = 152, 120
     img = Image.new("RGBA", (w, h), CLEAR)
     d = ImageDraw.Draw(img)
     out = rgba(P["out"])
     s = P["stone"]
+    cop = P["copper"]
+    win = rgba(P["window"])
     base = h - 1
-    # nef (côté droit) et son toit
-    d.polygon([(52, base), (52, 62), (126, 52), (126, base - 6)], fill=rgba(s[2]), outline=out)
-    d.polygon([(34, 46), (52, 62), (126, 52), (108, 38)], fill=rgba(P["copper"][1]), outline=out)
-    d.line([(34, 46), (108, 38)], fill=rgba(P["copper"][0]), width=2)
-    for k in range(6):                                           # contreforts et baies de la nef
-        x = 60 + k * 11
-        y_top = 62 - k * 1.35
-        d.rectangle([x, y_top + 6, x + 3, base - 2 - k * 0.6], fill=rgba(s[1]), outline=out)
-        d.rectangle([x + 5, y_top + 14, x + 8, y_top + 34], fill=rgba(P["window"]))
-        d.point((x + 6, y_top + 16), fill=rgba(GEM_COLORS[k % 9]) if not ruined else rgba(P["window"]))
-    # façade
-    d.rectangle([14, 58, 52, base], fill=rgba(s[0]), outline=out)
-    d.polygon([(14, 58), (33, 40), (52, 58)], fill=rgba(s[1]), outline=out)
-    for x in (20, 30, 40):                                       # trois portails
-        d.rectangle([x, base - 16, x + 6, base], fill=rgba(P["window"]), outline=out)
-        d.pieslice([x, base - 21, x + 6, base - 11], 180, 360, fill=rgba(P["window"]), outline=out)
-    for x in (19, 26, 33, 40, 47):                               # galerie des rois
-        d.line([(x, 86), (x, 92)], fill=rgba(s[3]))
-    rosace_small(d, 33, 73, 8, ruined)
-    # tour gauche (flèche simple) et tour droite (flèche ouvragée, plus haute)
-    for x, top, spire, fancy in ((4, 52, 8, False), (44, 46, 0, True)):
+    n0, n1 = 56, 134                                             # la nef
+    # abside (chevet arrondi) et son toit conique
+    d.polygon([(n1, 70), (146, 78), (150, base), (n1, base)], fill=rgba(s[2]), outline=out)
+    d.polygon([(n1 - 2, 48), (148, 78), (n1, 70)], fill=rgba(cop[2]), outline=out)
+    for x in (138, 144):
+        d.rectangle([x, 86, x + 2, 104], fill=win)
+    # haut de la nef (fenêtres hautes) et grand toit vert pentu
+    d.rectangle([n0, 66, n1, 92], fill=rgba(s[1]), outline=out)
+    d.polygon([(n0, 66), (n0 + 4, 46), (n1 - 2, 46), (n1, 66)], fill=rgba(cop[1]), outline=out)
+    d.line([(n0 + 5, 47), (n1 - 3, 47)], fill=rgba(cop[0]))
+    for x in range(n0 + 6, n1, 5):
+        d.line([(x, 49), (x, 65)], fill=rgba(cop[2]))
+    d.line([(n0 + 4, 44), (n1 - 2, 44)], fill=out)                                        # crête de faîtage
+    for x in range(n0 + 6, n1 - 2, 6):
+        d.point((x, 43), fill=out)
+    # bas-côté : mur, toit en appentis
+    d.rectangle([n0, 92, n1, base], fill=rgba(s[0]), outline=out)
+    d.polygon([(n0, 92), (n0, 88), (n1, 88), (n1, 92)], fill=rgba(P["slate"][1]), outline=out)
+    # travées : fenêtres hautes en ogive, arcs-boutants, contreforts à pinacle
+    for k, x in enumerate(range(n0 + 4, n1 - 6, 12)):
+        d.rectangle([x + 5, 72, x + 8, 86], fill=win)
+        d.point((x + 6, 71), fill=win)
+        d.point((x + 6, 75), fill=win if ruined else rgba(GEM_COLORS[k % 9]))
+        d.point((x + 7, 80), fill=win if ruined else rgba(GEM_COLORS[(k + 4) % 9]))
+        d.rectangle([x + 5, 100, x + 8, 112], fill=win)
+        d.point((x + 6, 99), fill=win)
+        d.rectangle([x, 84, x + 2, base], fill=rgba(s[0]), outline=out)                   # contrefort
+        d.polygon([(x - 1, 84), (x + 1, 78), (x + 3, 84)], fill=rgba(s[1]), outline=out)  # pinacle
+        d.line([(x + 2, 86), (x + 5, 74)], fill=out)                                      # arc-boutant
+        d.line([(x + 2, 88), (x + 5, 77)], fill=rgba(s[2]))
+    # transept : pignon, rose, portail
+    t0, t1 = 92, 112
+    d.rectangle([t0, 62, t1, base], fill=rgba(s[0]), outline=out)
+    d.polygon([(t0 - 1, 62), ((t0 + t1) // 2, 42), (t1 + 1, 62)], fill=rgba(s[1]), outline=out)
+    d.rectangle([t1 - 3, 63, t1 - 1, base - 1], fill=rgba(s[2]))
+    rosace_small(d, (t0 + t1) // 2, 76, 5, ruined)
+    for x in (t0 + 3, t0 + 8, t0 + 13):
+        d.rectangle([x, 88, x + 2, 98], fill=win)
+    d.rectangle([t0 + 6, 106, t0 + 14, base], fill=win, outline=out)
+    d.pieslice([t0 + 6, 100, t0 + 14, 112], 180, 360, fill=win, outline=out)
+    # façade ouest, entre les deux tours
+    d.rectangle([24, 62, 40, base], fill=rgba(s[0]), outline=out)
+    d.polygon([(24, 62), (32, 50), (40, 62)], fill=rgba(s[1]), outline=out)
+    rosace_small(d, 32, 76, 6, ruined)
+    for x in (27, 31, 35):
+        d.line([(x, 88), (x, 94)], fill=rgba(s[3]))                                       # galerie des rois
+    for x in (25, 30, 35):
+        d.rectangle([x, 106, x + 4, base], fill=win)
+        d.point((x + 2, 105), fill=win)
+    # les deux tours : à gauche flèche simple, à droite flèche flamboyante plus haute
+    for x, top, apex, fancy in ((8, 48, 12, False), (40, 44, 0, True)):
         d.rectangle([x, top, x + 16, base], fill=rgba(s[0]), outline=out)
-        d.rectangle([x + 13, top, x + 16, base], fill=rgba(s[2]))
-        d.line([(x + 16, top), (x + 16, base)], fill=out)
-        for yy in (top + 8, top + 26, top + 44):
-            d.rectangle([x + 5, yy, x + 8, yy + 10], fill=rgba(P["window"]))
-        d.polygon([(x - 1, top), (x + 8, spire), (x + 17, top)], fill=rgba(s[1]), outline=out)
-        d.line([(x + 8, spire), (x + 14, top - 1)], fill=rgba(s[3]))
+        d.rectangle([x + 12, top + 1, x + 15, base - 1], fill=rgba(s[2]))
+        for yy in (top + 6, top + 24):
+            for wx in (x + 3, x + 8):
+                d.rectangle([wx, yy, wx + 2, yy + 11], fill=win)
+                d.point((wx + 1, yy - 1), fill=win)
+        for yy in (top + 20, top + 40):
+            d.line([(x, yy), (x + 16, yy)], fill=rgba(s[2]))
+        d.rectangle([x + 5, base - 12, x + 10, base], fill=win)
+        d.polygon([(x + 1, top), (x + 8, apex), (x + 15, top)], fill=rgba(s[1]), outline=out)   # flèche
+        d.line([(x + 8, apex + 2), (x + 13, top - 1)], fill=rgba(s[3]))
+        for px_ in (x, x + 14):                                                           # clochetons d'angle
+            d.polygon([(px_ - 1, top), (px_ + 1, top - 8), (px_ + 3, top)], fill=rgba(s[0]), outline=out)
         if fancy:
-            for yy in range(spire + 8, top - 2, 6):
+            for yy in range(apex + 10, top - 2, 5):
                 d.point((x + 8, yy), fill=out)
-            d.line([(x + 8, spire - 4), (x + 8, spire)], fill=out)
+                d.point((x + 6, yy + 2), fill=rgba(s[3]))
     if ruined:
         px = img.load()
         rnd = random.Random(8)
-        for _ in range(220):                                     # flèche gauche brisée, toit crevé
-            x, y = int(12 + rnd.gauss(0, 5)), int(14 + rnd.gauss(0, 8))
+        for _ in range(260):                                     # la flèche de gauche est brisée
+            x, y = int(16 + rnd.gauss(0, 5)), int(18 + rnd.gauss(0, 7))
             if 0 <= x < w and 0 <= y < 34:
                 px[x, y] = CLEAR
-        for _ in range(260):
-            x, y = int(88 + rnd.gauss(0, 12)), int(46 + rnd.gauss(0, 4))
-            if 0 <= x < w and 0 <= y < 62:
-                px[x, y] = (10, 10, 18, 255) if rnd.random() < 0.5 else CLEAR
+        for cx_ in (74, 120):                                    # le toit est crevé
+            for _ in range(160):
+                x, y = int(cx_ + rnd.gauss(0, 6)), int(55 + rnd.gauss(0, 4))
+                if 0 <= x < w and 47 <= y < 66:
+                    px[x, y] = (10, 10, 18, 255)
     return img
 
 
@@ -275,32 +320,98 @@ def skyline(scene, P, y, seed, tone=0):
         x += w + rnd.randint(-2, 3)
 
 
+def tree(d, P, x, y, r, seed):
+    """Arbre rond : tronc, feuillage en trois boules, côté éclairé."""
+    rnd = random.Random(seed)
+    out = rgba(P["out"])
+    d.rectangle([x - 1, y - r, x + 1, y], fill=rgba(P["timber"]))
+    for dx, dy, rr in ((-r * 0.5, -r * 1.2, r * 0.8), (r * 0.5, -r * 1.3, r * 0.8), (0, -r * 1.9, r * 0.9)):
+        d.ellipse([x + dx - rr, y + dy - rr, x + dx + rr, y + dy + rr], fill=rgba(P["green"][1]), outline=out)
+    for dx, dy, rr in ((-r * 0.6, -r * 1.4, r * 0.5), (-r * 0.1, -r * 2.1, r * 0.55)):
+        d.ellipse([x + dx - rr, y + dy - rr, x + dx + rr, y + dy + rr], fill=rgba(P["leaf"]))
+    for _ in range(5):
+        d.point((x + rnd.randint(-r, r), y - rnd.randint(r, int(r * 2.4))), fill=rgba(P["leaf"]))
+
+
+def grass(scene, P, poly, seed, density=0.09):
+    """Remplit une zone d'herbe : dégradé clair en haut, touffes, fleurs."""
+    mask = Image.new("L", scene.size, 0)
+    ImageDraw.Draw(mask).polygon(poly, fill=255)
+    box = mask.getbbox()
+    if box is None:
+        return
+    rnd = random.Random(seed)
+    px, mk = scene.load(), mask.load()
+    for y in range(box[1], box[3]):
+        t = (y - box[1]) / max(1, box[3] - box[1])
+        for x in range(box[0], box[2]):
+            if not mk[x, y]:
+                continue
+            px[x, y] = rgba(tuple(round(P["green"][0][k] + (P["green"][1][k] - P["green"][0][k]) * t) for k in range(3)))
+            r = rnd.random()
+            if r < density:
+                px[x, y] = rgba(P["leaf"])                       # brin clair
+            elif r < density * 1.25 and P is DAY:
+                px[x, y] = rgba(rnd.choice([(255, 236, 120), (255, 250, 250), (240, 130, 150)]))   # fleurs
+
+
 def city(ruined):
-    """Vue d'ensemble : la cathédrale au centre, les maisons de part et d'autre, le pont et la rivière."""
+    """Chartres : la cathédrale sur sa butte, la ville basse à colombages, l'Eure et son pont.
+    Le pont relie les deux quais ; une rue pavée monte de la rive gauche jusqu'au parvis."""
     P = DARK if ruined else DAY
     scene = sky(P)
-    clouds(scene, P, 3 if not ruined else 11, count=7 if not ruined else 12, y_max=64 if not ruined else 80)
+    clouds(scene, P, 3 if not ruined else 11, count=7 if not ruined else 12, y_max=60 if not ruined else 80)
     d = ImageDraw.Draw(scene)
+    out = rgba(P["out"])
+    s = P["stone"]
     if not ruined:                                                # soleil
-        d.ellipse([250, 16, 270, 36], fill=(255, 246, 200, 255))
-        d.ellipse([253, 19, 267, 33], fill=(255, 255, 236, 255))
-    skyline(scene, P, 112, 5, 1)
-    skyline(scene, P, 118, 6, 0)
-    d.polygon([(0, 126), (70, 114), (150, 108), (240, 114), (W, 124), (W, H), (0, H)], fill=rgba(P["green"][1]))   # colline
-    paste_bottom(scene, cathedral(P, ruined), 96, 121)
+        d.ellipse([262, 18, 282, 38], fill=(255, 246, 200, 255))
+        d.ellipse([265, 21, 279, 35], fill=(255, 255, 236, 255))
+    # collines au loin, puis toits lointains
+    d.polygon([(0, 108), (40, 92), (90, 100), (140, 88), (200, 98), (260, 86), (W, 100), (W, 130), (0, 130)], fill=rgba(P["far"][1]))
+    d.polygon([(0, 116), (60, 104), (120, 110), (210, 102), (W, 112), (W, 134), (0, 134)], fill=rgba(P["far"][0]))
+    skyline(scene, P, 122, 6, 0)
+    # la butte de la cathédrale
+    hill = [(40, 150), (70, 132), (100, 124), (240, 124), (268, 132), (296, 150)]
+    grass(scene, P, hill, 1)
+    d.line(hill, fill=out)
+    paste_bottom(scene, cathedral(P, ruined), 86, 126)
+    for tx, ty, tr in ((66, 138, 5), (78, 132, 4), (252, 131, 5), (266, 138, 4), (244, 127, 3)):
+        tree(d, P, tx, ty, tr, tx)
+    # rangée du fond, de part et d'autre de la butte
     rnd = random.Random(21)
-    # rangée du fond
-    for x in (2, 30, 58, 220, 250, 282):
-        paste_bottom(scene, house(P, rnd.randint(20, 26), rnd.randint(20, 30), 7, rnd.choice(("tile", "slate")), x, ruined), x, 132)
-    river(d, P, 138, 2)
-    bridge(d, P, 84, 236, 140)
-    # rangée de devant, sur les berges
-    d.polygon([(0, 150), (78, 144), (84, 180), (0, 180)], fill=rgba(P["green"][0]))
-    d.polygon([(W, 150), (242, 144), (236, 180), (W, 180)], fill=rgba(P["green"][0]))
-    for x, w, h in ((-8, 34, 40), (30, 30, 30), (236, 32, 34), (274, 38, 44)):
-        paste_bottom(scene, house(P, w, h, 10, "tile" if x % 3 else "slate", 100 + x, ruined), x, 164)
+    for x, hw, hh in ((-6, 26, 26), (22, 22, 30), (268, 24, 28), (294, 26, 24)):
+        paste_bottom(scene, house(P, hw, hh, 7, rnd.choice(("tile", "slate")), x + 50, ruined), x, 144)
+    # les berges et la rivière, qui vient du fond et s'élargit vers nous
+    grass(scene, P, [(0, 144), (118, 144), (84, H), (0, H)], 2)
+    grass(scene, P, [(W, 144), (202, 144), (236, H), (W, H)], 3)
+    water = [(124, 138), (196, 138), (238, H), (82, H)]
+    d.polygon(water, fill=rgba(P["water"][0]))
+    wr = random.Random(2)
+    for _ in range(70):
+        y = wr.randint(140, H - 1)
+        half = 36 + (y - 138) * 1.0
+        x = 160 + wr.randint(int(-half) + 4, int(half) - 12)
+        d.line([(x, y), (x + wr.randint(3, 10), y)], fill=rgba(P["water"][2] if wr.random() < 0.4 else P["water"][1]))
+    for (xa, ya), (xb, yb) in (((124, 138), (82, H)), ((196, 138), (238, H))):          # quais de pierre
+        for k in range(3):
+            d.line([(xa + (k - 1), ya), (xb + (k - 1), yb)], fill=rgba(s[1] if k == 1 else s[3]))
+    # la rue pavée : elle longe les quais, passe le pont, et monte au parvis
+    road = rgba(s[1])
+    d.polygon([(0, 150), (104, 146), (104, 153), (0, 158)], fill=road, outline=out)      # rive gauche
+    d.polygon([(W, 150), (216, 146), (216, 153), (W, 158)], fill=road, outline=out)      # rive droite
+    d.polygon([(92, 147), (104, 147), (122, 127), (114, 127)], fill=road, outline=out)   # montée au parvis
+    for x in range(4, 100, 9):
+        d.point((x, 152), fill=rgba(s[2]))
+        d.point((W - x, 152), fill=rgba(s[2]))
+    bridge(d, P, 100, 220, 148)
+    # premier plan : maisons des deux rives, arbres
+    for x, hw, hh, seed in ((-10, 34, 34, 91), (30, 28, 28, 92), (252, 30, 30, 93), (286, 36, 36, 94)):
+        paste_bottom(scene, house(P, hw, hh, 9, "tile" if seed % 2 else "slate", seed, ruined), x, 184)
+    for tx, ty, tr in ((70, 176, 5), (246, 178, 5)):
+        tree(d, P, tx, ty, tr, tx)
     if ruined:                                                    # fumées
-        for fx, fy in ((40, 96), (262, 92), (150, 30)):
+        for fx, fy in ((34, 110), (284, 108), (164, 36)):
             for k in range(14):
                 r = 3 + k * 0.5
                 d.ellipse([fx + k * 2 - r, fy - k * 5 - r, fx + k * 2 + r, fy - k * 5 + r], fill=rgba(P["cloud"][1] if k % 2 else P["cloud"][0]))
@@ -371,7 +482,7 @@ def bridge_scene():
     clouds(scene, P, 13, count=12, y_max=90)
     d = ImageDraw.Draw(scene)
     skyline(scene, P, 118, 31, 1)
-    paste_bottom(scene, cathedral(P, True).resize((99, 96), Image.NEAREST), 196, 122)
+    paste_bottom(scene, cathedral(P, True).resize((114, 90), Image.NEAREST), 190, 122)
     skyline(scene, P, 126, 33, 0)
     river(d, P, 126, 9)
     out = rgba(P["out"])
@@ -553,39 +664,70 @@ def eyes():
     return img
 
 
-def rosace(size=52, broken=False):
+GLASS_BLUE = (30, 60, 170)
+GLASS_RUBY = (190, 28, 48)
+
+
+def rosace(size=104, broken=False):
+    """Le grand vitrail : médaillon d'or au centre, 12 pétales en lancette aux couleurs des gemmes
+    sur fond bleu de Chartres, couronne de 12 médaillons ronds, remplage de pierre."""
     img = Image.new("RGBA", (size, size), CLEAR)
     px = img.load()
     c = size / 2 - 0.5
-    radius = size / 2 - 1
+    R = size / 2 - 1
+    stone, stone_dark = (176, 168, 150, 255), (112, 104, 94, 255)
     rnd = random.Random(4)
     for y in range(size):
         for x in range(size):
             dx, dy = x - c, y - c
-            dist = math.hypot(dx, dy)
-            if dist > radius:
+            dist = math.hypot(dx, dy) / R
+            if dist > 1.0:
                 continue
-            if dist > radius - 2.5:
-                px[x, y] = (150, 144, 132, 255) if dist < radius - 1 else OUT
+            if dist > 0.985:
+                px[x, y] = OUT
                 continue
+            ang = (math.atan2(dy, dx) / math.tau + 0.25) % 1.0
+            sector = int(ang * 12) % 12
+            u = (ang * 12) % 1 - 0.5                               # écart au milieu du pétale
             if broken:
-                jag = radius * 0.68 + radius * 0.16 * math.sin(math.atan2(dy, dx) * 7) + rnd.uniform(-1.5, 1.5)
+                jag = 0.66 + 0.14 * math.sin(ang * math.tau * 7) + rnd.uniform(-0.03, 0.03)
                 if dist < jag:
                     px[x, y] = (8, 8, 14, 255)
                     continue
-            ang = (math.atan2(dy, dx) + math.pi) / math.tau
-            petal = int(ang * 9) % 9
-            r1, r2 = radius * 0.32, radius * 0.66
-            on_lead = abs((ang * 9) % 1 - 0.5) > 0.45 or abs(dist - r1) < 0.8 or abs(dist - r2) < 0.8
-            if on_lead:
-                px[x, y] = LEAD
-                continue
-            ring = 0 if dist < r1 else (1 if dist < r2 else 2)
-            col = GEM_COLORS[(petal + ring * 3) % 9]
-            shade = 1.0 if (x + y) % 3 else 0.82
-            if dist < radius * 0.14:
-                col, shade = (255, 248, 210), 1.0
-            px[x, y] = tuple(int(v * shade) for v in col) + (255,)
+            shade = 1.0 if (x + y) % 3 else 0.84                   # grain du verre
+            col = None
+            if dist > 0.93:
+                col = stone if dist < 0.96 else stone_dark
+            elif dist > 0.70:                                      # couronne de médaillons
+                mid = ((sector + 0.5) / 12 - 0.25) * math.tau
+                mx, my = math.cos(mid) * 0.815 * R, math.sin(mid) * 0.815 * R
+                md = math.hypot(dx - mx, dy - my) / R
+                if md < 0.085:
+                    base = GEM_COLORS[(sector * 2 + 3) % 9] if md > 0.035 else (255, 244, 200)
+                    col = tuple(int(v * shade) for v in base) + (255,)
+                elif md < 0.108:
+                    col = LEAD
+                else:
+                    col = stone if (dist > 0.73) else stone_dark
+            elif dist > 0.22:                                      # pétales
+                t = (dist - 0.22) / 0.48
+                half = 0.44 * math.sin(math.pi * min(1.0, t * 0.92 + 0.08)) ** 0.6
+                if abs(u) < half - 0.07:
+                    base = GEM_COLORS[sector % 9] if sector < 9 else (GLASS_RUBY, (255, 200, 60), (120, 220, 255))[sector - 9]
+                    if abs(u) < half * 0.35 and 0.25 < t < 0.8:
+                        base = tuple(min(255, int(v * 1.25 + 30)) for v in base)   # cœur plus clair
+                    col = tuple(int(v * shade) for v in base) + (255,)
+                elif abs(u) < half + 0.03:
+                    col = LEAD
+                else:
+                    base = GLASS_BLUE if (sector + int(t * 3)) % 2 else GLASS_RUBY
+                    col = tuple(int(v * shade * 0.8) for v in base) + (255,)
+            elif dist > 0.17:
+                col = LEAD
+            else:                                                  # médaillon central : étoile d'or
+                star = math.cos(ang * math.tau * 8) * 0.05 + 0.1
+                col = (255, 244, 200, 255) if dist < star else tuple(int(v * shade) for v in (255, 196, 60)) + (255,)
+            px[x, y] = col
     return img
 
 
@@ -606,13 +748,132 @@ def beam():
 
 
 def glass():
-    shapes = [[(0, 2), (4, 0), (6, 5), (2, 6)], [(1, 0), (6, 2), (3, 6)], [(0, 0), (5, 1), (6, 6), (1, 4)], [(3, 0), (6, 4), (0, 6)]]
-    sheet = Image.new("RGBA", (9 * 4, 9), CLEAR)
+    """Éclats de vitrail : 6 formes de 16 x 16, en gris (teintés dans le jeu) : face claire, face
+    sombre, reflet blanc, sertissage de plomb."""
+    shapes = [
+        [(2, 5), (9, 1), (14, 7), (10, 14), (4, 12)],
+        [(3, 1), (13, 4), (11, 10), (5, 14), (1, 8)],
+        [(7, 0), (14, 10), (8, 15), (2, 9)],
+        [(1, 3), (12, 2), (14, 9), (7, 13)],
+        [(4, 1), (11, 3), (13, 13), (3, 11)],
+        [(8, 1), (14, 5), (9, 14), (1, 12), (3, 5)],
+    ]
+    sheet = Image.new("RGBA", (16 * len(shapes), 16), CLEAR)
     d = ImageDraw.Draw(sheet)
     for i, pts in enumerate(shapes):
-        ox = i * 9 + 1
-        d.polygon([(ox + x, 1 + y) for x, y in pts], fill=(255, 255, 255, 255), outline=(60, 60, 80, 255))
-        d.point((ox + 2, 3), fill=(210, 220, 240, 255))
+        ox = i * 16
+        pts = [(ox + x, y) for x, y in pts]
+        cx = sum(x for x, _ in pts) / len(pts)
+        cy = sum(y for _, y in pts) / len(pts)
+        d.polygon(pts, fill=(255, 255, 255, 255))
+        k = len(pts) // 2
+        d.polygon([pts[k - 1], pts[k], pts[(k + 1) % len(pts)], (cx, cy)], fill=(176, 176, 190, 255))   # face dans l'ombre
+        d.polygon(pts, outline=(34, 30, 40, 255))
+        d.line([(cx - 3, cy - 2), (cx - 1, cy - 4)], fill=(255, 255, 255, 255))
+        d.point((cx + 1, cy + 2), fill=(210, 210, 224, 255))
+    return sheet
+
+
+K = (0, 0, 0, 255)
+T_SKIN, T_SKIN2 = (255, 236, 196, 255), (240, 200, 160, 255)
+T_ROBE, T_ROBE2 = (30, 90, 230, 255), (20, 60, 170, 255)
+T_HAT, T_HAT2 = (255, 204, 0, 255), (232, 160, 0, 255)
+T_WHITE, T_GREY = (255, 255, 255, 255), (196, 204, 224, 255)
+
+
+def toon(frame):
+    """Gros plan de Mentchik façon vieux dessin animé de console : aplats, trait noir, sourire immense,
+    poing levé. frame : 0 sourire en coin, 1 et 2 bouche qui parle, 3 bouche bée, 4 clin d'œil."""
+    img = Image.new("RGBA", (W, H), (128, 10, 18, 255))
+    d = ImageDraw.Draw(img)
+    shock, wink = frame == 3, frame == 4
+    # décor : fenêtre sur le ciel, montant jaune, rideau sombre
+    d.rectangle([0, 0, 44, H], fill=(70, 130, 240, 255))
+    d.ellipse([-10, 120, 40, 160], fill=T_WHITE)
+    d.rectangle([40, -1, 50, H], fill=(255, 216, 0, 255), outline=K)
+    d.rectangle([252, -1, W, H], fill=(84, 6, 12, 255), outline=K)
+    for x in (270, 292, 312):
+        d.line([(x, 0), (x - 8, H)], fill=(56, 4, 8, 255))
+    # robe
+    d.polygon([(54, H), (72, 150), (112, 128), (196, 128), (238, 146), (258, H)], fill=T_ROBE, outline=K)
+    d.polygon([(54, H), (72, 150), (96, 138), (92, H)], fill=T_ROBE2)
+    d.line([(54, H), (72, 150), (112, 128)], fill=K)
+    # poing levé
+    lift = -10 if shock else 0
+    d.polygon([(216, H), (228, 152 + lift), (262, 140 + lift), (290, 160 + lift), (286, H)], fill=T_ROBE2, outline=K)
+    d.ellipse([244, 102 + lift, 290, 148 + lift], fill=T_SKIN, outline=K)
+    for x in (256, 266, 276):
+        d.line([(x, 106 + lift), (x - 2, 124 + lift)], fill=K)
+    d.ellipse([238, 122 + lift, 262, 142 + lift], fill=T_SKIN, outline=K)
+    # barbe (derrière), oreilles, visage
+    d.polygon([(98, 92), (90, 122), (98, 148), (116, 164), (134, 174), (152, 179), (170, 174), (190, 162), (204, 144), (212, 118), (206, 92)], fill=T_WHITE, outline=K)
+    d.ellipse([88, 76, 106, 102], fill=T_SKIN, outline=K)
+    d.ellipse([198, 74, 216, 100], fill=T_SKIN2, outline=K)
+    d.ellipse([98, 30, 206, 136], fill=T_SKIN, outline=K)
+    d.polygon([(102, 100), (124, 116), (152, 110), (182, 116), (204, 98), (208, 126), (190, 158), (152, 176), (116, 160), (96, 128)], fill=T_WHITE, outline=K)
+    d.polygon([(178, 118), (204, 98), (208, 126), (190, 158), (166, 170)], fill=T_GREY)
+    for x0, x1 in ((120, 116), (138, 136), (168, 170)):
+        d.line([(x0, 140), (x1, 160)], fill=T_GREY)
+    # bouche
+    red, pink = (150, 16, 30, 255), (255, 130, 150, 255)
+    if shock:
+        d.ellipse([134, 110, 172, 156], fill=red, outline=K)
+        d.ellipse([142, 136, 164, 154], fill=pink, outline=K)
+        d.rectangle([142, 112, 164, 117], fill=T_WHITE, outline=K)
+    elif frame == 0:
+        d.arc([124, 100, 184, 134], 25, 150, fill=K, width=2)
+        d.line([(180, 118), (186, 112)], fill=K, width=2)
+    else:
+        drop = 12 if frame == 1 else 26
+        d.polygon([(120, 114), (188, 110), (178, 122 + drop), (152, 128 + drop), (128, 122 + drop)], fill=red, outline=K)
+        d.polygon([(124, 115), (184, 111), (180, 121), (128, 124)], fill=T_WHITE, outline=K)
+        for x in range(134, 180, 9):
+            d.line([(x, 115), (x, 123)], fill=T_GREY)
+        if drop > 12:
+            d.ellipse([138, 126 + drop - 14, 168, 126 + drop], fill=pink, outline=K)
+    # moustache, nez
+    d.polygon([(150, 102), (132, 98), (110, 106), (100, 122), (124, 114), (150, 114)], fill=T_WHITE, outline=K)
+    d.polygon([(154, 102), (172, 98), (194, 106), (204, 122), (180, 114), (154, 114)], fill=T_GREY, outline=K)
+    d.ellipse([138, 80, 168, 106], fill=T_SKIN2, outline=K)
+    d.ellipse([144, 84, 152, 92], fill=T_SKIN)
+    # yeux
+    for cx, cy, right in ((128, 72, False), (178, 70, True)):
+        if shock:
+            d.ellipse([cx - 17, cy - 18, cx + 17, cy + 16], fill=T_WHITE, outline=K)
+            d.ellipse([cx - 3, cy - 4, cx + 3, cy + 2], fill=K)
+        elif wink and right:
+            d.arc([cx - 14, cy - 6, cx + 14, cy + 14], 200, 340, fill=K, width=3)
+        else:
+            d.ellipse([cx - 14, cy - 10, cx + 14, cy + 10], fill=T_WHITE, outline=K)
+            d.ellipse([cx - 4, cy - 8, cx + 10, cy + 8], fill=(120, 72, 20, 255), outline=K)
+            d.ellipse([cx, cy - 4, cx + 6, cy + 4], fill=K)
+            d.rectangle([cx + 1, cy - 4, cx + 2, cy - 3], fill=T_WHITE)
+            d.rectangle([cx - 15, cy - 12, cx + 15, cy - 5], fill=T_SKIN)             # paupière lourde : air malin
+            d.line([(cx - 14, cy - 5), (cx + 14, cy - 5)], fill=K, width=2)
+    # sourcils broussailleux
+    up = -12 if shock else 0
+    d.polygon([(108, 56 + up - (0 if shock else 6)), (142, 48 + up - (0 if shock else 6)), (144, 55 + up - (0 if shock else 6)), (110, 63 + up - (0 if shock else 6))], fill=T_WHITE, outline=K)
+    d.polygon([(162, 50 + up), (196, 56 + up), (196, 63 + up), (162, 57 + up)], fill=T_GREY, outline=K)
+    if shock:
+        for x, y in ((84, 40), (222, 44), (78, 62)):                                   # gouttes
+            d.polygon([(x, y), (x + 4, y + 8), (x, y + 12), (x - 4, y + 8)], fill=(150, 220, 255, 255), outline=K)
+    # chapeau : cône plié, ruban, large bord
+    hy = -8 if shock else 0
+    d.polygon([(104, 30 + hy), (130, -6), (198, -6), (236, 8 + hy), (226, 28 + hy), (200, 12 + hy), (198, 30 + hy)], fill=T_HAT, outline=K)
+    d.polygon([(172, -6), (198, -6), (236, 8 + hy), (226, 28 + hy), (200, 12 + hy), (198, 30 + hy), (178, 30 + hy)], fill=T_HAT2)
+    d.line([(198, -6), (236, 8 + hy), (226, 28 + hy), (200, 12 + hy), (198, 30 + hy)], fill=K)
+    d.polygon([(105, 20 + hy), (198, 20 + hy), (198, 30 + hy), (104, 30 + hy)], fill=(200, 96, 0, 255), outline=K)
+    d.rectangle([144, 19 + hy, 158, 31 + hy], fill=(255, 244, 180, 255), outline=K)
+    d.ellipse([56, 22 + hy, 248, 52 + hy], fill=T_HAT, outline=K)
+    d.chord([64, 24 + hy, 240, 44 + hy], 180, 360, fill=T_HAT2)
+    d.arc([56, 22 + hy, 248, 52 + hy], 0, 360, fill=K)
+    return img
+
+
+def toon_sheet():
+    sheet = Image.new("RGBA", (W * 5, H), CLEAR)
+    for i in range(5):
+        sheet.paste(toon(i), (i * W, 0))
     return sheet
 
 
@@ -651,7 +912,7 @@ def main():
         "bridge_dark": bridge_scene(),
         "rosace": rosace(), "rosace_broken": rosace(broken=True),
         "beam": beam(), "glass": glass(), "portal": portal(),
-        "portrait": portrait(), "eyes": eyes(), "faces": faces(), "demon_face": demon_face(),
+        "demon_face": demon_face(), "toon": toon_sheet(),
     }
     for name, img in images.items():
         img.save(OUT_DIR / f"{name}.png")
@@ -661,12 +922,6 @@ def main():
         sheet = Image.new("RGBA", (W * 2, H * 3), (0, 0, 0, 255))
         for i, name in enumerate(("city_day", "city_dark", "cathedral_day", "cathedral_dark", "bridge_dark")):
             sheet.alpha_composite(images[name].crop((0, images[name].height - H, W, images[name].height)), ((i % 2) * W, (i // 2) * H))
-        sheet.alpha_composite(images["portrait"], (W + 10, H * 2 + 10))
-        sheet.alpha_composite(images["eyes"], (W + 140, H * 2 + 20))
-        cartoon = Image.new("RGBA", (112 * 3 + 128 * 3, 124), (90, 60, 140, 255))
-        cartoon.alpha_composite(images["faces"], (0, 6))
-        cartoon.alpha_composite(images["demon_face"], (336, 0))
-        cartoon.resize((cartoon.width * 3, cartoon.height * 3), Image.NEAREST).save(target.replace(".png", "_cartoon.png"))
         sheet.resize((W * 4, H * 6), Image.NEAREST).save(target)
 
 

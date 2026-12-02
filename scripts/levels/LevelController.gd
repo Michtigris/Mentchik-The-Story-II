@@ -53,6 +53,7 @@ var boss_bar_root: Control
 var boss_bar_fill: ColorRect
 var pending_gem_id := -2         # gemme lâchée par le boss (-2 : tirage à la récompense)
 var level_start_deaths := 0
+var hud_stat_labels: Dictionary = {}
 var level_start_score := 0
 var level_start_kills := 0
 const FAST_TIME := 150.0           # succès « Rapide » : niveau fini en moins de 2 min 30
@@ -882,13 +883,37 @@ func _update_hud(hp: int, max_hp: int) -> void:
 			heart_icons[i].visible = i < safe_hp
 	if player_ref != null:
 		var progress := clampf(player_ref.global_position.x / LEVEL_LENGTH, 0.0, 1.0)
-		progress_text_label.text = "Niv.%d | Progression: %d%% | Temps: %ds | Morts: %d | Score: %d" % [
-			level_index,
-			int(progress * 100.0),
-			int(time_accum),
-			GameState.total_deaths,
-			GameState.total_score
-		]
+		progress_text_label.visible = false
+		if hud_stat_labels.is_empty():
+			_build_hud_stats()
+		hud_stat_labels["level"].text = str(level_index)
+		hud_stat_labels["time"].text = "%d:%02d" % [int(time_accum) / 60, int(time_accum) % 60]
+		hud_stat_labels["deaths"].text = str(GameState.total_deaths)
+		hud_stat_labels["score"].text = str(GameState.total_score)
+
+## Bandeau du haut : une icône et un chiffre pour le niveau, le temps, les morts et le score.
+func _build_hud_stats() -> void:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 6)
+	progress_text_label.get_parent().add_child(row)
+	progress_text_label.get_parent().move_child(row, progress_text_label.get_index() + 1)
+	for key in ["level", "time", "deaths", "score"]:
+		var icon := TextureRect.new()
+		icon.texture = load("res://img/ui/hud_%s.png" % key)
+		icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+		row.add_child(icon)
+		var label := Label.new()
+		label.add_theme_font_size_override("font_size", 16)
+		label.add_theme_color_override("font_color", Color(1, 1, 1))
+		label.add_theme_color_override("font_outline_color", Color(0.02, 0.02, 0.06))
+		label.add_theme_constant_override("outline_size", 4)
+		row.add_child(label)
+		var gap := Control.new()
+		gap.custom_minimum_size = Vector2(12, 0)
+		row.add_child(gap)
+		hud_stat_labels[key] = label
 
 func _setup_heart_hud() -> void:
 	heart_texture = _resolve_heart_texture()

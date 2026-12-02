@@ -44,8 +44,33 @@ def plate(fill, light, shade, gold, gold_light):
     return img.resize((W * ZOOM, H * ZOOM), Image.NEAREST)
 
 
+# Icônes du bandeau de jeu (9 x 9, agrandies x2) : niveau, temps, morts, score.
+ICONS = {
+    "level": (["..#......", "..##.....", "..####...", "..######.", "..####...", "..##.....", "..#......", "..#......", ".###....."], (255, 120, 90)),
+    "time": (["..#####..", ".#.....#.", "#...#...#", "#...#...#", "#...###.#", "#.......#", "#.......#", ".#.....#.", "..#####.."], (150, 220, 255)),
+    "deaths": ([".#######.", "#########", "#..###..#", "#..###..#", "####.####", ".#######.", "..#.#.#..", "..#.#.#..", "........."], (236, 236, 244)),
+    "score": (["....#....", "....#....", "...###...", "#########", ".#######.", "..#####..", "..#####..", ".###.###.", ".#.....#."], (255, 214, 80)),
+}
+
+
+def icon(rows, color):
+    img = Image.new("RGBA", (11, 11), (0, 0, 0, 0))
+    px = img.load()
+    for y, row in enumerate(rows):
+        for x, ch in enumerate(row):
+            if ch == "#":
+                px[x + 1, y + 1] = color + (255,)
+    for y in range(11):                                   # contour sombre
+        for x in range(11):
+            if px[x, y][3] == 0 and any(0 <= x + dx < 11 and 0 <= y + dy < 11 and px[x + dx, y + dy][:3] == color and px[x + dx, y + dy][3] for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                px[x, y] = OUTLINE
+    return img.resize((22, 22), Image.NEAREST)
+
+
 def main():
     OUT_DIR.mkdir(parents=True, exist_ok=True)
+    for name, (rows, color) in ICONS.items():
+        icon(rows, color).save(OUT_DIR / f"hud_{name}.png")
     for name, colors in STATES.items():
         plate(*colors).save(OUT_DIR / f"menu_button_{name}.png")
     print("OK", len(STATES), "boutons")

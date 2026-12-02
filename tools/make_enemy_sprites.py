@@ -74,22 +74,43 @@ def foot_claws(img, x, y):
 
 
 def flyer(frame):
-    """Volante : ailes qui battent, pattes repliées sous le corps."""
+    """Volante : une vraie gargouille sculptée en plein vol. Poitrail bombé, taille marquée, cou,
+    bras griffus tendus vers l'avant, pattes qui traînent, grandes ailes qui battent."""
     img = Image.new("RGBA", (W, H), mb.CLEAR)
-    angle, bob = [(165, 0), (128, 1), (88, 2), (128, 1)][frame]
-    cx, cy = 19, 20 + bob
-    paint(img, wing(1, (cx - 2, cy - 3), angle + 12, 22, 0.5))            # aile arrière
-    tail(img, cx - 6, cy + 1, 1.5)
-    for hip_x, tone in ((cx - 3, 1), (cx + 2, 3)):                          # pattes repliées
-        leg, knee, end = limb(tone, (hip_x, cy + 3), 30, 4, -70, 4, 4, 3)
+    angle, bob = [(168, 0), (128, 1), (86, 2), (128, 1)][frame]
+    cx, cy = 21, 19 + bob                                                    # le poitrail
+    paint(img, wing(1, (cx - 3, cy - 3), angle + 12, 22, 0.52))            # aile arrière
+    tail(img, cx - 9, cy + 6, 1.5 - bob)
+    for hip, tone, a1 in (((cx - 7, cy + 6), 1, -34), ((cx - 5, cy + 7), 3, -18)):   # pattes traînantes, genoux pliés
+        leg, knee, end = limb(tone, hip, a1, 6, -64, 6, 4, 3)
+        leg.poly([(end[0] - 3, end[1] - 1), (end[0] + 1, end[1] - 2), (end[0] + 2, end[1] + 2), (end[0] - 3, end[1] + 2)])
         paint(img, leg)
-        foot_claws(img, round(end[0]) - 1, round(end[1]) + 1)
-    body = Part(3, shadow_from=cy + 2)
-    body.ellipse((cx, cy), 8, 5)
-    body.ellipse((cx + 4, cy - 1), 5, 5)
-    paint(img, body)
-    head(img, cx + 9, cy - 5)
-    front = wing(2, (cx - 1, cy - 4), angle, 24, 0.55)                      # aile avant
+        foot_claws(img, round(end[0]) - 4, round(end[1]) + 2)
+    arm_b, _, _ = limb(1, (cx + 2, cy), 52, 5, 34, 5, 3, 2)                # bras arrière
+    paint(img, arm_b)
+    belly = Part(2, shadow_from=cy + 5)                                     # ventre creusé, plus étroit
+    belly.ellipse((cx - 5, cy + 4), 5, 3)
+    paint(img, belly)
+    chest = Part(4, shadow_from=cy + 2)                                     # poitrail bombé
+    chest.ellipse((cx, cy), 5, 5)
+    paint(img, chest)
+    neck = Part(3)
+    neck.bone((cx + 3, cy - 3), (cx + 7, cy - 7), 4)
+    paint(img, neck)
+    head(img, cx + 10, cy - 9, rx=4, ry=4, snout=6)
+    arm_f, elbow, hand = limb(4, (cx + 3, cy + 1), 62, 6, 30, 6, 4, 3)     # bras avant tendu, griffes
+    paint(img, arm_f)
+    px = img.load()
+    for dx, dy in ((1, 0), (2, 1), (1, 2)):
+        x, y = round(hand[0]) + dx, round(hand[1]) + dy - 1
+        if 0 <= x < W and 0 <= y < H:
+            px[x, y] = RAMP[6]
+    # ciselures : pectoral, côtes, arête du dos
+    for x, y in ((cx - 1, cy + 2), (cx, cy + 3), (cx + 1, cy + 3), (cx - 4, cy + 3), (cx - 6, cy + 4), (cx - 8, cy + 5)):
+        px[x, y] = RAMP[1]
+    for x, y in ((cx - 2, cy - 3), (cx - 1, cy - 4), (cx + 1, cy - 4)):
+        px[x, y] = RAMP[6]
+    front = wing(2, (cx - 2, cy - 4), angle, 24, 0.56)                      # aile avant
     paint(img, front)
     d = ImageDraw.Draw(img)
     for root, tip in front.bones:

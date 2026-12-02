@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://d1k2wr2th2rbh"
-path="res://.godot/imported/faces.png-a74278ccc9d8372f02f2577211b288c5.ctex"
+uid="uid://bnqy570wlqv4t"
+path="res://.godot/imported/hud_time.png-99eb20136091bc88467631e6307a7ef5.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://img/intro/faces.png"
-dest_files=["res://.godot/imported/faces.png-a74278ccc9d8372f02f2577211b288c5.ctex"]
+source_file="res://img/ui/hud_time.png"
+dest_files=["res://.godot/imported/hud_time.png-99eb20136091bc88467631e6307a7ef5.ctex"]
 
 [params]
 

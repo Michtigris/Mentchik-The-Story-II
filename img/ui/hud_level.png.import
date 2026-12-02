@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dfebtflrge5v3"
-path="res://.godot/imported/portrait.png-7214d10f92f1978226d9c43dd425b8a1.ctex"
+uid="uid://d01i56k65cp1l"
+path="res://.godot/imported/hud_level.png-198970db0c99ca8d440d1768a7cfaa7f.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://img/intro/portrait.png"
-dest_files=["res://.godot/imported/portrait.png-7214d10f92f1978226d9c43dd425b8a1.ctex"]
+source_file="res://img/ui/hud_level.png"
+dest_files=["res://.godot/imported/hud_level.png-198970db0c99ca8d440d1768a7cfaa7f.ctex"]
 
 [params]
 

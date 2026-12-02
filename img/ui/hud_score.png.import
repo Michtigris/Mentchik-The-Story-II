@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://d3y3epopq7mox"
-path="res://.godot/imported/eyes.png-5a2e85d82c40337ab535b993bedf515d.ctex"
+uid="uid://c04783bxpb2vc"
+path="res://.godot/imported/hud_score.png-d4e5151eb6e94bf14c1a8b18c5cebd53.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://img/intro/eyes.png"
-dest_files=["res://.godot/imported/eyes.png-5a2e85d82c40337ab535b993bedf515d.ctex"]
+source_file="res://img/ui/hud_score.png"
+dest_files=["res://.godot/imported/hud_score.png-d4e5151eb6e94bf14c1a8b18c5cebd53.ctex"]
 
 [params]
 
