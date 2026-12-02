@@ -59,6 +59,7 @@ func _ready() -> void:
 	await test_level_recap()
 	await test_traps()
 	await test_random_corridor()
+	await test_shot_blockers()
 	await test_tutorial()
 	GameState.reset_for_new_adventure()
 	print("")
@@ -217,6 +218,67 @@ func test_random_corridor() -> void:
 	main._return_to_hub()
 	await frames(4)
 
+## Lance un tir (scene) de `from` vers la droite et dit s'il existe encore une fois arrive a `x_after`.
+func _shot_survives(level: Node, scene_path: String, from: Vector2, x_after: float) -> bool:
+	var shot: Node = load(scene_path).instantiate()
+	shot.position = from
+	if scene_path.ends_with("EnemyProjectile.tscn") or scene_path.ends_with("WaveArc.tscn"):
+		shot.direction = Vector2.RIGHT
+	else:
+		shot.direction = 1.0
+	if "max_distance" in shot:
+		shot.max_distance = 900.0
+	if "max_range" in shot:
+		shot.max_range = 900.0
+	level.add_child(shot)
+	for _i in 240:
+		await frames(1)
+		if not is_instance_valid(shot) or shot.is_queued_for_deletion():
+			return false
+		if "exploded" in shot and shot.exploded:
+			return false
+		if shot.global_position.x >= x_after:
+			shot.queue_free()
+			return true
+	return false
+
+func test_shot_blockers() -> void:
+	section("Tirs : arretes par les blocs et les caisses, pas par les dalles")
+	GameState.reset_for_new_adventure()
+	GameState.dev_infinite_health = true
+	main._start_level("niveau_1")
+	await frames(8)
+	var level: Node = main.current_level
+	var p: Node = get_tree().get_nodes_in_group("player")[0]
+	var floor_top: float = level.get_node("Ground").global_position.y - 40.0
+	for enemy in get_tree().get_nodes_in_group("enemy"):
+		if enemy.get_parent() == level:
+			enemy.queue_free()
+	await frames(2)
+	p.global_position = Vector2(60.0, floor_top - 21.0)
+	p.snap_camera()
+	# Bloc du pont (socle a x = 250, tests : trace fixe) : tirs a mi-hauteur du bloc.
+	var low := Vector2(140.0, floor_top - 30.0)
+	for path in ["res://scenes/player/GreenBolt.tscn", "res://scenes/player/WaveArc.tscn", "res://scenes/player/Grenade.tscn", "res://scenes/enemies/EnemyProjectile.tscn"]:
+		var survived: bool = await _shot_survives(level, path, low, 340.0)
+		check(not survived, "%s s'ecrase sur le bloc du pont" % path.get_file().get_basename())
+	# Caisse a x = 700.
+	for path in ["res://scenes/player/GreenBolt.tscn", "res://scenes/enemies/EnemyProjectile.tscn"]:
+		var survived: bool = await _shot_survives(level, path, Vector2(610.0, floor_top - 24.0), 790.0)
+		check(not survived, "%s s'ecrase sur la caisse" % path.get_file().get_basename())
+	# Dalle haute (x = 420, y = 392, large de 320) : tout passe a travers.
+	for path in ["res://scenes/player/GreenBolt.tscn", "res://scenes/player/WaveArc.tscn", "res://scenes/player/Grenade.tscn", "res://scenes/enemies/EnemyProjectile.tscn"]:
+		var survived: bool = await _shot_survives(level, path, Vector2(230.0, 392.0), 620.0)
+		check(survived, "%s traverse la dalle" % path.get_file().get_basename())
+	# Melee : pas a travers un bloc.
+	check(p._shot_blocked(Vector2(150.0, floor_top - 21.0)) == false, "rien entre le joueur et un point devant lui")
+	p.global_position = Vector2(196.0, floor_top - 21.0)
+	p.snap_camera()
+	await frames(3)
+	check(p._shot_blocked(Vector2(310.0, floor_top - 21.0)), "un bloc entre le joueur et sa cible : le coup ne passe pas")
+	main._return_to_hub()
+	await frames(4)
+
 func test_tutorial() -> void:
 	section("Tutoriel : touches bloquees, etapes, automate, retour au menu")
 	GameState.reset_for_new_adventure()
@@ -227,6 +289,10 @@ func test_tutorial() -> void:
 	var p: Node = get_tree().get_nodes_in_group("player")[0]
 	check(level.is_in_group("tutorial") and not main.menu_ui_layer.visible, "le tutoriel demarre a la place du menu")
 	check(p.locked_actions.has("jump") and p.locked_actions.has("power_primary") and p.locked_actions.has("dash"), "au debut : saut, attaque et dash bloques")
+	var hint_texts := []
+	for hint in level.hints:
+		hint_texts.append(" ".join(hint.keys))
+	check(not hint_texts.has("MAJ"), "le tutoriel ne parle pas du dash (pouvoir de gemme)")
 	p.global_position.x = 600.0
 	p.snap_camera()
 	await frames(4)
@@ -253,14 +319,11 @@ func test_tutorial() -> void:
 	p.global_position.x = 3040.0
 	p.snap_camera()
 	await wait(0.7)
-	check(not p.locked_actions.has("dash"), "sangliers qui chargent : le dash est debloque")
+	check(level.phase == 6 and p.locked_actions.has("dash"), "deux sangliers : aucun pouvoir de gemme n'est debloque")
 	for beast in level.wave:
 		beast.apply_hit(-1, true)
 	await frames(4)
-	check(level.phase == 6, "sans dash, l'etape n'est pas finie")
-	level.dash_done = true
-	await frames(3)
-	check(level.phase == 7, "apres un dash, on continue")
+	check(level.phase == 7, "les deux sangliers battus, on continue")
 	check(GameState.total_kills == kills_before, "les betes du tutoriel ne comptent pas dans la partie")
 	p.global_position.x = 4080.0
 	p.snap_camera()

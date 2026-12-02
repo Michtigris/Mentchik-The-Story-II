@@ -204,7 +204,7 @@ void fragment() {
 
 func setup(level_index: int, boss_gems: Dictionary) -> void:
 	gems = boss_gems
-	max_health = 20 + 4 * level_index
+	max_health = int(round((20 + 4 * level_index) * 0.9))
 	health = max_health
 	_build_abilities()
 

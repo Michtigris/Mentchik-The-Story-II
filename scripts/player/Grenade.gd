@@ -43,6 +43,9 @@ func _on_body_entered(body: Node) -> void:
 		return
 	if body == owner_player:
 		return
+	# Elle passe à travers les dalles (fixes, fissurées, à bascule) ; un bloc ou une caisse la fait sauter.
+	if not body.is_in_group("shot_blocker") and (body.is_in_group("platform") or body is AnimatableBody2D):
+		return
 	_explode()
 
 func _explode() -> void:

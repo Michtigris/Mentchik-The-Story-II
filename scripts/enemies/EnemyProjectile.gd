@@ -52,6 +52,12 @@ func _physics_process(delta: float) -> void:
 		queue_free()
 
 func _on_body_entered(body: Node) -> void:
+	if body.is_in_group("shot_blocker"):       # bloc du pont, caisse : le tir s'écrase
+		PixelFx.spawn(get_parent(), "puff", global_position)
+		queue_free()
+		return
+	if body.is_in_group("platform") or body is AnimatableBody2D:
+		return                                  # il traverse les dalles
 	if reflected_damage > 0:
 		if body.is_in_group("player"):
 			return

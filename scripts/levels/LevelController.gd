@@ -77,6 +77,7 @@ const FlameVent = preload("res://scripts/traps/FlameVent.gd")
 const FallingPlatform = preload("res://scripts/traps/FallingPlatform.gd")
 const TiltPlatform = preload("res://scripts/traps/TiltPlatform.gd")
 const LEVEL_LENGTH := 5000.0
+const PEDESTAL_DEPTH := 34.0      # de la ligne du sol au bord avant du tablier du pont
 const BG_PARALLAX_Y_OFFSET := -103.0
 ## Echelle des tuiles sol.png (plus grand que viewport/3).
 const GROUND_SPRITE_VIEWPORT_FRACTION := 0.44
@@ -271,10 +272,10 @@ func _build_fixed_level_layout() -> void:
 	# Plateformes au-dessus du joueur debout (tete ~ floor_top - 62), pas au niveau pieds/tete : Y plus petit = plus haut.
 	# Arène du boss : deux plateformes basses (un saut suffit) pour passer au-dessus de lui,
 	# et la haute, qu'on atteint depuis une basse.
-	_add_platform(Vector2(4550, floor_top - 150.0), 260.0)
-	_add_pedestal(4200.0, 190.0, 64.0, floor_top)
+	_add_platform(Vector2(4550, floor_top - 196.0), 260.0)
+	_add_pedestal(4200.0, 72.0, 64.0, floor_top)
 	_add_platform(Vector2(4790.0, floor_top - 112.0), 160.0)   # marche de droite : sol -> socle bas -> celle-ci -> dalle haute
-	_add_pedestal(4900.0, 190.0, 64.0, floor_top)
+	_add_pedestal(4900.0, 72.0, 64.0, floor_top)
 
 	_build_corridor(floor_top, randi())
 	_respawn_all_enemies()
@@ -332,6 +333,7 @@ func _add_pedestal(x: float, width: float, height: float, floor_top: float, soli
 	body.position = Vector2(x, floor_top - height)
 	body.add_to_group("platform")   # le boss passe à travers
 	if solid:
+		body.add_to_group("shot_blocker")   # les tirs s'écrasent dessus
 		var shape := RectangleShape2D.new()
 		shape.size = Vector2(width - 8.0, height + 10.0)      # du dessus jusqu'au sol
 		var collision := CollisionShape2D.new()
@@ -346,12 +348,12 @@ func _add_pedestal(x: float, width: float, height: float, floor_top: float, soli
 	visual.patch_margin_bottom = 8
 	visual.axis_stretch_horizontal = NinePatchRect.AXIS_STRETCH_MODE_TILE
 	visual.axis_stretch_vertical = NinePatchRect.AXIS_STRETCH_MODE_TILE
-	var full_height := height + 10.0 + 22.0          # du dessus jusqu'au tablier du pont, un peu en avant de la ligne du sol
+	var full_height := height + 10.0 + (PEDESTAL_DEPTH if solid else 22.0)   # un bloc plein descend jusqu'au bord avant du tablier
 	visual.size = Vector2(width, full_height) / px_scale
 	visual.scale = Vector2(px_scale, px_scale)
 	visual.position = Vector2(-width * 0.5, -10.0)
 	visual.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	visual.z_index = -3
+	visual.z_index = 2 if solid else -3      # le bloc barre tout le tablier : il passe devant les personnages
 	var danger := _danger_intensity()
 	visual.modulate = Color(lerpf(1.0, 1.2, danger), lerpf(1.0, 0.55, danger), lerpf(1.0, 0.55, danger), 1.0)
 	body.add_child(visual)
@@ -475,8 +477,8 @@ func _build_random_corridor(floor_top: float, seed_value: int) -> void:
 		last = kind
 		match kind:
 			"marche":      # un socle, une marche, la grande dalle haute
-				var top := floor_top - rng.randf_range(160.0, 190.0)
-				_add_pedestal(x + 70.0, 120.0, 64.0, floor_top)
+				var top := floor_top - rng.randf_range(200.0, 224.0)
+				_add_pedestal(x + 96.0, 64.0, 64.0, floor_top)
 				_add_platform(Vector2(x + 180.0, floor_top - 126.0), 100.0)
 				_add_platform(Vector2(x + 420.0, top), 320.0)
 				ground_slots.append(Vector2(x + 430.0, floor_top + 6.0))
@@ -490,7 +492,7 @@ func _build_random_corridor(floor_top: float, seed_value: int) -> void:
 				_add_falling_platform(Vector2(x + 400.0, floor_top - 64.0), 110.0)
 				ground_slots.append(Vector2(x + 500.0, floor_top + 6.0))
 			"bascule":     # la dalle qui bascule jette le joueur vers l'ennemi posté à son pied
-				_add_pedestal(x + 60.0, 110.0, 60.0, floor_top)
+				_add_pedestal(x + 84.0, 64.0, 60.0, floor_top)
 				_add_tilt_platform(Vector2(x + 150.0, floor_top - 122.0), 230.0, floor_top)
 				ground_slots.append(Vector2(x + 470.0, floor_top + 6.0))
 			"caisse":
@@ -499,15 +501,15 @@ func _build_random_corridor(floor_top: float, seed_value: int) -> void:
 					_add_flame_vent(x + 230.0, floor_top, rng.randf_range(0.0, 5.0))
 				ground_slots.append(Vector2(x + 300.0, floor_top + 6.0))
 			"escalier":    # deux dalles fissurées montent vers une dalle haute, une flamme en dessous
-				var top := floor_top - rng.randf_range(160.0, 180.0)
+				var top := floor_top - rng.randf_range(200.0, 218.0)
 				_add_falling_platform(Vector2(x + 80.0, floor_top - 64.0), 110.0)
-				_add_falling_platform(Vector2(x + 215.0, floor_top - 116.0), 110.0)
+				_add_falling_platform(Vector2(x + 215.0, floor_top - 126.0), 110.0)
 				_add_platform(Vector2(x + 420.0, top), 240.0)
 				_add_flame_vent(x + 300.0, floor_top, rng.randf_range(0.0, 5.0))
 				ground_slots.append(Vector2(x + 480.0, floor_top + 6.0))
 				high_slots.append(Vector2(x + 420.0, top - 44.0))
 			"socle":       # un large socle à franchir, une caisse derrière
-				_add_pedestal(x + 150.0, rng.randf_range(150.0, 200.0), 64.0, floor_top)
+				_add_pedestal(x + 150.0, rng.randf_range(60.0, 84.0), rng.randf_range(58.0, 72.0), floor_top)
 				_add_breakable_wall(Vector2(x + 330.0, floor_top - 16.0))
 				ground_slots.append(Vector2(x + 400.0, floor_top + 6.0))
 		x += float(widths[kind]) + rng.randf_range(30.0, 110.0)
@@ -545,6 +547,7 @@ func _add_boundary_wall(x_pos: float) -> void:
 
 func _add_breakable_wall(pos: Vector2) -> void:
 	var wall := breakable_wall_scene.instantiate()
+	wall.add_to_group("shot_blocker")
 	wall.position = pos
 	add_child(wall)
 

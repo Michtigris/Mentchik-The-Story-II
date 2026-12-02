@@ -557,6 +557,8 @@ func _attack_nearby_enemies() -> void:
 	attack_multiplier *= GameState.get_dev_damage_multiplier()
 	for body in interact_area.get_overlapping_bodies():
 		if body.has_method("apply_hit") and global_position.distance_to(body.global_position) <= attack_range:
+			if _shot_blocked(body.global_position):
+				continue                       # un bloc ou une caisse nous sépare
 			var killed := false
 			if power_manager.black_forced_one_heart():
 				killed = body.apply_hit(attack_power_id, true)
@@ -654,6 +656,20 @@ func apply_knockback(direction: float, force_x: float, force_y: float, duration:
 func apply_external_slow(amount: float, duration: float) -> void:
 	external_slow = clampf(amount, 0.0, 0.75)
 	external_slow_timer = duration
+
+## Vrai si un bloc du pont ou une caisse coupe la ligne entre le joueur et `target`.
+func _shot_blocked(target: Vector2) -> bool:
+	var query := PhysicsRayQueryParameters2D.create(global_position, target)
+	query.exclude = [get_rid()]
+	for _i in 4:
+		var hit := get_world_2d().direct_space_state.intersect_ray(query)
+		if hit.is_empty():
+			return false
+		var collider: Object = hit["collider"]
+		if collider is Node and (collider as Node).is_in_group("shot_blocker"):
+			return true
+		query.exclude = query.exclude + [hit["rid"]]
+	return false
 
 func _break_nearby_walls() -> void:
 	for body in interact_area.get_overlapping_bodies():

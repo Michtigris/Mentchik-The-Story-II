@@ -39,6 +39,9 @@ func _physics_process(world_delta: float) -> void:
 func _on_body_entered(body: Node) -> void:
 	if body == owner_player:
 		return
+	if body.is_in_group("shot_blocker"):
+		queue_free()
+		return
 	if not body.has_method("apply_hit"):
 		return
 	if hit_targets.has(body):

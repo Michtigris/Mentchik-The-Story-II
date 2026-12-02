@@ -19,7 +19,7 @@ const BOZ_FRAMES := [
 	"res://animation/BOZ/eyes14.webp"
 ]
 
-@export var health := 30
+@export var health := 27
 @export var move_speed := 190.0
 @export var stop_interval := 2.1
 @export var stop_duration := 0.55
@@ -61,7 +61,7 @@ var next_attack_is_laser := true
 var hit_flash_timer := 0.0
 # Interface commune des boss (barre de vie du niveau)
 var boss_name := "BOZ"
-var max_health := 30
+var max_health := 27
 var gems: Dictionary = {}
 var laser_warning_visual: ColorRect
 var laser_warmup_active := false

@@ -1,6 +1,6 @@
 extends Node2D
 ## Tutoriel : une prairie, avant toute l'histoire. On y apprend une touche à la fois.
-##   avancer (Q D) -> sauter (ESPACE) -> un sanglier (J) -> des rapaces (K) -> le dash (MAJ) -> l'automate.
+##   avancer (Q D) -> sauter (ESPACE) -> un sanglier (J) -> des rapaces (K) -> deux sangliers -> l'automate.
 ## Tant qu'une touche n'a pas été présentée, elle est bloquée. Les touches s'affichent sur le ciel.
 ## Quand le joueur se fait toucher, le temps ralentit de 95 % et un halo blanc explique l'erreur.
 ## On ne meurt pas ici ; si le joueur peine contre l'automate, celui-ci devient plus lent.
@@ -275,7 +275,7 @@ func _add_block(center: Vector2, size: Vector2) -> StaticBody2D:
 
 func _build_hints() -> void:
 	for data in [[380.0, ["Q", "D"], "avancer"], [900.0, ["ESPACE"], "sauter"], [1720.0, ["J"], "attaquer"],
-			[2520.0, ["K"], "onde : frappe large"], [3260.0, ["MAJ"], "dash"]]:
+			[2520.0, ["K"], "onde : frappe large"]]:
 		var hint := KeyHint.new()
 		hint.position = Vector2(data[0], FLOOR_TOP - 300.0)
 		hint.keys = data[1]
@@ -394,8 +394,10 @@ func _encounter(gate: float, beasts: Array, text: String, unlock: String, hint_i
 	for beast in beasts:
 		_spawn_beast(beast[0], beast[1], beast[2], beast[3])
 	await _explain(text, false)
-	_unlock(unlock)
-	hints[hint_index].reveal()
+	if unlock != "":
+		_unlock(unlock)
+	if hint_index >= 0:
+		hints[hint_index].reveal()
 	encounter_ready = true
 
 func _start_boss() -> void:
@@ -405,9 +407,8 @@ func _start_boss() -> void:
 	var camera: Camera2D = player.get_node("Camera2D")
 	camera.limit_left = int(ARENA_LEFT)
 	camera.limit_right = int(ARENA_RIGHT)
-	for action in ALL_LOCKS:
-		if action != "sandevistan":
-			_unlock(action)
+	for action in ["jump", "power_primary", "sword_throw"]:
+		_unlock(action)
 	await _explain("L'automate de l'artisan s'est emballé !\nIl est lent : regarde le sol avant chaque coup.", false)
 	boss.wake()
 	boss_bar.visible = true
@@ -470,15 +471,14 @@ func _physics_process(delta: float) -> void:
 		5:
 			if x > 3020.0:
 				phase = 6
-				dash_done = false
 				_encounter(3560.0, [["boar", 3420.0, 2, 170.0], ["boar", 3520.0, 2, 150.0]],
-					"MAJ : le dash.\nIl te fait passer à travers les ennemis.", "dash", 4)
+					"Deux sangliers qui chargent.\nJ de loin, K quand ils sont côte à côte.", "", -1)
 		7:
 			if x > 4060.0:
 				phase = 8
 				_start_boss()
 		2, 4, 6:
-			if encounter_ready and _wave_cleared() and (phase != 6 or dash_done):
+			if encounter_ready and _wave_cleared():
 				phase += 1
 				gate_x = INF
 	for i in hearts.size():

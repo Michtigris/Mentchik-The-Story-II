@@ -55,6 +55,10 @@ func _physics_process(world_delta: float) -> void:
 func _on_body_entered(body: Node) -> void:
 	if body == owner_player:
 		return
+	if body.is_in_group("shot_blocker"):       # bloc du pont, caisse : l'onde s'y brise
+		PixelFx.spawn(get_parent(), "spark", global_position, Color(0.7, 1.0, 0.8))
+		queue_free()
+		return
 	if not body.has_method("apply_hit"):
 		return
 	if hit_targets.has(body):
