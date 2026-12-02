@@ -150,6 +150,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 # ------------------------------------------------------------------ tutoriel
 var tutorial_prompt: CanvasLayer
+var tutorial_offered := false     # une seule proposition par lancement
 var iris_layer: CanvasLayer
 var iris_material: ShaderMaterial
 
@@ -174,7 +175,9 @@ func _offer_tutorial() -> void:
 		return
 	_show_tutorial_prompt()
 
-func _show_tutorial_prompt() -> void:
+## `on_no` : ce qui se passe si le joueur refuse (rien au lancement, la nouvelle aventure depuis le menu).
+func _show_tutorial_prompt(on_no: Callable = Callable()) -> void:
+	tutorial_offered = true
 	tutorial_prompt = CanvasLayer.new()
 	tutorial_prompt.layer = 70
 	add_child(tutorial_prompt)
@@ -214,7 +217,10 @@ func _show_tutorial_prompt() -> void:
 	yes.pressed.connect(func() -> void:
 		_close_tutorial_prompt()
 		_start_tutorial())
-	no.pressed.connect(_close_tutorial_prompt)
+	no.pressed.connect(func() -> void:
+		_close_tutorial_prompt()
+		if on_no.is_valid():
+			on_no.call())
 	yes.grab_focus()
 
 func _close_tutorial_prompt() -> void:
@@ -487,7 +493,11 @@ func _build_main_menu_buttons() -> void:
 	button_new_game.custom_minimum_size = Vector2(0, 52)
 	_style_menu_button(button_new_game)
 	button_new_game.pressed.connect(func() -> void:
-		_start_new_adventure()
+		# Tutoriel pas encore proposé depuis le lancement : on le propose avant de partir.
+		if not tutorial_offered and not OS.has_environment("MENTCHIK_TEST"):
+			_show_tutorial_prompt(_start_new_adventure)
+		else:
+			_start_new_adventure()
 	)
 	vbox.add_child(button_new_game)
 	menu_buttons.append(button_new_game)

@@ -177,108 +177,265 @@ def paste_bottom(scene, layer, x, base_y):
 
 
 def rosace_small(d, cx, cy, r, broken):
-    d.ellipse([cx - r - 1, cy - r - 1, cx + r + 1, cy + r + 1], fill=rgba((80, 70, 70)))
+    """Petite rose : remplage de pierre, deux couronnes de verres de couleur, cœur doré."""
+    d.ellipse([cx - r - 2, cy - r - 2, cx + r + 2, cy + r + 2], fill=(60, 52, 56, 255))
+    d.ellipse([cx - r - 1, cy - r - 1, cx + r + 1, cy + r + 1], fill=(124, 112, 104, 255))
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(8, 8, 14, 255) if broken else LEAD)
     if broken:
-        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(8, 8, 14, 255))
         return
-    for k in range(18):
-        a = k / 18 * math.tau
-        col = GEM_COLORS[k % 9]
-        d.point((cx + math.cos(a) * (r - 1), cy + math.sin(a) * (r - 1)), fill=rgba(col))
-        d.point((cx + math.cos(a) * (r - 3), cy + math.sin(a) * (r - 3)), fill=rgba(GEM_COLORS[(k + 4) % 9]))
-    d.point((cx, cy), fill=(255, 248, 210, 255))
+    for y in range(cy - r, cy + r + 1):
+        for x in range(cx - r, cx + r + 1):
+            dist = math.hypot(x - cx, y - cy)
+            if dist > r - 0.3:
+                continue
+            a = (math.atan2(y - cy, x - cx) + math.tau) % math.tau
+            if dist < 1.2:
+                col = (255, 244, 190)
+            elif dist < 2.2:
+                continue                                           # plomb
+            elif dist < r * 0.62:
+                col = GEM_COLORS[int(a / math.tau * 8) * 2 % 8]
+            elif dist < r * 0.62 + 0.9:
+                continue                                           # plomb
+            else:
+                k = int(a / math.tau * 12)
+                col = GEM_COLORS[(k * 5 + 1) % 8]
+            d.point((x, y), fill=rgba(col))
 
 
 def cathedral(P, ruined=False):
-    """Notre-Dame de Chartres, vue du sud : les deux flèches inégales de la façade ouest, la haute nef
-    au toit vert, ses arcs-boutants, le transept avec sa rose, l'abside arrondie."""
+    """Notre-Dame de Chartres, vue du sud-ouest : la façade aux trois portails entre ses deux flèches
+    inégales (la flamboyante, plus haute, à gauche), la longue nef au toit vert rythmée de contreforts
+    et d'arcs-boutants, le bras du transept avec sa rose et son porche, le chevet arrondi."""
     w, h = 152, 120
     img = Image.new("RGBA", (w, h), CLEAR)
     d = ImageDraw.Draw(img)
+    px = img.load()
     out = rgba(P["out"])
-    s = P["stone"]
-    cop = P["copper"]
+    s = [rgba(c) for c in P["stone"]]
+    cop = [rgba(c) for c in P["copper"]]
+    sl = [rgba(c) for c in P["slate"]]
     win = rgba(P["window"])
+    door = rgba(P["timber"])
     base = h - 1
-    n0, n1 = 56, 134                                             # la nef
-    # abside (chevet arrondi) et son toit conique
-    d.polygon([(n1, 70), (146, 78), (150, base), (n1, base)], fill=rgba(s[2]), outline=out)
-    d.polygon([(n1 - 2, 48), (148, 78), (n1, 70)], fill=rgba(cop[2]), outline=out)
-    for x in (138, 144):
-        d.rectangle([x, 86, x + 2, 104], fill=win)
-    # haut de la nef (fenêtres hautes) et grand toit vert pentu
-    d.rectangle([n0, 66, n1, 92], fill=rgba(s[1]), outline=out)
-    d.polygon([(n0, 66), (n0 + 4, 46), (n1 - 2, 46), (n1, 66)], fill=rgba(cop[1]), outline=out)
-    d.line([(n0 + 5, 47), (n1 - 3, 47)], fill=rgba(cop[0]))
-    for x in range(n0 + 6, n1, 5):
-        d.line([(x, 49), (x, 65)], fill=rgba(cop[2]))
-    d.line([(n0 + 4, 44), (n1 - 2, 44)], fill=out)                                        # crête de faîtage
-    for x in range(n0 + 6, n1 - 2, 6):
-        d.point((x, 43), fill=out)
-    # bas-côté : mur, toit en appentis
-    d.rectangle([n0, 92, n1, base], fill=rgba(s[0]), outline=out)
-    d.polygon([(n0, 92), (n0, 88), (n1, 88), (n1, 92)], fill=rgba(P["slate"][1]), outline=out)
-    # travées : fenêtres hautes en ogive, arcs-boutants, contreforts à pinacle
-    for k, x in enumerate(range(n0 + 4, n1 - 6, 12)):
-        d.rectangle([x + 5, 72, x + 8, 86], fill=win)
-        d.point((x + 6, 71), fill=win)
-        d.point((x + 6, 75), fill=win if ruined else rgba(GEM_COLORS[k % 9]))
-        d.point((x + 7, 80), fill=win if ruined else rgba(GEM_COLORS[(k + 4) % 9]))
-        d.rectangle([x + 5, 100, x + 8, 112], fill=win)
-        d.point((x + 6, 99), fill=win)
-        d.rectangle([x, 84, x + 2, base], fill=rgba(s[0]), outline=out)                   # contrefort
-        d.polygon([(x - 1, 84), (x + 1, 78), (x + 3, 84)], fill=rgba(s[1]), outline=out)  # pinacle
-        d.line([(x + 2, 86), (x + 5, 74)], fill=out)                                      # arc-boutant
-        d.line([(x + 2, 88), (x + 5, 77)], fill=rgba(s[2]))
-    # transept : pignon, rose, portail
-    t0, t1 = 92, 112
-    d.rectangle([t0, 62, t1, base], fill=rgba(s[0]), outline=out)
-    d.polygon([(t0 - 1, 62), ((t0 + t1) // 2, 42), (t1 + 1, 62)], fill=rgba(s[1]), outline=out)
-    d.rectangle([t1 - 3, 63, t1 - 1, base - 1], fill=rgba(s[2]))
-    rosace_small(d, (t0 + t1) // 2, 76, 5, ruined)
-    for x in (t0 + 3, t0 + 8, t0 + 13):
-        d.rectangle([x, 88, x + 2, 98], fill=win)
-    d.rectangle([t0 + 6, 106, t0 + 14, base], fill=win, outline=out)
-    d.pieslice([t0 + 6, 100, t0 + 14, 112], 180, 360, fill=win, outline=out)
-    # façade ouest, entre les deux tours
-    d.rectangle([24, 62, 40, base], fill=rgba(s[0]), outline=out)
-    d.polygon([(24, 62), (32, 50), (40, 62)], fill=rgba(s[1]), outline=out)
-    rosace_small(d, 32, 76, 6, ruined)
-    for x in (27, 31, 35):
-        d.line([(x, 88), (x, 94)], fill=rgba(s[3]))                                       # galerie des rois
-    for x in (25, 30, 35):
-        d.rectangle([x, 106, x + 4, base], fill=win)
-        d.point((x + 2, 105), fill=win)
-    # les deux tours : à gauche flèche simple, à droite flèche flamboyante plus haute
-    for x, top, apex, fancy in ((8, 48, 12, False), (40, 44, 0, True)):
-        d.rectangle([x, top, x + 16, base], fill=rgba(s[0]), outline=out)
-        d.rectangle([x + 12, top + 1, x + 15, base - 1], fill=rgba(s[2]))
-        for yy in (top + 6, top + 24):
-            for wx in (x + 3, x + 8):
-                d.rectangle([wx, yy, wx + 2, yy + 11], fill=win)
-                d.point((wx + 1, yy - 1), fill=win)
-        for yy in (top + 20, top + 40):
-            d.line([(x, yy), (x + 16, yy)], fill=rgba(s[2]))
-        d.rectangle([x + 5, base - 12, x + 10, base], fill=win)
-        d.polygon([(x + 1, top), (x + 8, apex), (x + 15, top)], fill=rgba(s[1]), outline=out)   # flèche
-        d.line([(x + 8, apex + 2), (x + 13, top - 1)], fill=rgba(s[3]))
-        for px_ in (x, x + 14):                                                           # clochetons d'angle
-            d.polygon([(px_ - 1, top), (px_ + 1, top - 8), (px_ + 3, top)], fill=rgba(s[0]), outline=out)
-        if fancy:
-            for yy in range(apex + 10, top - 2, 5):
-                d.point((x + 8, yy), fill=out)
-                d.point((x + 6, yy + 2), fill=rgba(s[3]))
+
+    def glass(x, y, k):
+        if not ruined:
+            px[x, y] = rgba(GEM_COLORS[k % 8])
+
+    def lancet(x, y0, y1, wd, k=0, lit=True):
+        """Baie en ogive : `wd` pixels de large, pointe en haut, quelques verres de couleur."""
+        d.rectangle([x, y0 + (1 if wd > 2 else 0), x + wd - 1, y1], fill=win)
+        if wd >= 3:
+            d.line([(x + 1, y0), (x + wd - 2, y0)], fill=win)
+        if lit:
+            glass(x, y0 + 2 + k % 2, k)
+            if y1 - y0 > 7:
+                glass(x + wd - 1, y0 + 6 - k % 2, k + 3)
+            if y1 - y0 > 11:
+                glass(x + (wd - 1) // 2, y1 - 2, k + 5)
+
+    def shade(x0, y0, x1, y1, amount=0.8):
+        """Ombre portée : assombrit ce qui est déjà dessiné."""
+        for y in range(y0, y1 + 1):
+            for x in range(x0, x1 + 1):
+                r, g, b, a = px[x, y]
+                if a and (r, g, b, a) != out:
+                    px[x, y] = (int(r * amount), int(g * amount), int(b * (amount + 0.06)), a)
+
+    def spire(cx, top, apex, half, fancy):
+        """Flèche octogonale : trois pans (clair, moyen, ombre), écailles, croix au sommet."""
+        for y in range(apex, top + 1):
+            t = (y - apex) / float(top - apex)
+            hw = int(round(half * t))
+            for x in range(cx - hw, cx + hw + 1):
+                rel = (x - cx) / float(max(1, hw))
+                px[x, y] = s[0] if rel < -0.34 else (s[1] if rel < 0.4 else s[2])
+            px[cx - hw, y] = out
+            px[cx + hw, y] = out
+            if hw >= 2 and (y - apex) % 3 == 0:                    # écailles
+                for x in range(cx - hw + 1 + (y // 3) % 2, cx + hw, 2):
+                    px[x, y] = s[2] if x <= cx else s[3]
+            if fancy and hw >= 1 and (y - apex) % 4 == 2:          # crochets de la flèche flamboyante
+                px[cx - hw - 1, y] = out
+                px[cx + hw + 1, y] = out
+        if fancy:                                                  # lucarnes ajourées
+            for yy in range(top - 6, apex + 12, -9):
+                d.line([(cx, yy), (cx, yy + 3)], fill=win)
+        for yy in range(apex - 4, apex):
+            px[cx, yy] = out
+        px[cx - 1, apex - 3] = out
+        px[cx + 1, apex - 3] = out
+
+    def tower(x0, wd, top, apex, fancy, seed):
+        x1 = x0 + wd - 1
+        cx = x0 + wd // 2
+        d.rectangle([x0, top, x1, base], fill=s[0], outline=out)
+        d.rectangle([x1 - 4, top + 1, x1 - 1, base - 1], fill=s[2])            # face à l'ombre
+        d.line([(x0 + 2, top + 1), (x0 + 2, base - 1)], fill=s[1])             # contreforts d'angle
+        d.line([(x1 - 5, top + 1), (x1 - 5, base - 1)], fill=s[3])
+        for yy in (top + 26, top + 48, base - 20):                             # bandeaux
+            d.line([(x0 + 1, yy), (x1 - 1, yy)], fill=s[3])
+            d.line([(x0 + 1, yy + 1), (x1 - 5, yy + 1)], fill=s[1])
+        for bx in (x0 + 4, x0 + 9):                                            # beffroi : baies à abat-sons
+            lancet(bx, top + 5, top + 23, 3, lit=False)
+            for yy in range(top + 9, top + 23, 3):
+                d.line([(bx, yy), (bx + 2, yy)], fill=s[3])
+        for k, bx in enumerate((x0 + 4, x0 + 9)):                              # étage des fenêtres
+            lancet(bx, top + 30, top + 45, 3, seed + k)
+            if top + 52 < base - 26:
+                lancet(bx, top + 52, base - 23, 3, seed + 2 + k)
+        lancet(cx - 2, base - 15, base - 4, 4, seed + 6)
+        # corniche, tambour octogonal, clochetons, flèche
+        d.rectangle([x0 - 1, top - 1, x1 + 1, top], fill=s[1], outline=out)
+        drum_top = top - (11 if fancy else 7)
+        d.rectangle([x0 + 3, drum_top, x1 - 3, top - 2], fill=s[0], outline=out)
+        d.rectangle([x1 - 6, drum_top + 1, x1 - 4, top - 2], fill=s[2])
+        for bx in ((cx - 3, cx + 1) if fancy else (cx - 1,)):
+            d.rectangle([bx, drum_top + 3, bx + (1 if fancy else 2), top - 3], fill=win)
+        for ex in (x0, x1 - 2):                                                # clochetons d'angle
+            tip = drum_top - (5 if fancy else 2)
+            d.polygon([(ex, top - 2), (ex + 1, tip), (ex + 2, top - 2)], fill=s[0], outline=out)
+            px[ex + 1, tip - 1] = out
+        if fancy:                                                              # gâbles ajourés du tambour
+            for gx in (cx - 5, cx + 1):
+                d.polygon([(gx, drum_top), (gx + 2, drum_top - 5), (gx + 4, drum_top)], fill=s[1], outline=out)
+        spire(cx, drum_top, apex, (wd - 7) // 2, fancy)
+
+    # ------------------------------------------------------------------ nef
+    n0, n1 = 62, 138
+    ridge, eave, aisle = 50, 70, 94
+    d.rectangle([n0, eave, n1, aisle], fill=s[1], outline=out)                 # mur des fenêtres hautes
+    d.rectangle([n0, aisle + 2, n1, base], fill=s[0], outline=out)             # bas-côté
+    d.rectangle([n0, aisle - 2, n1 + 1, aisle + 2], fill=sl[1], outline=out)   # son toit en appentis
+    d.line([(n0 + 1, aisle - 1), (n1, aisle - 1)], fill=sl[0])
+    d.line([(n0 + 1, base - 3), (n1 - 1, base - 3)], fill=s[1])                # soubassement
+    d.line([(n0 + 1, base - 1), (n1 - 1, base - 1)], fill=s[2])
+    # grand toit de cuivre vert
+    d.polygon([(n0, eave), (n0, ridge), (n1 - 4, ridge), (n1, eave)], fill=cop[1], outline=out)
+    for y in range(ridge + 1, ridge + 4):
+        d.line([(n0 + 1, y), (n1 - 5 + (y - ridge) // 2, y)], fill=cop[0])
+    for x in range(n0 + 3, n1 - 2, 4):                                         # joints debout
+        d.line([(x, ridge + 2), (x, eave - 1)], fill=cop[2])
+    d.line([(n0 + 1, eave - 1), (n1 - 1, eave - 1)], fill=cop[2])
+    d.line([(n0, ridge - 1), (n1 - 4, ridge - 1)], fill=out)                   # crête de faîtage
+    for x in range(n0 + 4, n1 - 4, 5):
+        px[x, ridge - 2] = out
+    d.line([(n0, eave), (n1, eave)], fill=out)
+    d.line([(n0 + 1, eave + 1), (n1 - 1, eave + 1)], fill=s[0])                # corniche
+    # travées : fenêtres hautes (deux lancettes sous un oculus), fenêtre du bas-côté,
+    # culée à pinacle et ses deux arcs-boutants
+    for k, xb in enumerate(range(n0 + 4, n1 - 8, 12)):
+        wx = xb + 5
+        lancet(wx, 78, 90, 2, k)
+        lancet(wx + 3, 78, 90, 2, k + 4)
+        d.rectangle([wx + 1, 73, wx + 3, 76], fill=win)
+        glass(wx + 2, 74, k + 2)
+        glass(wx + 2, 75, k + 6)
+        lancet(wx, 101, 113, 5, k + 1)
+        d.line([(wx + 2, 103), (wx + 2, 113)], fill=s[2])                      # meneau
+        d.line([(wx - 1, 114), (wx + 5, 114)], fill=s[2])                      # appui
+        for ya, yb in ((86, 76), (92, 82)):                                    # arcs-boutants
+            d.line([(xb + 2, ya), (xb + 5, yb)], fill=s[3])
+            d.line([(xb + 2, ya + 1), (xb + 5, yb + 1)], fill=s[0])
+        d.rectangle([xb, 84, xb + 2, base], fill=s[0])                         # culée
+        d.line([(xb + 2, 84), (xb + 2, base)], fill=s[3])
+        d.line([(xb - 1, 84), (xb - 1, base)], fill=out)
+        d.rectangle([xb - 1, 106, xb + 3, base], fill=s[0], outline=out)       # son empattement
+        d.line([(xb + 2, 107), (xb + 2, base - 1)], fill=s[2])
+        d.line([(xb - 1, 84), (xb + 3, 84)], fill=out)
+        d.polygon([(xb, 83), (xb + 1, 78), (xb + 2, 83)], fill=s[1], outline=out)   # pinacle
+        px[xb + 1, 77] = out
+    shade(n0 + 1, eave + 1, n0 + 5, base - 1)                                  # ombre de la tour
+    # ------------------------------------------------------------------ chevet arrondi
+    d.polygon([(n1 - 4, ridge), (n1, ridge + 2), (148, eave), (n1, eave)], fill=cop[2], outline=out)
+    d.rectangle([n1, eave, 146, aisle], fill=s[2], outline=out)
+    d.line([(n1 + 1, eave + 1), (n1 + 1, aisle - 1)], fill=s[1])
+    d.line([(145, eave + 1), (145, aisle - 1)], fill=s[3])
+    lancet(n1 + 3, 76, 90, 2, 3)
+    d.polygon([(n1, aisle - 2), (150, aisle + 2), (150, base), (n1, base)], fill=s[2], outline=out)
+    d.polygon([(n1, aisle - 3), (151, aisle + 2), (n1, aisle + 2)], fill=sl[2], outline=out)
+    d.line([(n1 + 1, aisle + 3), (n1 + 1, base - 1)], fill=s[1])
+    d.rectangle([148, aisle + 3, 149, base - 1], fill=s[3])
+    lancet(n1 + 3, 102, 113, 3, 5)
+    lancet(n1 + 8, 102, 113, 2, 7)
+    d.rectangle([n1 + 6, 100, n1 + 6, base], fill=s[1])
+    # ------------------------------------------------------------------ bras sud du transept
+    t0, t1 = 98, 122
+    tc = (t0 + t1) // 2
+    d.rectangle([t0, 62, t1, base], fill=s[0], outline=out)
+    d.rectangle([t1 - 3, 63, t1 - 1, base - 1], fill=s[2])
+    d.polygon([(t0 - 1, 62), (tc, 44), (t1 + 1, 62)], fill=s[1], outline=out)  # pignon
+    d.line([(tc + 1, 47), (t1 - 1, 61)], fill=s[2])
+    d.rectangle([tc - 1, 53, tc + 1, 58], fill=win)
+    px[tc, 52] = win
+    for yy in range(41, 44):                                                   # croix du pignon
+        px[tc, yy] = out
+    px[tc - 1, 42] = out
+    px[tc + 1, 42] = out
+    for ex in (t0, t1 - 2):                                                    # tourelles d'angle
+        d.rectangle([ex, 54, ex + 2, 62], fill=s[0], outline=out)
+        d.polygon([(ex, 54), (ex + 1, 48), (ex + 2, 54)], fill=s[1], outline=out)
+    d.line([(t0 + 1, 63), (t1 - 4, 63)], fill=s[1])
+    rosace_small(d, tc, 74, 6, ruined)
+    for k, lx in enumerate(range(t0 + 4, t1 - 4, 4)):                          # cinq lancettes sous la rose
+        lancet(lx, 85, 95, 2, k * 2)
+    d.line([(t0 + 1, 97), (t1 - 1, 97)], fill=s[3])
+    d.line([(t0 + 1, 98), (t1 - 4, 98)], fill=s[1])
+    # porche : trois portails sous gâbles, un perron
+    for gx, half, top in ((t0 + 5, 3, 104), (tc, 4, 101), (t1 - 5, 3, 104)):
+        d.polygon([(gx - half - 1, top + 5), (gx, top - 3), (gx + half + 1, top + 5)], fill=s[1], outline=out)
+        d.rectangle([gx - half + 1, top + 5, gx + half - 1, base - 2], fill=door)
+        d.line([(gx - half + 2, top + 4), (gx + half - 2, top + 4)], fill=door)
+        d.line([(gx, top + 6), (gx, base - 2)], fill=out)
+        d.line([(gx - half, top + 5), (gx - half, base - 2)], fill=out)
+        d.line([(gx + half, top + 5), (gx + half, base - 2)], fill=out)
+    d.rectangle([t0 - 2, base - 1, t1 + 2, base], fill=s[1], outline=out)
+    d.line([(t0 - 1, base - 2), (t1 + 1, base - 2)], fill=s[0])
+    shade(t1 + 1, eave + 1, t1 + 4, base - 2)                                  # ombre du transept
+    # ------------------------------------------------------------------ façade ouest
+    f0, f1, fc = 24, 46, 35
+    d.rectangle([f0, 58, f1, base], fill=s[0], outline=out)
+    d.polygon([(f0, 58), (fc, 45), (f1, 58)], fill=s[1], outline=out)          # pignon
+    d.rectangle([fc - 1, 50, fc + 1, 55], fill=win)
+    px[fc, 49] = win
+    for x in range(f0 + 2, f1 - 1, 2):                                         # galerie des rois
+        d.line([(x, 60), (x, 63)], fill=s[3])
+    d.line([(f0 + 1, 59), (f1 - 1, 59)], fill=s[2])
+    d.line([(f0 + 1, 64), (f1 - 1, 64)], fill=s[2])
+    rosace_small(d, fc, 74, 7, ruined)
+    d.line([(f0 + 1, 84), (f1 - 1, 84)], fill=s[2])
+    for k, lx in enumerate((fc - 8, fc - 2, fc + 5)):                          # trois lancettes
+        lancet(lx, 87, 98, 4 if k == 1 else 3, k * 3)
+    d.line([(f0 + 1, 100), (f1 - 1, 100)], fill=s[3])
+    d.line([(f0 + 1, 101), (f1 - 1, 101)], fill=s[1])
+    for gx, half, top in ((fc - 7, 2, 108), (fc, 3, 105), (fc + 7, 2, 108)):   # portail royal
+        d.rectangle([gx - half - 1, top, gx + half + 1, base - 1], fill=s[2])
+        d.line([(gx - half, top - 1), (gx + half, top - 1)], fill=s[2])
+        d.rectangle([gx - half, top + 1, gx + half, base - 1], fill=door)
+        d.line([(gx - half + 1, top), (gx + half - 1, top)], fill=s[0])        # tympan
+        d.line([(gx, top + 3), (gx, base - 1)], fill=out)
+    d.line([(f0 + 1, base - 1), (f1 - 1, base - 1)], fill=s[1])
+    # les deux tours : la flèche flamboyante (nord) à gauche, la flèche romane (sud) à droite
+    tower(6, 19, 44, 5, True, 1)
+    tower(46, 19, 48, 16, False, 5)
+    shade(f0 + 1, 59, f0 + 3, base - 1)                                        # ombre de la tour de gauche
+    # grain de la pierre : quelques assises marquées
+    rnd = random.Random(5)
+    for _ in range(420):
+        x, y = rnd.randint(1, w - 4), rnd.randint(40, base - 2)
+        if px[x, y] == s[0] and px[x + 1, y] == s[0] and px[x + 2, y] == s[0]:
+            px[x, y] = s[1]
+            px[x + 1, y] = s[1]
     if ruined:
-        px = img.load()
-        rnd = random.Random(8)
-        for _ in range(260):                                     # la flèche de gauche est brisée
-            x, y = int(16 + rnd.gauss(0, 5)), int(18 + rnd.gauss(0, 7))
-            if 0 <= x < w and 0 <= y < 34:
+        for _ in range(300):                                     # la flèche de gauche est brisée
+            x, y = int(15 + rnd.gauss(0, 5)), int(16 + rnd.gauss(0, 8))
+            if 0 <= x < w and 0 <= y < 32:
                 px[x, y] = CLEAR
-        for cx_ in (74, 120):                                    # le toit est crevé
+        for cx_ in (78, 130):                                    # le toit est crevé
             for _ in range(160):
-                x, y = int(cx_ + rnd.gauss(0, 6)), int(55 + rnd.gauss(0, 4))
-                if 0 <= x < w and 47 <= y < 66:
+                x, y = int(cx_ + rnd.gauss(0, 5)), int(60 + rnd.gauss(0, 4))
+                if n0 < x < n1 and ridge + 1 <= y < eave:
                     px[x, y] = (10, 10, 18, 255)
     return img
 
@@ -445,9 +602,27 @@ def cathedral_close(ruined):
         d.line([(97, y), (223, y)], fill=rgba(s[1]))
         for x in range(100 + (y // 12 % 2) * 9, 224, 18):
             d.line([(x, y), (x, y + 11)], fill=rgba(s[1]))
+    d.polygon([(160, 50), (218, 96), (160, 96)], fill=rgba(s[2]))                 # pan du pignon à l'ombre
+    d.polygon([(96, 96), (160, 44), (224, 96)], outline=out)
+    d.line([(104, 93), (160, 49), (216, 93)], fill=rgba(s[0]))                     # rampant mouluré
+    for x in range(116, 204, 8):                                                   # galerie des rois
+        d.rectangle([x, 85, x + 4, 94], fill=rgba(s[3]), outline=out)
+        d.point((x + 2, 84), fill=out)
+        d.line([(x + 2, 88), (x + 2, 93)], fill=rgba(s[0]))
+        d.point((x + 2, 87), fill=rgba(P["lit"] if not ruined else s[1]))
+    d.rectangle([155, 60, 165, 78], fill=rgba(s[3]), outline=out)                  # niche et sa statue
+    d.polygon([(154, 60), (160, 53), (166, 60)], fill=rgba(s[0]), outline=out)
+    d.rectangle([158, 66, 162, 77], fill=rgba(s[0]))
+    d.rectangle([159, 63, 161, 65], fill=rgba(s[0]))
+    d.line([(96, 96), (224, 96)], fill=out)
+    d.line([(97, 98), (223, 98)], fill=rgba(s[2]))                                 # corniche
+    for r_, col in ((31, out), (30, s[0]), (28, s[2]), (27, out)):                 # moulures autour de la rose
+        d.ellipse([160 - r_, 123 - r_, 160 + r_, 123 + r_], fill=col if col == out else rgba(col))
     d.ellipse([133, 96, 187, 150], fill=rgba(s[3]), outline=out)   # logement du vitrail (le vitrail est un sprite)
     for x in (112, 148, 184):                                     # lancettes
         d.rectangle([x, 162, x + 24, 180], fill=rgba(P["window"]), outline=out)
+        d.pieslice([x, 150, x + 24, 174], 180, 360, fill=rgba(P["window"]), outline=out)
+        d.line([(x + 1, 162), (x + 23, 162)], fill=rgba(P["window"]))
         if not ruined:
             for k in range(3):
                 d.rectangle([x + 3 + k * 7, 165, x + 7 + k * 7, 179], fill=rgba(GEM_COLORS[(x + k) % 9]))
@@ -456,11 +631,21 @@ def cathedral_close(ruined):
         d.rectangle([x, 0, x + 40, 180], fill=rgba(s[0]), outline=out)
         d.rectangle([x + 32, 0, x + 40, 180], fill=rgba(s[2]))
         d.line([(x + 40, 0), (x + 40, 180)], fill=out)
-        for y in (14, 62, 118):
-            d.rectangle([x + 10, y, x + 18, y + 34], fill=rgba(P["window"]), outline=out)
-            d.pieslice([x + 10, y - 8, x + 18, y + 8], 180, 360, fill=rgba(P["window"]), outline=out)
         for y in range(8, 180, 12):
             d.line([(x + 1, y), (x + 31, y)], fill=rgba(s[1]))
+        d.rectangle([x + 1, 0, x + 5, 180], fill=rgba(s[0]))                       # contreforts d'angle
+        d.line([(x + 6, 0), (x + 6, 180)], fill=rgba(s[2]))
+        d.rectangle([x + 26, 0, x + 31, 180], fill=rgba(s[1]))
+        d.line([(x + 25, 0), (x + 25, 180)], fill=rgba(s[2]))
+        for y in (52, 108, 164):                                                   # bandeaux
+            d.rectangle([x + 1, y, x + 39, y + 3], fill=rgba(s[1]), outline=out)
+            d.line([(x + 2, y + 1), (x + 31, y + 1)], fill=rgba(s[0]))
+        for y in (14, 68, 124):
+            for wx in (x + 9, x + 17):
+                d.rectangle([wx, y, wx + 5, y + 32], fill=rgba(P["window"]), outline=out)
+                d.pieslice([wx, y - 6, wx + 5, y + 6], 180, 360, fill=rgba(P["window"]), outline=out)
+                for ly in range(y + 4, y + 32, 5):                                 # abat-sons
+                    d.line([(wx + 1, ly), (wx + 4, ly)], fill=rgba(s[3]))
     d.line([(160, 30), (160, 44)], fill=out, width=2)              # croix du pignon
     d.line([(155, 35), (165, 35)], fill=out, width=2)
     fd = ImageDraw.Draw(final)

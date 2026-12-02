@@ -58,6 +58,7 @@ func _ready() -> void:
 	await test_boss_with_all_gems()
 	await test_level_recap()
 	await test_traps()
+	await test_random_corridor()
 	await test_tutorial()
 	GameState.reset_for_new_adventure()
 	print("")
@@ -158,6 +159,63 @@ func test_traps() -> void:
 	await wait(3.2)
 	check(tilt.state == tilt.State.IDLE and is_zero_approx(tilt.rotation), "la dalle se remet en place")
 	GameState.dev_infinite_health = false
+
+func _corridor_signature(level: Node) -> String:
+	var parts := []
+	for node in level.corridor_nodes:
+		if is_instance_valid(node) and not node.is_queued_for_deletion() and node is Node2D:
+			parts.append("%d:%d" % [int(node.position.x), int(node.position.y)])
+	return ",".join(parts)
+
+func test_random_corridor() -> void:
+	section("Couloir tire au sort a chaque mort")
+	GameState.reset_for_new_adventure()
+	GameState.dev_infinite_health = false
+	main._start_level("niveau_1")
+	await frames(8)
+	var level: Node = main.current_level
+	var p: Node = get_tree().get_nodes_in_group("player")[0]
+	check(not level.procedural, "pendant les tests, le couloir d'origine reste fixe")
+	level.procedural = true
+	level._rebuild_corridor(11)
+	await frames(3)
+	var first: String = _corridor_signature(level)
+	var count_a: int = level.corridor_nodes.size()
+	check(count_a >= 8, "le couloir tire au sort pose des elements (%d)" % count_a)
+	var inside := true
+	for node in level.corridor_nodes:
+		if node is Node2D and (node.position.x < 300.0 or node.position.x > level.ARENA_LEFT):
+			inside = false
+	check(inside, "tout le couloir tient entre le depart et l'arene")
+	var ground_ok := true
+	var corridor_enemies := 0
+	for def in level.enemy_spawn_defs:
+		if def["pos"].x < level.ARENA_LEFT:
+			corridor_enemies += 1
+			if def["pos"].x < 520.0:
+				ground_ok = false
+	check(corridor_enemies >= 5, "au moins cinq ennemis dans le couloir (%d)" % corridor_enemies)
+	check(ground_ok, "aucun ennemi colle au point de depart")
+	level._rebuild_corridor(11)
+	await frames(3)
+	check(_corridor_signature(level) == first, "meme graine, meme couloir")
+	level._rebuild_corridor(12)
+	await frames(3)
+	check(_corridor_signature(level) != first, "autre graine, autre couloir")
+	var before: String = _corridor_signature(level)
+	var children_before: int = level.get_child_count()
+	p.take_damage(99, p.global_position.x - 10.0)
+	await wait(2.5)
+	await frames(4)
+	check(_corridor_signature(level) != before, "apres une mort, le couloir a change")
+	check(absi(level.get_child_count() - children_before) < 40, "l'ancien couloir est bien libere (%d -> %d)" % [children_before, level.get_child_count()])
+	var alive := 0
+	for enemy in get_tree().get_nodes_in_group("enemy"):
+		if enemy.get_parent() == level:
+			alive += 1
+	check(alive >= 6, "les ennemis sont revenus dans le nouveau couloir (%d)" % alive)
+	main._return_to_hub()
+	await frames(4)
 
 func test_tutorial() -> void:
 	section("Tutoriel : touches bloquees, etapes, automate, retour au menu")

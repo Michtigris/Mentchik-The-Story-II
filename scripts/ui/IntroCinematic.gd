@@ -24,7 +24,7 @@ const UIThemeBuilder = preload("res://scripts/ui/UITheme.gd")
 
 const SCREEN := Vector2(1280, 720)
 const ART := 4.0                          # les décors (img/intro, 320 px de large) sont affichés x4
-const CITY_ROSE := Vector2(472, 332)      # le vitrail, dans la vue d'ensemble
+const CITY_ROSE := Vector2(484, 324)      # le vitrail, dans la vue d'ensemble
 const CLOSE_ROSE := Vector2(640, 732)     # le vitrail, dans le gros plan de la cathédrale
 const CLOSE_ROOF := Vector2(712, 410)     # le faîte du toit, dans le gros plan
 const BRIDGE_Y := 580.0                   # le tablier du pont, dans la vue d'ensemble
@@ -46,8 +46,8 @@ var gems: Array = []                      # éclats de vitrail qui restent à l'
 var walkers: Array = []                   # gargouilles qui marchent dans la ville
 var plates: Array = []                    # cartons plein écran en cours
 # Où les gargouilles se posent dans la vue d'ensemble : toits, puis rues (aller-retour).
-const PERCHES := [Vector2(132, 410), Vector2(40, 418), Vector2(1120, 414), Vector2(1228, 420), Vector2(640, 204), Vector2(760, 204),
-	Vector2(850, 204), Vector2(176, 556), Vector2(1068, 556), Vector2(1216, 552), Vector2(300, 520), Vector2(1010, 524)]
+const PERCHES := [Vector2(132, 410), Vector2(40, 418), Vector2(1120, 414), Vector2(1228, 420), Vector2(640, 228), Vector2(720, 228),
+	Vector2(860, 228), Vector2(176, 556), Vector2(1068, 556), Vector2(1216, 552), Vector2(300, 520), Vector2(1010, 524)]
 const STREETS := [[Vector2(430, 580), Vector2(850, 580)], [Vector2(40, 612), Vector2(370, 598)], [Vector2(910, 598), Vector2(1240, 612)]]
 var flash: ColorRect
 var fade: ColorRect

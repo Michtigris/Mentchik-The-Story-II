@@ -100,6 +100,10 @@ var vignette_bottom: ColorRect
 var vignette_left: ColorRect
 var vignette_right: ColorRect
 var bridge_nodes: Array[CanvasItem] = []
+## Le couloir avant l'arène est retiré au sort à chaque mort (fixe pendant les tests automatiques).
+var procedural := not OS.has_environment("MENTCHIK_TEST")
+var corridor_nodes: Array[Node] = []     # tout ce que le couloir a posé : à libérer avant de le refaire
+var corridor_seed := 0
 var enemy_upgrade_stacks := {
 	"health": 0,
 	"move_speed": 0,
@@ -265,10 +269,6 @@ func _build_fixed_level_layout() -> void:
 	_add_boundary_wall(-100.0)
 	_add_boundary_wall(LEVEL_LENGTH + 160.0)
 	# Plateformes au-dessus du joueur debout (tete ~ floor_top - 62), pas au niveau pieds/tete : Y plus petit = plus haut.
-	_add_platform(Vector2(420, 392), 320.0)
-	_add_platform(Vector2(1350, 376), 320.0)
-	_add_platform(Vector2(2450, 400), 320.0)
-	_add_platform(Vector2(3500, 382), 320.0)
 	# Arène du boss : deux plateformes basses (un saut suffit) pour passer au-dessus de lui,
 	# et la haute, qu'on atteint depuis une basse.
 	_add_platform(Vector2(4550, floor_top - 150.0), 260.0)
@@ -276,16 +276,7 @@ func _build_fixed_level_layout() -> void:
 	_add_platform(Vector2(4790.0, floor_top - 112.0), 160.0)   # marche de droite : sol -> socle bas -> celle-ci -> dalle haute
 	_add_pedestal(4900.0, 190.0, 64.0, floor_top)
 
-	_add_breakable_wall(Vector2(700, floor_top - 16.0))  # caisse un peu en avant de la ligne du sol
-	_add_breakable_wall(Vector2(2800, floor_top - 16.0))  # caisse un peu en avant de la ligne du sol
-	_build_traps_and_steps(floor_top)
-
-	_register_enemy_spawn(shadow_enemy_scene, Vector2(560, floor_top + 6.0))
-	_register_enemy_spawn(shadow_enemy_scene, Vector2(1520, floor_top + 6.0))
-	_register_enemy_spawn(ranged_enemy_scene, Vector2(2320, floor_top + 6.0))
-	_register_enemy_spawn(ranged_kiter_scene, Vector2(3720, floor_top + 6.0))
-	_register_enemy_spawn(jumper_enemy_scene, Vector2(4420, floor_top + 6.0))
-	_add_progressive_enemy_spawns(floor_top)
+	_build_corridor(floor_top, randi())
 	_respawn_all_enemies()
 
 	if level_index >= GameState.MAX_LEVEL:
@@ -424,6 +415,124 @@ func _build_traps_and_steps(floor_top: float) -> void:
 	_add_breakable_wall(Vector2(1450.0, floor_top - 16.0))
 	_add_breakable_wall(Vector2(3560.0, floor_top - 16.0))
 
+## Le couloir entre le départ et l'arène : ennemis, pièges, dalles. Tiré au sort (`seed_value`) quand
+## `procedural` est vrai, sinon le tracé fixe d'origine. Tout ce qu'il pose est noté dans `corridor_nodes`.
+func _build_corridor(floor_top: float, seed_value: int) -> void:
+	corridor_seed = seed_value
+	enemy_spawn_defs.clear()
+	var first := get_child_count()
+	if procedural:
+		_register_enemy_spawn(jumper_enemy_scene, Vector2(4420, floor_top + 6.0))      # l'arène garde ses gardes
+		if level_index >= 4:
+			_register_enemy_spawn(ranged_enemy_scene, Vector2(4100, floor_top + 6.0))
+		if level_index >= 5:
+			_register_enemy_spawn(shadow_enemy_scene, Vector2(4700, floor_top + 6.0))
+		_build_random_corridor(floor_top, seed_value)
+	else:
+		_add_platform(Vector2(420, 392), 320.0)
+		_add_platform(Vector2(1350, 376), 320.0)
+		_add_platform(Vector2(2450, 400), 320.0)
+		_add_platform(Vector2(3500, 382), 320.0)
+		_add_breakable_wall(Vector2(700, floor_top - 16.0))  # caisse un peu en avant de la ligne du sol
+		_add_breakable_wall(Vector2(2800, floor_top - 16.0))  # caisse un peu en avant de la ligne du sol
+		_build_traps_and_steps(floor_top)
+		_register_enemy_spawn(shadow_enemy_scene, Vector2(560, floor_top + 6.0))
+		_register_enemy_spawn(shadow_enemy_scene, Vector2(1520, floor_top + 6.0))
+		_register_enemy_spawn(ranged_enemy_scene, Vector2(2320, floor_top + 6.0))
+		_register_enemy_spawn(ranged_kiter_scene, Vector2(3720, floor_top + 6.0))
+		_register_enemy_spawn(jumper_enemy_scene, Vector2(4420, floor_top + 6.0))
+		_add_progressive_enemy_spawns(floor_top)
+	corridor_nodes.clear()
+	for i in range(first, get_child_count()):
+		corridor_nodes.append(get_child(i))
+
+## Efface le couloir et en tire un nouveau (à chaque mort).
+func _rebuild_corridor(seed_value: int) -> void:
+	for node in corridor_nodes:
+		if is_instance_valid(node):
+			bridge_nodes = bridge_nodes.filter(func(v: CanvasItem) -> bool: return is_instance_valid(v) and not node.is_ancestor_of(v))
+			node.queue_free()
+	corridor_nodes.clear()
+	_build_corridor(float($Ground.global_position.y) - 40.0, seed_value)
+
+## Couloir tiré au sort : des tronçons mis bout à bout (jamais deux fois le même de suite), puis les
+## ennemis répartis sur les emplacements que ces tronçons proposent. Plus le niveau est haut, plus il y en a.
+func _build_random_corridor(floor_top: float, seed_value: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var ground_slots: Array[Vector2] = []
+	var high_slots: Array[Vector2] = []
+	var kinds := ["marche", "feu", "bascule", "caisse", "escalier", "socle"]
+	var widths := {"marche": 600.0, "feu": 520.0, "bascule": 560.0, "caisse": 360.0, "escalier": 580.0, "socle": 430.0}
+	var x := 330.0 + rng.randf_range(0.0, 60.0)
+	var last := ""
+	var corridor_end := ARENA_LEFT - 60.0
+	while true:
+		var options: Array = kinds.filter(func(k: String) -> bool: return k != last and x + float(widths[k]) <= corridor_end)
+		if options.is_empty():
+			break
+		var kind: String = options[rng.randi_range(0, options.size() - 1)]
+		last = kind
+		match kind:
+			"marche":      # un socle, une marche, la grande dalle haute
+				var top := floor_top - rng.randf_range(160.0, 190.0)
+				_add_pedestal(x + 70.0, 120.0, 64.0, floor_top)
+				_add_platform(Vector2(x + 180.0, floor_top - 126.0), 100.0)
+				_add_platform(Vector2(x + 420.0, top), 320.0)
+				ground_slots.append(Vector2(x + 430.0, floor_top + 6.0))
+				high_slots.append(Vector2(x + 420.0, top - 44.0))
+			"feu":         # des bouches à feu, des dalles fissurées pour passer au-dessus
+				var vents := 2 + (1 if level_index >= 3 and rng.randf() < 0.6 else 0)
+				for i in vents:
+					_add_flame_vent(x + 110.0 + i * 150.0, floor_top, rng.randf_range(0.0, 5.0))
+				_add_falling_platform(Vector2(x + 90.0, floor_top - 64.0), 110.0)
+				_add_falling_platform(Vector2(x + 245.0, floor_top - rng.randf_range(100.0, 120.0)), 110.0)
+				_add_falling_platform(Vector2(x + 400.0, floor_top - 64.0), 110.0)
+				ground_slots.append(Vector2(x + 500.0, floor_top + 6.0))
+			"bascule":     # la dalle qui bascule jette le joueur vers l'ennemi posté à son pied
+				_add_pedestal(x + 60.0, 110.0, 60.0, floor_top)
+				_add_tilt_platform(Vector2(x + 150.0, floor_top - 122.0), 230.0, floor_top)
+				ground_slots.append(Vector2(x + 470.0, floor_top + 6.0))
+			"caisse":
+				_add_breakable_wall(Vector2(x + 110.0, floor_top - 16.0))
+				if level_index >= 2 and rng.randf() < 0.5:
+					_add_flame_vent(x + 230.0, floor_top, rng.randf_range(0.0, 5.0))
+				ground_slots.append(Vector2(x + 300.0, floor_top + 6.0))
+			"escalier":    # deux dalles fissurées montent vers une dalle haute, une flamme en dessous
+				var top := floor_top - rng.randf_range(160.0, 180.0)
+				_add_falling_platform(Vector2(x + 80.0, floor_top - 64.0), 110.0)
+				_add_falling_platform(Vector2(x + 215.0, floor_top - 116.0), 110.0)
+				_add_platform(Vector2(x + 420.0, top), 240.0)
+				_add_flame_vent(x + 300.0, floor_top, rng.randf_range(0.0, 5.0))
+				ground_slots.append(Vector2(x + 480.0, floor_top + 6.0))
+				high_slots.append(Vector2(x + 420.0, top - 44.0))
+			"socle":       # un large socle à franchir, une caisse derrière
+				_add_pedestal(x + 150.0, rng.randf_range(150.0, 200.0), 64.0, floor_top)
+				_add_breakable_wall(Vector2(x + 330.0, floor_top - 16.0))
+				ground_slots.append(Vector2(x + 400.0, floor_top + 6.0))
+		x += float(widths[kind]) + rng.randf_range(30.0, 110.0)
+	# Ennemis : ceux du sol d'abord, puis ceux perchés sur les dalles hautes.
+	var ground_scenes := [shadow_enemy_scene, shadow_enemy_scene, ranged_enemy_scene, ranged_kiter_scene]
+	var high_scenes := [jumper_enemy_scene, ranged_enemy_scene, ranged_kiter_scene]
+	ground_slots = ground_slots.filter(func(v: Vector2) -> bool: return v.x >= 520.0)
+	_shuffle_slots(ground_slots, rng)
+	_shuffle_slots(high_slots, rng)
+	if not ground_slots.is_empty():
+		for i in 5 + maxi(0, level_index - 1):
+			var lap := i / ground_slots.size()                          # plus d'ennemis que de places : on les décale
+			var scene: PackedScene = ground_scenes[rng.randi_range(0, ground_scenes.size() - 1)]
+			_register_enemy_spawn(scene, ground_slots[i % ground_slots.size()] + Vector2(70.0 * lap, 0.0))
+	for i in mini(maxi(0, level_index - 1), high_slots.size()):
+		var scene: PackedScene = high_scenes[rng.randi_range(0, high_scenes.size() - 1)]
+		_register_enemy_spawn(scene, high_slots[i])
+
+func _shuffle_slots(slots: Array[Vector2], rng: RandomNumberGenerator) -> void:
+	for i in range(slots.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp := slots[i]
+		slots[i] = slots[j]
+		slots[j] = tmp
+
 func _add_boundary_wall(x_pos: float) -> void:
 	var wall := StaticBody2D.new()
 	wall.position = Vector2(x_pos, 360.0)
@@ -500,6 +609,9 @@ func _on_player_respawned() -> void:
 	# À chaque mort, un nouveau boss est tiré (nouvelles gemmes, nouvelle apparence).
 	if not final_boss_defeated:
 		boss_gems_rolled = false
+	# Le couloir est retiré au sort : chaque tentative est un autre parcours.
+	if procedural and not final_boss_defeated:
+		_rebuild_corridor(randi())
 	_respawn_all_enemies()
 	death_message_timer = 1.4
 
