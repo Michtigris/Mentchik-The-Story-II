@@ -306,6 +306,7 @@ func test_death_in_arena() -> void:
 	var p: Node = get_tree().get_nodes_in_group("player")[0]
 	var boss: Node = level.boss_ref
 	var gems_before: Dictionary = boss.gems
+	var first_skin: String = boss.skin
 	GameState.dev_infinite_health = true
 	await _enter_arena(p)
 	for _i in 5:
@@ -319,12 +320,20 @@ func test_death_in_arena() -> void:
 	check(p.current_health == 3, "3 coeurs a la reapparition")
 	check(boss2 != boss and is_instance_valid(boss2), "le boss est remplace")
 	check(boss2.health == boss2.max_health, "le boss repart avec toute sa vie")
-	check(boss2.gems == gems_before, "le boss garde les memes gemmes")
+	check(boss2.gems.size() == 1 and gems_before.size() == 1, "un nouveau boss du meme niveau est tire")
+	var skins := {first_skin: true, boss2.skin: true}
+	for _i in 10:
+		p.invulnerability_timer = 0.0
+		p.take_damage(99, p.global_position.x + 5)
+		await frames(4)
+		skins[level.boss_ref.skin] = true
+	check(skins.size() >= 3, "le boss change d'une mort a l'autre (%d apparences vues)" % skins.size())
+	boss2 = level.boss_ref
 	check(not boss2.is_awake() and not level.arena_active and level.arena_wall == null, "l'arene se rouvre et le boss se rendort")
 	check(p.camera.limit_left < 0, "la camera n'est plus bloquee sur l'arene")
 	await _enter_arena(p)
 	check(boss2.is_awake() and level.arena_active, "le combat reprend en revenant dans l'arene")
-	check(GameState.total_deaths == 1, "la mort est comptee")
+	check(GameState.total_deaths == 11, "les morts sont comptees")
 	# Mort du joueur pendant l'effondrement du boss : pas de deuxième boss.
 	GameState.dev_infinite_health = true
 	await kill_boss(boss2)

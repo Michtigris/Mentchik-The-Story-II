@@ -368,6 +368,9 @@ func _on_player_respawned() -> void:
 	# Mort pendant le boss : retour au début du niveau, l'arène se rouvre et le boss se rendort.
 	if arena_active:
 		_end_arena()
+	# À chaque mort, un nouveau boss est tiré (nouvelles gemmes, nouvelle apparence).
+	if not final_boss_defeated:
+		boss_gems_rolled = false
 	_respawn_all_enemies()
 	death_message_timer = 1.4
 

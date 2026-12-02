@@ -52,7 +52,7 @@ Toutes les valeurs (effets, durées, coûts) sont dans `scripts/core/GemData.gd`
 - Chaque gemme lui donne des **capacités** : 3 au niveau 1 (une au corps, une à distance, une qui agit sur les sbires déjà présents), une 4e au niveau 2, une 5e au niveau 3. Il tire ses attaques au hasard parmi ses attaques de base (griffe, plongeon, éboulis, frappe au sol, invocation) et ses capacités. La liste est dans `ABILITIES` (`scripts/enemies/BossColossus.gd`).
 - Chaque attaque est annoncée (pose, couleur, marque au sol). Après une attaque, il clignote : il prend double dégâts.
 - Sous 25 % de vie il devient **furieux** (une fois) : +20 % de vie, lave dans les fissures, ondes de choc et flaques de lave.
-- Si tu meurs, tu repars du début du niveau : l'arène se rouvre et le boss se rendort avec toute sa vie (et les mêmes gemmes).
+- Si tu meurs, tu repars du début du niveau : l'arène se rouvre et un nouveau boss est tiré (nouvelles gemmes, nouvelle apparence).
 
 ## Code
 
