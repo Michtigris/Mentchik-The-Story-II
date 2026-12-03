@@ -24,6 +24,7 @@ var hold := 0.0                               # 0..1 : depuis combien de temps l
 var leaf_width := 1.0                         # 1 = fermé, AJAR = ouvert
 var inside := false                           # le joueur a passé le portail
 var front: Node2D                             # tout ce qui est devant la salle, vu de dehors
+var cover: Node2D                             # le mur qui remplace le dehors, vu de dedans
 var leaves: Array = []
 var blocker: StaticBody2D
 var plate_rune: Sprite2D
@@ -103,23 +104,36 @@ func setup(hall_left: float, hall_right: float, ground_y: float, pixel: float, s
 	remove_child(seal_rune)
 	front.add_child(seal_rune)
 	seal_rune.modulate = Color(GOLD.r, GOLD.g, GOLD.b, 0.0)
-	for band in [[gate_top, 0.22], [base - 18.0, 0.3]]:          # corniche à la hauteur du portail, soubassement
-		var shade := ColorRect.new()
-		shade.color = Color(0.0, 0.0, 0.0, band[1])
-		shade.position = Vector2(left + GATE_SIZE.x * px, band[0])
-		shade.size = Vector2(width - GATE_SIZE.x * px, 10.0 if band[0] == gate_top else 18.0)
-		shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		front.add_child(shade)
+	# Reliefs : soubassement, deux corniches, une rosace au-dessus du portail, vitraux jumelés entre les contreforts.
+	var wall_left := left + GATE_SIZE.x * px
+	var upper := gate_top - 46.0 * px                              # la seconde corniche, au-dessus de la rosace
+	front.add_child(_tiled(load("res://img/salle_socle%s.png" % suffix), Vector2(wall_left, base - 14.0 * px), Vector2(width - GATE_SIZE.x * px, 14.0 * px)))
 	for i in count:
-		var window := _sprite(window_texture, Vector2(left + 250.0 + i * 300.0 - 7.0 * px, base - 72.0 * px), 0)
-		remove_child(window)
-		front.add_child(window)
-		var buttress := ColorRect.new()                              # contrefort entre deux vitraux
-		buttress.color = Color(0.0, 0.0, 0.0, 0.16)
-		buttress.position = Vector2(left + 250.0 + i * 300.0 - 164.0, top)
-		buttress.size = Vector2(28.0, base - top)
-		buttress.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		front.add_child(buttress)
+		var x := left + 250.0 + i * 300.0
+		for side in [-1.0, 1.0]:
+			var window := _sprite(window_texture, Vector2(x + side * 11.0 * px - 7.0 * px, base - 70.0 * px), 0)
+			remove_child(window)
+			front.add_child(window)
+		front.add_child(_tiled(load("res://img/salle_contrefort%s.png" % suffix), Vector2(wall_left if i == 0 else x - 150.0 - 7.0 * px, top), Vector2(14.0 * px, base - top)))      # le premier fait l'angle du portail
+	var cornice_texture: Texture2D = load("res://img/salle_corniche%s.png" % suffix)
+	for y in [gate_top - 2.0 * px, upper]:
+		front.add_child(_tiled(cornice_texture, Vector2(left, y), Vector2(width, 9.0 * px)))
+	var rose := _sprite(load("res://img/salle_rosace%s.png" % suffix), Vector2(left + 6.0 * px, gate_top - 40.0 * px), 0)
+	remove_child(rose)
+	front.add_child(rose)
+
+	# --- Vu de dedans : un mur plein à la place du dehors (on ne voit plus ni le pont ni le ciel).
+	cover = Node2D.new()
+	cover.z_index = 20
+	cover.modulate = Color(tint.r, tint.g, tint.b, 0.0)
+	add_child(cover)
+	cover.add_child(_tiled(load("res://img/salle_fond%s.png" % suffix), Vector2(left - 2600.0, top), Vector2(2600.0, base - top)))
+	var edge := ColorRect.new()                                    # l'arête du mur, côté salle
+	edge.color = Color(0.0, 0.0, 0.0, 0.45)
+	edge.position = Vector2(left - 14.0, top)
+	edge.size = Vector2(14.0, base - top)
+	edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cover.add_child(edge)
 
 	# --- Le sceau au sol, et la consigne.
 	_sprite(load("res://img/salle_dalle%s.png" % suffix), Vector2(plate_x() - 15.0 * px, floor_top - 5.0 * px), -4).modulate = tint
@@ -170,6 +184,7 @@ func reset() -> void:
 	leaf_width = 1.0
 	inside = false
 	front.modulate.a = 1.0
+	cover.modulate.a = 0.0
 	_set_blocker(true)
 	_apply()
 
@@ -219,6 +234,7 @@ func tick(player: Node2D, delta: float) -> void:
 				player.shake_camera(4.0, 0.35)
 	inside = x > left + GATE_SIZE.x * px * 0.5
 	front.modulate.a = move_toward(front.modulate.a, 0.0 if inside else 1.0, delta * 3.0)
+	cover.modulate.a = 1.0 - front.modulate.a
 	hint.visible = not doors_open and not inside and absf(x - plate_x()) < 420.0
 	_apply()
 

@@ -5,6 +5,10 @@
   img/salle_portail.png    portail : arche brisée ouverte, claveaux, médaillon (46 x 84) } suffixe _2
   img/salle_fenetre.png    vitrail en lancette (14 x 40)                                 }
   img/salle_dalle.png      sceau de pierre posé sur le tablier (30 x 14)                 }
+  img/salle_contrefort.png contrefort (14 x 48, se répète en hauteur)                    }
+  img/salle_corniche.png   corniche et son ombre (64 x 9, se répète)                     }
+  img/salle_socle.png      soubassement (64 x 14, se répète)                             }
+  img/salle_rosace.png     rosace au-dessus du portail (34 x 34)                         }
   img/salle_porte.png      un vantail de bois ferré, gonds à gauche (17 x 64)
   img/salle_rune.png       la rune du sceau, en blanc, à teinter (30 x 14)
   img/salle_sceau.png      la rune du médaillon, en blanc, à teinter (9 x 9)
@@ -125,6 +129,66 @@ def stone_set(suffix, pal):
                     c = (10, 12, 24, 255)                 # plombs
             win.putpixel((x, y), c)
     win.save(IMG / f"salle_fenetre{suffix}.png")
+
+    # Les reliefs de la façade : contrefort, corniche, soubassement, rosace.
+    butt = Image.new("RGBA", (14, 48))
+    for y in range(48):
+        for x in range(14):
+            tone = 5 if (y % 12 not in (0, 11)) else (6 if y % 12 == 0 else 3)
+            if x == 1:
+                tone = 6
+            if x >= 11:
+                tone = 3
+            if x in (0, 13):
+                tone = 0
+            butt.putpixel((x, y), col(tone))
+    butt.save(IMG / f"salle_contrefort{suffix}.png")
+    cornice = Image.new("RGBA", (64, 9), CLEAR)
+    for y, tone in enumerate((0, 6, 5, 5, 3, 0)):
+        for x in range(64):
+            cornice.putpixel((x, y), col(2 if (tone == 5 and x % 16 == 15) else tone))
+    for y in (6, 7, 8):                                    # son ombre portée sur le mur
+        for x in range(64):
+            cornice.putpixel((x, y), pal[0] + ((110, 70, 34)[y - 6],))
+    cornice.save(IMG / f"salle_corniche{suffix}.png")
+    plinth = Image.new("RGBA", (64, 14))
+    for y in range(14):
+        for x in range(64):
+            tone = 3
+            if y in (0, 13):
+                tone = 0
+            elif y == 1:
+                tone = 6
+            elif y == 2:
+                tone = 5
+            elif x % 32 == 31 or y == 12:
+                tone = 1
+            elif noise(x // 32, 3) % 3 == 0:
+                tone = 2
+            plinth.putpixel((x, y), col(tone))
+    plinth.save(IMG / f"salle_socle{suffix}.png")
+    glass_rose = [(30, 40, 86), (150, 34, 44), (48, 86, 170), (214, 160, 52), (22, 28, 60)]
+    rose = Image.new("RGBA", (34, 34), CLEAR)
+    for y in range(34):
+        for x in range(34):
+            dx, dy = x + 0.5 - 17.0, y + 0.5 - 17.0
+            d = math.hypot(dx, dy)
+            if d >= 17.0:
+                continue
+            angle = math.degrees(math.atan2(dy, dx)) % 360.0
+            if d >= 16.0 or 11.5 <= d < 12.5:
+                c = col(0)
+            elif d >= 12.5:
+                c = col(6 if dy < -dx else 4)              # l'anneau de pierre, éclairé d'en haut à gauche
+            elif d < 2.5:
+                c = col(5)
+            elif d < 3.5 or angle % 45.0 < 5.0 + 6.0 / max(d, 1.0):
+                c = (10, 12, 24, 255)                      # plombs : huit rayons
+            else:
+                petal = int(angle // 45.0)
+                c = glass_rose[(petal + (0 if d < 8.0 else 2)) % 4 if abs(d - 8.0) > 0.6 else 4] + (255,)
+            rose.putpixel((x, y), c)
+    rose.save(IMG / f"salle_rosace{suffix}.png")
 
     # Le sceau au sol, vu en plongée comme le tablier.
     slab = Image.new("RGBA", (30, 14), CLEAR)

@@ -792,6 +792,8 @@ func _on_player_respawned() -> void:
 	death_message_timer = 1.4
 
 func set_combat_pause_from_ui(paused: bool) -> void:
+	if level_completed:                                # écran de fin : tout est déjà figé, et le reste
+		return
 	for player in get_tree().get_nodes_in_group("player"):
 		if player != null and player.get_parent() == self:
 			if player.has_method("set_physics_process"):
@@ -1432,11 +1434,9 @@ func _refresh_gem_status() -> void:
 		var label: Label = gem_status_labels[pid]
 		if not is_instance_valid(label):
 			continue
-		var text := "%s %d" % [String(GameState.gem_option(pid).get("name", GemData.gem_name(pid))), GameState.gem_level(pid)]
+		var text := ""                                 # pas de nom : l'image du vitrail suffit, plus son état s'il en a un
 		if player_ref != null and is_instance_valid(player_ref) and player_ref.has_method("gem_status"):
-			var status: String = player_ref.gem_status(pid)
-			if status != "":
-				text += "  " + status
+			text = player_ref.gem_status(pid)
 		label.text = text
 
 ## Grand titre au centre de l'écran (arrivée du boss…).

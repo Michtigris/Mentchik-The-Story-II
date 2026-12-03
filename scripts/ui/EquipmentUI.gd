@@ -18,37 +18,73 @@ var shard_texture: Texture2D
 var cards_container: VBoxContainer
 var feedback_label: Label
 
+const PIXEL_FONT = preload("res://fonts/PressStart2P-Regular.ttf")
+const GOLD := Color(1.0, 0.88, 0.5)
+const DIM := Color(0.55, 0.6, 0.78)
+
 func _ready() -> void:
+	layer = 57                                 # au-dessus de l'écran de fin de niveau : on l'ouvre aussi de là
+	add_to_group("equipment_ui")
 	panel.visible = false
 	backdrop.visible = false
 	backdrop.modulate.a = 0.0
 	panel.scale = Vector2(0.96, 0.96)
 	panel.modulate.a = 0.0
-	panel.add_theme_stylebox_override("panel", UIThemeBuilder.build_equipment_panel_style())
-	if panel.has_node("Margin/VBox/Spacer1"):
-		panel.get_node("Margin/VBox/Spacer1").visible = false
-	if panel.has_node("Margin/VBox/PowerList"):
-		panel.get_node("Margin/VBox/PowerList").visible = false
-	if panel.has_node("Margin/VBox/Spacer3"):
-		panel.get_node("Margin/VBox/Spacer3").visible = false
-	if panel.has_node("Margin/VBox/Separator2"):
-		panel.get_node("Margin/VBox/Separator2").visible = false
-	if panel.has_node("Margin/VBox/DescriptionTitle"):
-		panel.get_node("Margin/VBox/DescriptionTitle").visible = false
-	if panel.has_node("Margin/VBox/DescriptionList"):
-		panel.get_node("Margin/VBox/DescriptionList").visible = false
+	# Dans le thème du menu et de l'écran de fin : cadre de pierre cerclé d'or, texte en pixels.
+	panel.add_theme_stylebox_override("panel", _box_style("res://img/ui/fin_cadre.png", 36.0, 0.0, 0.0))
+	var margin: MarginContainer = $Panel/Margin
+	margin.offset_left = 30.0
+	margin.offset_right = -30.0
+	margin.offset_top = 28.0
+	margin.offset_bottom = -26.0
+	root_vbox.add_theme_constant_override("separation", 10)
+	for node_name in ["Spacer1", "PowerList", "Spacer2", "Spacer3", "Separator2", "DescriptionTitle", "DescriptionList"]:
+		if root_vbox.has_node(node_name):
+			root_vbox.get_node(node_name).visible = false
+	var title: Label = root_vbox.get_node("Title")
+	title.text = "VITRAUX"
+	_pixelize(title, 26, GOLD)
+	title.add_theme_constant_override("outline_size", 10)
+	title.add_theme_color_override("font_outline_color", Color(0.02, 0.02, 0.07))
+	var rule: ColorRect = root_vbox.get_node("Separator")
+	rule.color = Color(1.0, 0.85, 0.35, 0.45)
+	rule.custom_minimum_size = Vector2(0, 3)
+	var hint: Label = root_vbox.get_node("Hint")
+	hint.text = "1-9 : EQUIPER / RETIRER      I : FERMER"
+	_pixelize(hint, 9, DIM)
+	_pixelize(status_label, 11, GOLD)
+	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	shard_texture = _load_shard_texture()
 	_setup_cards_ui()
+	root_vbox.move_child(status_label, -1)     # le compte des vitraux et du coût, tout en bas
 	ui_open_sfx.stream = AudioSynth.make_ui_open()
 	ui_close_sfx.stream = AudioSynth.make_ui_close()
 	GameState.powers_changed.connect(_refresh)
 	GameState.progression_changed.connect(_refresh)
 	GameState.level_reward_granted.connect(_on_level_reward_granted)
-	if panel.has_node("Margin/VBox/Title"):
-		panel.get_node("Margin/VBox/Title").text = "EQUIPEMENT DES GEMMES"
-	if panel.has_node("Margin/VBox/Hint"):
-		panel.get_node("Margin/VBox/Hint").text = "Touches 1-9 pour equiper/desequiper  |  I pour fermer"
 	_refresh()
+
+## Cadre en pixels (image déjà agrandie) : marges de l'image, puis marges du contenu.
+func _box_style(path: String, margin: float, pad_h: float, pad_v: float) -> StyleBoxTexture:
+	var style := StyleBoxTexture.new()
+	style.texture = load(path)
+	style.set_texture_margin_all(margin)
+	style.content_margin_left = pad_h
+	style.content_margin_right = pad_h
+	style.content_margin_top = pad_v
+	style.content_margin_bottom = pad_v
+	return style
+
+func _pixelize(label: Label, font_size: int, color: Color) -> void:
+	label.add_theme_font_override("font", PIXEL_FONT)
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+
+func _pixel_label(text: String, font_size: int, color: Color) -> Label:
+	var label := Label.new()
+	label.text = UIThemeBuilder.pixel_text(text)
+	_pixelize(label, font_size, color)
+	return label
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("open_equipment"):
@@ -91,14 +127,12 @@ func _toggle_by_index(index: int) -> void:
 func _refresh() -> void:
 	list_label.visible = false
 	description_list_label.visible = false
-	status_label.text = "Gemmes: %d/%d  |  Cout: %d/%d" % [
+	status_label.text = "VITRAUX %d/%d      COUT %d/%d" % [
 		GameState.equipped_powers.size(),
 		GemData.MAX_EQUIPPED,
 		GameState.equipped_cost(),
 		GameState.cost_budget()
 	]
-	if last_reward_text != "":
-		status_label.text += "\n" + last_reward_text
 
 	_refresh_cards()
 
@@ -158,8 +192,7 @@ func _setup_cards_ui() -> void:
 	feedback_label = Label.new()
 	feedback_label.name = "FeedbackLabel"
 	feedback_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	feedback_label.add_theme_font_size_override("font_size", 14)
-	feedback_label.add_theme_color_override("font_color", Color(1.0, 0.78, 0.42, 1.0))
+	_pixelize(feedback_label, 9, Color(1.0, 0.55, 0.42))
 	feedback_label.text = ""
 	root_vbox.add_child(feedback_label)
 	root_vbox.move_child(feedback_label, 4)
@@ -168,7 +201,7 @@ func _setup_cards_ui() -> void:
 	cards_container.name = "CardsContainer"
 	cards_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cards_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cards_container.add_theme_constant_override("separation", 6)
+	cards_container.add_theme_constant_override("separation", 8)
 	root_vbox.add_child(cards_container)
 	root_vbox.move_child(cards_container, 6)
 
@@ -180,6 +213,7 @@ func _refresh_cards() -> void:
 	if GameState.unlocked_powers.is_empty():
 		var empty_label := Label.new()
 		empty_label.text = "Aucune gemme pour le moment.\nBats le boss d'un niveau pour en gagner une."
+		empty_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		empty_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		empty_label.add_theme_color_override("font_color", Color(0.86, 0.9, 0.98, 0.95))
 		cards_container.add_child(empty_label)
@@ -188,84 +222,88 @@ func _refresh_cards() -> void:
 		var power_id: int = GameState.unlocked_powers[i]
 		cards_container.add_child(_build_power_card(power_id, i))
 
+## Une ligne par vitrail, dans une case en creux : numéro, vitrail, nom et effet, coût, plaque « équipé ».
 func _build_power_card(power_id: int, index: int) -> PanelContainer:
+	var equipped := GameState.is_power_equipped(power_id)
+	var color := GemData.gem_color(power_id)
+	var gem_opt := GameState.gem_option(power_id)
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var card_style := StyleBoxFlat.new()
-	card_style.bg_color = Color(0.08, 0.1, 0.2, 0.9)
-	card_style.border_color = Color(0.4, 0.55, 0.85, 0.45)
-	card_style.border_width_left = 1
-	card_style.border_width_top = 1
-	card_style.border_width_right = 1
-	card_style.border_width_bottom = 1
-	card_style.corner_radius_top_left = 8
-	card_style.corner_radius_top_right = 8
-	card_style.corner_radius_bottom_left = 8
-	card_style.corner_radius_bottom_right = 8
-	card_style.content_margin_left = 8
-	card_style.content_margin_top = 5
-	card_style.content_margin_right = 8
-	card_style.content_margin_bottom = 5
-	card.add_theme_stylebox_override("panel", card_style)
+	card.add_theme_stylebox_override("panel", _box_style("res://img/ui/fin_case.png", 9.0, 14.0, 10.0))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	card.add_child(row)
 
-	var root := VBoxContainer.new()
-	card.add_child(root)
-
-	var top := HBoxContainer.new()
-	top.alignment = BoxContainer.ALIGNMENT_BEGIN
-	top.add_theme_constant_override("separation", 8)
-	root.add_child(top)
-
+	var number := _pixel_label(str(index + 1), 14, GOLD if equipped else DIM)
+	number.custom_minimum_size = Vector2(18, 0)
+	number.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(number)
 	var icon := TextureRect.new()
-	icon.custom_minimum_size = Vector2(24, 24)
+	icon.custom_minimum_size = Vector2(40, 40)
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	icon.texture = shard_texture
-	icon.modulate = GemData.gem_color(power_id)
-	top.add_child(icon)
+	icon.modulate = color.lightened(0.15) if equipped else Color(color.r, color.g, color.b, 0.4)
+	row.add_child(icon)
 
 	var text_col := VBoxContainer.new()
 	text_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(text_col)
-
-	var name_label := Label.new()
-	var gem_opt := GameState.gem_option(power_id)
-	name_label.text = "%d. %s  niv.%d  -  %s   [cout %d]" % [index + 1, GemData.gem_name(power_id), GameState.gem_level(power_id), String(gem_opt.get("name", "")), int(gem_opt.get("cost", 0))]
-	name_label.add_theme_font_size_override("font_size", 14)
-	name_label.add_theme_color_override("font_color", GemData.gem_color(power_id).lightened(0.35))
-	text_col.add_child(name_label)
-
+	text_col.add_theme_constant_override("separation", 5)
+	row.add_child(text_col)
+	var title := "%s  NIV.%d" % [GemData.gem_name(power_id), GameState.gem_level(power_id)]
+	if String(gem_opt.get("name", "")) != GemData.gem_name(power_id):
+		title += "  -  " + String(gem_opt.get("name", ""))
+	text_col.add_child(_pixel_label(title, 11, color.lightened(0.35)))
 	var desc_label := Label.new()
 	desc_label.text = String(gem_opt.get("desc", ""))
 	desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc_label.add_theme_font_size_override("font_size", 12)
+	desc_label.add_theme_font_size_override("font_size", 13)
 	desc_label.add_theme_color_override("font_color", Color(0.78, 0.84, 0.96, 0.95))
 	text_col.add_child(desc_label)
 
+	var cost_col := VBoxContainer.new()                 # le coût : un carré d'or par point
+	cost_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	cost_col.add_theme_constant_override("separation", 6)
+	row.add_child(cost_col)
+	var cost_title := _pixel_label("COUT", 8, DIM)
+	cost_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cost_col.add_child(cost_title)
+	var pips := HBoxContainer.new()
+	pips.alignment = BoxContainer.ALIGNMENT_CENTER
+	pips.add_theme_constant_override("separation", 4)
+	cost_col.add_child(pips)
+	for i in int(gem_opt.get("cost", 0)):
+		var pip := ColorRect.new()
+		pip.color = GOLD
+		pip.custom_minimum_size = Vector2(8, 8)
+		pips.add_child(pip)
+
 	var action_button := Button.new()
-	action_button.custom_minimum_size = Vector2(104, 28)
-	_style_power_button(action_button, GameState.is_power_equipped(power_id))
+	action_button.custom_minimum_size = Vector2(118, 44)
+	action_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_style_power_button(action_button, equipped)
 	action_button.pressed.connect(func() -> void:
 		_toggle_power(power_id)
 		_refresh()
 	)
-	top.add_child(action_button)
+	row.add_child(action_button)
 	return card
 
+## La plaque de pierre des boutons du menu : dorée quand le vitrail est équipé.
 func _style_power_button(button: Button, equipped: bool) -> void:
-	button.flat = true
-	if equipped:
-		button.text = "Equipe"
-		button.add_theme_stylebox_override("normal", UIThemeBuilder.build_menu_button_style(Color(0.06, 0.55, 0.12, 1.0)))
-		button.add_theme_stylebox_override("hover", UIThemeBuilder.build_menu_button_style(Color(0.1, 0.7, 0.18, 1.0)))
-		button.add_theme_stylebox_override("pressed", UIThemeBuilder.build_menu_button_style(Color(0.08, 0.45, 0.12, 1.0)))
-		button.add_theme_color_override("font_color", Color(0.92, 1.0, 0.92, 1.0))
-	else:
-		button.text = "Desequipe"
-		button.add_theme_stylebox_override("normal", UIThemeBuilder.build_menu_button_style(Color(0.03, 0.03, 0.04, 1.0)))
-		button.add_theme_stylebox_override("hover", UIThemeBuilder.build_menu_button_style(Color(0.1, 0.1, 0.12, 1.0)))
-		button.add_theme_stylebox_override("pressed", UIThemeBuilder.build_menu_button_style(Color(0.0, 0.0, 0.0, 1.0)))
-		button.add_theme_color_override("font_color", Color(0.92, 0.92, 0.96, 1.0))
+	button.text = "EQUIPE" if equipped else "LIBRE"
+	button.focus_mode = Control.FOCUS_NONE
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	for state in ["normal", "hover", "pressed"]:
+		var style := StyleBoxTexture.new()
+		style.texture = load("res://img/ui/menu_button_%s.png" % ("hover" if equipped and state == "normal" else state))
+		style.set_texture_margin_all(18.0)
+		button.add_theme_stylebox_override(state, style)
+	button.add_theme_font_override("font", PIXEL_FONT)
+	button.add_theme_font_size_override("font_size", 9)
+	for key in ["font_color", "font_hover_color", "font_pressed_color"]:
+		button.add_theme_color_override(key, GOLD if equipped else DIM)
 
 func _toggle_power(power_id: int) -> void:
 	if GameState.is_power_equipped(power_id):
@@ -280,4 +318,4 @@ func _toggle_power(power_id: int) -> void:
 func _set_feedback(message: String) -> void:
 	if feedback_label == null:
 		return
-	feedback_label.text = message
+	feedback_label.text = UIThemeBuilder.pixel_text(message)

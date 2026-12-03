@@ -165,7 +165,7 @@ func _ready() -> void:
 			icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			icon.modulate = GemData.gem_color(gem_id).lightened(0.15)
 			gem_row.add_child(icon)
-			gem_row.add_child(_label("%s  NIV. %d" % [GemData.gem_name(gem_id).to_upper(), int(data.get("gem_level", 1))], 16, gain_color))
+			gem_row.add_child(_label("%s  NIV. %d" % [UIThemeBuilder.pixel_text(GemData.gem_name(gem_id)), int(data.get("gem_level", 1))], 16, gain_color))
 		if bonus:
 			gain_box.add_child(_label("+1 POINT DE COUT  (BUDGET %d)" % int(data.get("budget", 0)), 11, GOLD))
 		var key_row := HBoxContainer.new()
@@ -319,6 +319,9 @@ func _press(kind: String) -> void:
 
 func _input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.pressed or event.echo:
+		return
+	var menu := get_tree().get_first_node_in_group("equipment_ui")
+	if menu != null and menu.is_panel_open():           # le menu des Vitraux est ouvert par-dessus : ses touches à lui
 		return
 	if event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
 		get_viewport().set_input_as_handled()

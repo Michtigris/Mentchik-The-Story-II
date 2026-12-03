@@ -168,3 +168,11 @@ static func build_menu_button_style(bg: Color, border: Color = Color(0, 0, 0, 0)
 	box.content_margin_right = 14
 	box.content_margin_bottom = 8
 	return box
+
+## La police en pixels dessine mal les capitales accentuées : majuscules sans accents.
+static func pixel_text(text: String) -> String:
+	var out := text.to_upper()
+	var plain := {"É": "E", "È": "E", "Ê": "E", "Ë": "E", "À": "A", "Â": "A", "Î": "I", "Ï": "I", "Ô": "O", "Û": "U", "Ù": "U", "Ç": "C", "Œ": "OE"}
+	for letter in plain:
+		out = out.replace(letter, plain[letter])
+	return out
