@@ -54,6 +54,7 @@ func _ready() -> void:
 	await test_all_gem_options()
 	await test_boss_fight()
 	await test_death_in_arena()
+	await test_hall_and_hurt()
 	test_boss_abilities_rules()
 	await test_boss_with_all_gems()
 	await test_level_recap()
@@ -643,7 +644,7 @@ func test_arena_platforms_and_boss_sande() -> void:
 	await _enter_arena(p)
 	# Un saut simple permet de monter sur une plateforme basse.
 	var floor_top: float = float(level.get_node("Ground").global_position.y) - 40.0
-	p.global_position = Vector2(4200.0 - 190.0, floor_top - 21.0)
+	p.global_position = Vector2(level.boss_hall.inner_left() + 60.0, floor_top - 21.0)
 	await frames(6)
 	Input.action_press("move_right")
 	Input.action_press("jump")
@@ -878,6 +879,62 @@ func test_boss_fight() -> void:
 		await wait(1.2)
 		check(main.current_level != level and main.last_level_id == "niveau_1", "refaire : le niveau 1 redemarre")
 		check(GameState.gem_levels.is_empty() and not GameState.completed_levels.has("niveau_1"), "refaire : la partie revient a l'etat d'avant le niveau")
+
+func test_hall_and_hurt() -> void:
+	section("Salle du boss : sceau, vantaux, facade ; coup encaisse : 0,4 s sans agir, 2,5 s intouchable")
+	GameState.reset_for_new_adventure()
+	main._start_level("niveau_1")
+	await frames(8)
+	var level: Node = main.current_level
+	var p: Node = get_tree().get_nodes_in_group("player")[0]
+	var hall: Node = level.boss_hall
+	var floor_top: float = float(level.get_node("Ground").global_position.y) - 40.0
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if e != level.boss_ref:
+			e.queue_free()
+	p.global_position = Vector2(hall.left - 60.0, floor_top - 21.0)
+	p.snap_camera()
+	await frames(6)
+	Input.action_press("move_right")
+	await wait(0.6)
+	Input.action_release("move_right")
+	check(not hall.doors_open and p.global_position.x < hall.left + 4.0 and not level.arena_active, "vantaux fermes : on ne passe pas le portail")
+	check(is_equal_approx(hall.front.modulate.a, 1.0), "de dehors, la facade cache la salle")
+	p.global_position.x = hall.plate_x()
+	p.velocity = Vector2.ZERO
+	await wait(0.5)
+	check(not hall.doors_open and hall.hold > 0.2, "sur le sceau : il se charge, les vantaux tiennent encore")
+	await wait(1.1)
+	check(hall.doors_open and hall.blocker == null, "reste sur le sceau : les vantaux s'ouvrent")
+	p.global_position.x = hall.inner_left() + 20.0
+	await wait(0.6)
+	check(hall.inside and hall.front.modulate.a < 0.05, "portail passe : la facade s'efface, on voit la salle")
+	p.global_position.x = level.ARENA_TRIGGER_X + 20.0
+	await wait(0.6)
+	check(level.arena_active and not hall.doors_open and is_equal_approx(hall.leaf_width, 1.0), "plus loin : les vantaux se referment derriere le joueur")
+	check(level.arena_wall.position.x < p.global_position.x and level.boss_ref.arena_min_x > hall.inner_left(), "le joueur et le boss sont enfermes dans la salle")
+	var blocks := 0
+	for node in get_tree().get_nodes_in_group("shot_blocker"):
+		if node is Node2D and node.global_position.x > hall.inner_left():
+			blocks += 1
+	check(blocks == 0, "aucun bloc au sol dans la salle : boss et gargouilles circulent")
+	# Coup encaisse.
+	p.invulnerability_timer = 0.0
+	p.take_damage(1, p.global_position.x + 10.0)
+	await frames(3)
+	check(p.hurt_stun > 0.3 and p.current_anim_key == "hurt" and p.invulnerability_timer > 2.3, "coup encaisse : animation de degat, 2,5 s intouchable")
+	var y_before: float = p.global_position.y
+	await wait(0.2)
+	Input.action_press("jump")
+	await frames(2)
+	Input.action_release("jump")
+	check(p.velocity.y > -200.0, "pendant 0,4 s : pas de saut")
+	await wait(0.4)
+	check(p.hurt_stun <= 0.0 and p.current_anim_key != "hurt", "apres 0,4 s : il reprend la main")
+	var hp: int = p.current_health
+	p.take_damage(1, p.global_position.x + 10.0)
+	check(p.current_health == hp, "toujours intouchable une seconde apres le coup")
+	level.boss_ref.queue_free()
 
 func test_death_in_arena() -> void:
 	section("Mort du joueur pendant le boss")

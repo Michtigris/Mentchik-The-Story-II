@@ -42,13 +42,16 @@ const PixelFx = preload("res://scripts/fx/PixelFx.gd")
 # --- Arène du boss de fin de niveau ---
 const ARENA_LEFT := 3920.0       # bord gauche de l'arène (= bord de l'écran quand la caméra est en butée)
 const ARENA_RIGHT := 5140.0
-const ARENA_TRIGGER_X := 4400.0  # le combat démarre quand le joueur passe ici
+const ARENA_TRIGGER_X := 4180.0  # le combat démarre quand le joueur passe ici : les vantaux claquent derrière lui
+const FORECOURT := 330.0         # devant la salle du boss : un parvis vide, avec le sceau qui ouvre le portail
+const BossHall = preload("res://scripts/levels/BossHall.gd")
 const BOSS_SPAWN_X := 4930.0
 var boss_ref: Node2D
 var boss_gems: Dictionary = {}
 var boss_gems_rolled := false
 var arena_active := false
 var arena_wall: StaticBody2D
+var boss_hall: Node2D               # le bâtiment du boss : façade, portail, vantaux
 var boss_bar_root: Control
 var boss_bar_fill: ColorRect
 var pending_gem_id := -2         # gemme lâchée par le boss (-2 : tirage à la récompense)
@@ -324,6 +327,8 @@ func _process(delta: float) -> void:
 
 	if player_ref == null or not is_instance_valid(player_ref):
 		return
+	if boss_hall != null:
+		boss_hall.tick(player_ref, delta)
 	_update_boss_arena()
 	_update_progress_bar()
 	_refresh_gem_status()
@@ -338,12 +343,16 @@ func _build_fixed_level_layout() -> void:
 	_add_boundary_wall(-100.0)
 	_add_boundary_wall(LEVEL_LENGTH + 160.0)
 	# Plateformes au-dessus du joueur debout (tete ~ floor_top - 62), pas au niveau pieds/tete : Y plus petit = plus haut.
-	# Arène du boss : deux plateformes basses (un saut suffit) pour passer au-dessus de lui,
-	# et la haute, qu'on atteint depuis une basse.
-	_add_platform(Vector2(4550, floor_top - 196.0), 260.0)
-	_add_pedestal(4200.0, 72.0, 64.0, floor_top)
-	_add_platform(Vector2(4790.0, floor_top - 112.0), 160.0)   # marche de droite : sol -> socle bas -> celle-ci -> dalle haute
-	_add_pedestal(4900.0, 72.0, 64.0, floor_top)
+	# La salle du boss : un bâtiment fermé, au bout du pont. Dedans, rien au sol (le boss et ses gargouilles
+	# circulent d'un bout à l'autre) : deux dalles basses qu'un saut atteint, et une haute au milieu.
+	var px_scale := get_viewport_rect().size.y * GROUND_SPRITE_VIEWPORT_FRACTION / maxf(1.0, float(GROUND_TEXTURE.get_height()))
+	boss_hall = BossHall.new()
+	add_child(boss_hall)
+	boss_hall.setup(ARENA_LEFT, LEVEL_LENGTH + 700.0, floor_top, px_scale, bridge_style(), _stone_tint())
+	var hall_mid: float = (boss_hall.inner_left() + ARENA_RIGHT) * 0.5
+	_add_platform(Vector2(hall_mid - 300.0, floor_top - 80.0), 170.0)
+	_add_platform(Vector2(hall_mid + 300.0, floor_top - 80.0), 170.0)
+	_add_platform(Vector2(hall_mid, floor_top - 176.0), 280.0)
 
 	_build_corridor(floor_top, randi())
 	_respawn_all_enemies()
@@ -372,6 +381,7 @@ func _add_platform(pos: Vector2, width: float) -> void:
 	visual.size = Vector2(width / px_scale, float(PLATFORM_TEXTURE.get_height()))
 	visual.scale = Vector2(px_scale, px_scale)
 	visual.position = Vector2(-width * 0.5, -10.0 + SLAB_DROP)
+	visual.z_index = -3                   # sous les personnages : ils se tiennent sur son dessus
 	visual.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visual.modulate = _stone_tint()
 	_add_slab_shadow(visual)
@@ -390,6 +400,7 @@ func _make_slab(width: float, texture: Texture2D) -> NinePatchRect:
 	visual.size = Vector2(width / px_scale, float(texture.get_height()))
 	visual.scale = Vector2(px_scale, px_scale)
 	visual.position = Vector2(-width * 0.5, -10.0 + SLAB_DROP)
+	visual.z_index = -3                   # sous les personnages : ils se tiennent sur son dessus
 	visual.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visual.modulate = _stone_tint()
 	_add_slab_shadow(visual)
@@ -508,7 +519,7 @@ func _build_traps_and_steps(floor_top: float) -> void:
 	_add_flame_vent(2660.0, floor_top, 3.2)
 	if level_index >= 2:
 		_add_flame_vent(1060.0, floor_top, 2.5)
-		_add_flame_vent(3640.0, floor_top, 0.8)
+		_add_flame_vent(3480.0, floor_top, 0.8)
 	if level_index >= 4:
 		_add_flame_vent(1790.0, floor_top, 4.1)
 		_add_flame_vent(2740.0, floor_top, 0.7)
@@ -537,11 +548,11 @@ func _build_corridor(floor_top: float, seed_value: int) -> void:
 	enemy_spawn_defs.clear()
 	var first := get_child_count()
 	if procedural:
-		_register_enemy_spawn(jumper_enemy_scene, Vector2(4420, floor_top + 6.0))      # l'arène garde ses gardes
+		_register_enemy_spawn(jumper_enemy_scene, Vector2(ARENA_LEFT - 110.0, floor_top + 6.0))      # les gardes du portail, sur le parvis
 		if level_index >= 4:
-			_register_enemy_spawn(ranged_enemy_scene, Vector2(4100, floor_top + 6.0))
+			_register_enemy_spawn(ranged_enemy_scene, Vector2(ARENA_LEFT - 60.0, floor_top + 6.0))
 		if level_index >= 5:
-			_register_enemy_spawn(shadow_enemy_scene, Vector2(4700, floor_top + 6.0))
+			_register_enemy_spawn(shadow_enemy_scene, Vector2(ARENA_LEFT - 300.0, floor_top + 6.0))
 		_build_random_corridor(floor_top, seed_value)
 	else:
 		_add_platform(Vector2(420, 392), 320.0)
@@ -554,8 +565,8 @@ func _build_corridor(floor_top: float, seed_value: int) -> void:
 		_register_enemy_spawn(shadow_enemy_scene, Vector2(560, floor_top + 6.0))
 		_register_enemy_spawn(shadow_enemy_scene, Vector2(1520, floor_top + 6.0))
 		_register_enemy_spawn(ranged_enemy_scene, Vector2(2320, floor_top + 6.0))
-		_register_enemy_spawn(ranged_kiter_scene, Vector2(3720, floor_top + 6.0))
-		_register_enemy_spawn(jumper_enemy_scene, Vector2(4420, floor_top + 6.0))
+		_register_enemy_spawn(ranged_kiter_scene, Vector2(3540, floor_top + 6.0))
+		_register_enemy_spawn(jumper_enemy_scene, Vector2(ARENA_LEFT - 110.0, floor_top + 6.0))     # le garde du portail
 		_add_progressive_enemy_spawns(floor_top)
 	corridor_nodes.clear()
 	for i in range(first, get_child_count()):
@@ -582,7 +593,7 @@ func _build_random_corridor(floor_top: float, seed_value: int) -> void:
 	var x := 330.0 + rng.randf_range(0.0, 60.0)
 	var last := ""
 	var tilts_left := 1 if rng.randf() < 0.5 else 0      # la dalle qui bascule : une fois par couloir au plus, et pas à chaque partie
-	var corridor_end := ARENA_LEFT - 60.0
+	var corridor_end := ARENA_LEFT - FORECOURT
 	while true:
 		var options: Array = kinds.filter(func(k: String) -> bool: return k != last and x + float(widths[k]) <= corridor_end and (k != "bascule" or tilts_left > 0))
 		if options.is_empty():
@@ -769,6 +780,8 @@ func _on_player_respawned() -> void:
 	# Mort pendant le boss : retour au début du niveau, l'arène se rouvre et le boss se rendort.
 	if arena_active:
 		_end_arena()
+	if boss_hall != null and not final_boss_defeated:
+		boss_hall.reset()             # le portail se referme, le sceau s'éteint
 	# À chaque mort, un nouveau boss est tiré (nouvelles gemmes, nouvelle apparence).
 	if not final_boss_defeated:
 		boss_gems_rolled = false
@@ -804,7 +817,7 @@ func _spawn_level_fragment(at: Vector2 = Vector2(4920, 365.0)) -> void:
 		return
 	final_fragment_spawned = true
 	var floor_top := float($Ground.global_position.y) - 40.0
-	var rest := Vector2(clampf(at.x, ARENA_LEFT + 80.0, ARENA_RIGHT - 80.0), floor_top - 58.0)
+	var rest := Vector2(clampf(at.x, ARENA_LEFT + 220.0, ARENA_RIGHT - 80.0), floor_top - 58.0)
 	var frag := fragment_scene.instantiate()
 	frag.position = at
 	frag.scale = Vector2(0.1, 0.1)
@@ -849,7 +862,7 @@ func _spawn_colossus() -> void:
 	var boss := BossColossus.new()
 	boss.setup(level_index, boss_gems)
 	boss.position = Vector2(BOSS_SPAWN_X, floor_top - BossColossus.BODY_SIZE.y * 0.5 - 1.0)
-	boss.arena_min_x = ARENA_LEFT + 50.0
+	boss.arena_min_x = (boss_hall.inner_left() if boss_hall != null else ARENA_LEFT) + 50.0
 	boss.arena_max_x = ARENA_RIGHT - 50.0
 	add_child(boss)
 	boss.boss_dying.connect(_on_boss_dying)
@@ -953,7 +966,7 @@ func _update_boss_arena() -> void:
 func _start_arena() -> void:
 	arena_active = true
 	arena_wall = StaticBody2D.new()
-	arena_wall.position = Vector2(ARENA_LEFT - 20.0, 360.0)
+	arena_wall.position = Vector2(boss_hall.inner_left() - 20.0, 360.0)     # juste derrière les vantaux
 	var shape := RectangleShape2D.new()
 	shape.size = Vector2(40.0, 1600.0)
 	var collision := CollisionShape2D.new()
@@ -963,6 +976,11 @@ func _start_arena() -> void:
 	if camera_ref != null:
 		camera_ref.limit_left = int(ARENA_LEFT)
 	player_ref.damage_taken_count = 0
+	boss_hall.shut()
+	# Une gargouille prise dans le portail au moment où il claque est repoussée dehors.
+	for enemy in get_tree().get_nodes_in_group("enemy"):
+		if enemy is Node2D and enemy != boss_ref and enemy.global_position.x > ARENA_LEFT - 10.0 and enemy.global_position.x < boss_hall.inner_left() + 10.0:
+			enemy.global_position.x = ARENA_LEFT - 50.0
 	if boss_ref.has_method("wake"):
 		boss_ref.wake()
 	_show_banner(String(boss_ref.boss_name), Color(1.0, 0.82, 0.55))
@@ -1024,9 +1042,9 @@ func _build_boss_bar(boss: Node) -> void:
 ## Le boss invoque 2 petites gargouilles aux bords de l'arène.
 func _spawn_boss_minions(boss: Node) -> void:
 	var floor_top := float($Ground.global_position.y) - 40.0
-	var spots: Array = [ARENA_LEFT + 90.0, ARENA_RIGHT - 90.0]
+	var spots: Array = [boss_hall.inner_left() + 90.0, ARENA_RIGHT - 90.0]
 	if int(boss.phase) >= 1:
-		spots.append((ARENA_LEFT + ARENA_RIGHT) * 0.5) # une de plus à partir de la 2e phase
+		spots.append((boss_hall.inner_left() + ARENA_RIGHT) * 0.5) # une de plus à partir de la 2e phase
 	for x in spots:
 		var at := Vector2(x, floor_top + 6.0)
 		PixelFx.spawn(self, "ring_medium", at + Vector2(0, -14.0), Color(0.8, 0.45, 1.0))
@@ -1654,15 +1672,15 @@ func _add_progressive_enemy_spawns(floor_top: float) -> void:
 		Vector2(980, floor_top + 6.0),
 		Vector2(1880, floor_top + 6.0),
 		Vector2(2980, floor_top + 6.0),
-		Vector2(4100, floor_top + 6.0),
-		Vector2(4700, floor_top + 6.0)
+		Vector2(3800, floor_top + 6.0),
+		Vector2(3420, floor_top + 6.0)
 	]
 	var platform_positions: Array[Vector2] = [
 		Vector2(420, 348),
 		Vector2(1350, 332),
 		Vector2(2450, 356),
 		Vector2(3500, 338),
-		Vector2(4550, 344)
+		Vector2(2520, 356)
 	]
 	var extra_count := maxi(0, level_index - 1)
 	for i in range(extra_count):

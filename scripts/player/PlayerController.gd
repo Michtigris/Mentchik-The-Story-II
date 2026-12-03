@@ -17,7 +17,7 @@ const PixelFx = preload("res://scripts/fx/PixelFx.gd")
 @export var attack_cooldown := 0.6
 @export var attack_range := 84.0
 @export var max_health := 3
-@export var invulnerability_time := 0.8
+@export var invulnerability_time := 2.5      # après un coup : intouchable, il clignote
 @export var hurt_knockback := 300.0
 @export var sword_cooldown := 2.5
 @export var grenade_cooldown := 30.0
@@ -57,6 +57,8 @@ var facing := 1.0
 var attack_timer := 0.0
 var current_health := 0
 var invulnerability_timer := 0.0
+var hurt_stun := 0.0              # temps restant de l'animation de dégât (aucune action possible)
+var hurt_blink := 0.0             # clignotement tant que dure l'invincibilité d'après-coup
 var spawn_position := Vector2.ZERO
 var visual_time := 0.0
 var lightning_timer := 0.0
@@ -67,7 +69,8 @@ var sandevistan_trail_timer := 0.0
 var sandevistan_active_model: Dictionary = {}
 var sandevistan_duration_total := 0.0
 var sandevistan_elapsed := 0.0
-const HURT_TINT_DURATION := 1.0
+const HURT_TINT_DURATION := 0.4
+const HURT_STUN := 0.4            # un coup encaissé : il accuse le choc, sans pouvoir rien faire
 var hurt_tint_timer := 0.0
 
 # --- État des gemmes ---
@@ -108,6 +111,12 @@ var attack_anim_timer := 0.0
 var was_in_air := false
 var anim_time := 0.0
 var current_anim_key := ""
+const HURT_PATHS := [
+	"res://animation/mench_hurt/hurt_1.png",
+	"res://animation/mench_hurt/hurt_2.png",
+	"res://animation/mench_hurt/hurt_3.png",
+	"res://animation/mench_hurt/hurt_4.png"
+]
 var animation_frames := {
 	"idle": [],
 	"walk_right": [],
@@ -115,9 +124,11 @@ var animation_frames := {
 	"jump_right": [],
 	"jump_left": [],
 	"shot_right": [],
-	"shot_left": []
+	"shot_left": [],
+	"hurt": []
 }
 var animation_fps := {
+	"hurt": 10.0,
 	"idle": 8.0,
 	"walk_right": 10.0,
 	"walk_left": 10.0,
@@ -133,7 +144,8 @@ var animation_offsets := {
 	"jump_right": [],
 	"jump_left": [],
 	"shot_right": [],
-	"shot_left": []
+	"shot_left": [],
+	"hurt": []
 }
 const IDLE_PATHS := [
 	"res://animation/mench_wait/courir_hero_right_1.png",
@@ -226,6 +238,7 @@ func _physics_process(raw_delta: float) -> void:
 		cd_delta *= slow_factor
 	shield_timer = maxf(0.0, shield_timer - cd_delta)
 	knockback_timer = maxf(0.0, knockback_timer - delta)
+	hurt_stun = maxf(0.0, hurt_stun - delta)
 	control_lock = maxf(0.0, control_lock - delta)
 	push_timer = maxf(0.0, push_timer - delta)
 	heal_power_timer = maxf(0.0, heal_power_timer - cd_delta)
@@ -244,8 +257,9 @@ func _physics_process(raw_delta: float) -> void:
 	_handle_move()
 	_handle_jump()
 	_handle_dash(delta)
-	_handle_power_cast()
-	_handle_tools()
+	if hurt_stun <= 0.0:
+		_handle_power_cast()
+		_handle_tools()
 	_update_camera(SandevistanTime.real_delta(raw_delta))
 	var speed_factor := SandevistanTime.user_velocity_factor("player", SandevistanTime.PLAYER_SHARE) * slow_factor
 	velocity *= speed_factor
@@ -336,7 +350,7 @@ func _get_horizontal_input() -> float:
 	return 0.0
 
 func _handle_jump() -> void:
-	if control_lock > 0.0 or locked_actions.has("jump"):
+	if control_lock > 0.0 or hurt_stun > 0.0 or locked_actions.has("jump"):
 		return
 	if Input.is_action_just_pressed("jump") and jumps_left > 0:
 		var in_air := not is_on_floor()
@@ -354,7 +368,7 @@ func _handle_dash(delta: float) -> void:
 	if dash_cooldown_timer <= 0.0:
 		dash_charges = max_charges
 	dash_charges = mini(dash_charges, max_charges)
-	if Input.is_action_just_pressed("dash") and not is_dashing and dash_charges > 0 and control_lock <= 0.0 and not locked_actions.has("dash") and power_manager.can_dash_ability():
+	if Input.is_action_just_pressed("dash") and not is_dashing and dash_charges > 0 and control_lock <= 0.0 and hurt_stun <= 0.0 and not locked_actions.has("dash") and power_manager.can_dash_ability():
 		dash_charges -= 1
 		dash_cooldown_timer = float(dash_opt.get("dash_cd", dash_cooldown)) * power_manager.green_cooldown_multiplier()
 		dash_trail_timer = 0.0
@@ -695,7 +709,9 @@ func take_damage(amount: int, source_x: float) -> void:
 	var knockback_direction := -1.0 if source_x > global_position.x else 1.0
 	velocity.x = knockback_direction * hurt_knockback
 	velocity.y = jump_force * 0.4
-	knockback_timer = 0.16
+	knockback_timer = HURT_STUN
+	hurt_stun = HURT_STUN
+	hurt_blink = invulnerability_time
 	is_dashing = false
 	_play_hurt_animation()
 	sfx_hurt.play()
@@ -723,6 +739,8 @@ func _respawn() -> void:
 	meteor_diving = false
 	external_slow_timer = 0.0
 	knockback_timer = 0.0
+	hurt_stun = 0.0
+	hurt_blink = 0.0
 	global_position = spawn_position
 	velocity = Vector2.ZERO
 	snap_camera()
@@ -749,6 +767,10 @@ func _update_visuals(_delta: float) -> void:
 		character_sprite.modulate = Color(1.0, 0.6, 0.6, 1.0)
 		if hurt_tint_timer <= 0.0:
 			_clear_hurt_tint()
+	# Intouchable après un coup : il clignote.
+	if hurt_blink > 0.0:
+		hurt_blink = maxf(0.0, hurt_blink - _delta)
+		character_sprite.modulate.a = 0.35 if hurt_blink > 0.0 and fmod(hurt_blink, 0.16) < 0.08 else 1.0
 
 func _play_hurt_animation() -> void:
 	hurt_tint_timer = HURT_TINT_DURATION
@@ -1022,6 +1044,8 @@ func _update_sprite_animation(delta: float) -> void:
 	var fps := float(animation_fps.get(current_anim_key, 8.0))
 	anim_time += delta
 	var idx := int(floor(anim_time * fps)) % frames.size()
+	if current_anim_key == "hurt":
+		idx = mini(int(floor(anim_time * fps)), frames.size() - 1)      # jouée une fois
 	var tex: Texture2D = frames[idx]
 	character_sprite.flip_h = _should_flip_animation(current_anim_key)
 	if tex != null:
@@ -1034,6 +1058,8 @@ func _update_sprite_animation(delta: float) -> void:
 		character_sprite.offset = Vector2.ZERO
 
 func _pick_animation_key() -> String:
+	if hurt_stun > 0.0 and (animation_frames["hurt"] as Array).size() > 0:
+		return "hurt"
 	if attack_anim_timer > 0.0:
 		if facing < 0.0 and (animation_frames["shot_left"] as Array).size() > 0:
 			return "shot_left"
@@ -1116,6 +1142,7 @@ func _load_known_animation_sets() -> void:
 	_apply_animation_paths("jump_left", JUMP_LEFT_PATHS)
 	_apply_animation_paths("shot_right", SHOT_RIGHT_PATHS)
 	_apply_animation_paths("shot_left", SHOT_LEFT_PATHS)
+	_apply_animation_paths("hurt", HURT_PATHS)
 
 func _apply_animation_paths(key: String, paths: Array) -> void:
 	var frames: Array[Texture2D] = []
@@ -1190,7 +1217,7 @@ static func _extract_frame_index(name: String) -> int:
 	return 0
 
 func _should_flip_animation(anim_key: String) -> bool:
-	if anim_key == "idle":
+	if anim_key == "idle" or anim_key == "hurt":
 		return facing < 0.0
 	if not anim_key.ends_with("_left"):
 		return false
