@@ -465,6 +465,7 @@ func _update_halt() -> void:
 	if want == halted:
 		return
 	halted = want
+	JavaScriptBridge.eval("window.mentchikSfx && window.mentchikSfx.mute(%s)" % ("true" if halted else "false"), true)   # bruitages en direct (WebSfx)
 	if halted:
 		_release_all()
 		paused_before = get_tree().paused

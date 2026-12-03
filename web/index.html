@@ -228,6 +228,59 @@ html.mentchik-tip #mentchik-tip { display: block; }
 	if (!coarse && !mobile) return;            // PC : rien ne change
 	var root = document.documentElement;
 	root.classList.add("mentchik-touch");      // lu par le jeu (TouchControls.gd)
+	// Bruitages en direct (scripts/audio/WebSfx.gd) : le mixeur du moteur les sort en retard sur telephone.
+	var sfx = { ctx: null, out: null, bufs: {}, muted: false };
+	function sfxCtx() {
+		if (!sfx.ctx) {
+			var AC = window.AudioContext || window.webkitAudioContext;
+			if (!AC) return null;
+			try { sfx.ctx = new AC({ latencyHint: "interactive" }); } catch (e) { sfx.ctx = new AC(); }
+			sfx.out = sfx.ctx.createGain();
+			sfx.out.connect(sfx.ctx.destination);
+		}
+		return sfx.ctx;
+	}
+	function sfxWake() {
+		var c = sfxCtx();
+		if (c && c.state !== "running" && !sfx.muted) { try { c.resume(); } catch (e) {} }
+	}
+	window.addEventListener("touchstart", sfxWake, { passive: true, capture: true });
+	window.addEventListener("touchend", sfxWake, { passive: true, capture: true });
+	window.mentchikSfx = {
+		load: function (id, b64, rate, stereo) {
+			var c = sfxCtx();
+			if (!c) return;
+			var bin = atob(b64), ch = stereo ? 2 : 1, n = Math.floor(bin.length / 2 / ch);
+			if (n < 1) return;
+			var buf = c.createBuffer(ch, n, rate);
+			for (var k = 0; k < ch; k++) {
+				var data = buf.getChannelData(k);
+				for (var i = 0; i < n; i++) {
+					var o = (i * ch + k) * 2;
+					var v = bin.charCodeAt(o) | (bin.charCodeAt(o + 1) << 8);
+					data[i] = (v >= 32768 ? v - 65536 : v) / 32768;
+				}
+			}
+			sfx.bufs[id] = buf;
+		},
+		play: function (id, volume, pitch) {
+			var c = sfx.ctx, buf = sfx.bufs[id];
+			if (!c || !buf || sfx.muted || c.state !== "running" || !(volume > 0.001)) return;
+			var src = c.createBufferSource();
+			src.buffer = buf;
+			src.playbackRate.value = pitch > 0.05 ? pitch : 1;
+			var g = c.createGain();
+			g.gain.value = Math.min(volume, 4);
+			src.connect(g);
+			g.connect(sfx.out);
+			src.start();
+		},
+		mute: function (on) {
+			sfx.muted = !!on;
+			if (!sfx.ctx) return;
+			try { if (on) sfx.ctx.suspend(); else sfx.ctx.resume(); } catch (e) {}
+		}
+	};
 	var standalone = !!navigator.standalone
 		|| !!(window.matchMedia && window.matchMedia("(display-mode: fullscreen), (display-mode: standalone)").matches);
 	if (standalone) root.classList.add("mentchik-standalone");   // lance depuis l'ecran d'accueil : deja en grand
@@ -347,7 +400,7 @@ html.mentchik-tip #mentchik-tip { display: block; }
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":11302480,"index.wasm":35708238},"focusCanvas":true,"gdextensionLibs":[]};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":11306752,"index.wasm":35708238},"focusCanvas":true,"gdextensionLibs":[]};
 const engine = new Engine(GODOT_CONFIG);
 
 (function () {
