@@ -62,6 +62,7 @@ class KeyHint extends Node2D:
 	var shown := 0.0
 	var target := 0.0
 	var age := 0.0
+	var ink := Color(0.1, 0.22, 0.38)     # couleur de la légende (claire sur un ciel sombre)
 	func reveal() -> void:
 		target = 1.0
 	func _process(delta: float) -> void:
@@ -88,7 +89,7 @@ class KeyHint extends Node2D:
 			draw_string(KEY_FONT, rect.position + Vector2((rect.size.x - size.x) * 0.5, 43.0), keys[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(0.12, 0.24, 0.4, shown))
 			x += widths[i] + 14.0
 		var cap := TEXT_FONT.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 26)
-		draw_string(TEXT_FONT, Vector2(-cap.x * 0.5, 80.0), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color(0.1, 0.22, 0.38, shown))
+		draw_string(TEXT_FONT, Vector2(-cap.x * 0.5, 80.0), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color(ink.r, ink.g, ink.b, shown))
 
 # ------------------------------------------------------------------ halo et texte des explications
 ## Texte d'explication, en gros. Ce qui est entre crochets — « Appuie sur [K] » — est dessiné comme une touche.

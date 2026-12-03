@@ -1,6 +1,7 @@
 extends Node2D
 const IntroCinematic = preload("res://scripts/ui/IntroCinematic.gd")
 const TutorialLevel = preload("res://scripts/tutorial/TutorialLevel.gd")
+const GemTutorialLevel = preload("res://scripts/tutorial/GemTutorialLevel.gd")
 
 const UIThemeBuilder = preload("res://scripts/ui/UITheme.gd")
 const AudioSynth = preload("res://scripts/audio/AudioSynth.gd")
@@ -202,7 +203,8 @@ func _offer_tutorial() -> void:
 	_show_tutorial_prompt()
 
 ## `on_no` : ce qui se passe si le joueur refuse (rien au lancement, la nouvelle aventure depuis le menu).
-func _show_tutorial_prompt(on_no: Callable = Callable()) -> void:
+## `question` et `on_yes` : la même fenêtre sert à proposer le tutoriel des Vitraux après le niveau 1.
+func _show_tutorial_prompt(on_no: Callable = Callable(), question: String = "Faire le tutoriel ?", on_yes: Callable = Callable()) -> void:
 	tutorial_offered = true
 	tutorial_prompt = CanvasLayer.new()
 	tutorial_prompt.layer = 70
@@ -217,7 +219,7 @@ func _show_tutorial_prompt(on_no: Callable = Callable()) -> void:
 	box.add_theme_constant_override("separation", 34)
 	dim.add_child(box)
 	var title := Label.new()
-	title.text = "Faire le tutoriel ?"
+	title.text = question
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if menu_title_font != null:
 		title.add_theme_font_override("font", menu_title_font)
@@ -242,7 +244,10 @@ func _show_tutorial_prompt(on_no: Callable = Callable()) -> void:
 	no.focus_neighbor_left = no.get_path_to(yes)
 	yes.pressed.connect(func() -> void:
 		_close_tutorial_prompt()
-		_start_tutorial())
+		if on_yes.is_valid():
+			on_yes.call()
+		else:
+			_start_tutorial())
 	no.pressed.connect(func() -> void:
 		_close_tutorial_prompt()
 		if on_no.is_valid():
@@ -304,6 +309,38 @@ func _start_tutorial() -> void:
 	current_level.finished.connect(_on_tutorial_finished)
 	_play_level_music(true)
 	await _iris(true, Vector2(0.25, 0.7))
+
+var gem_tutorial_offered := false   # une seule proposition par lancement
+
+## Le tutoriel des Vitraux : la partie est mise de côté, on y joue avec des vitraux prêtés, puis niveau 2.
+func _start_gem_tutorial() -> void:
+	await _iris(false)
+	_clear_level()
+	$Hub.visible = false
+	menu_ui_layer.visible = false
+	_hide_all_menu_panels()
+	if menu_background_texture != null:
+		menu_background_texture.visible = false
+	$Background.visible = false
+	sky_glow.visible = false
+	_stop_menu_music()
+	GameState.begin_gem_sandbox(GemTutorialLevel.BUDGET)
+	current_level = GemTutorialLevel.new()
+	current_level.equipment_ui = $EquipmentUI
+	level_container.add_child(current_level)
+	var player := player_scene.instantiate()
+	player.global_position = Vector2(160, GemTutorialLevel.FLOOR_TOP - 21.0)
+	current_level.add_child(player)
+	current_level.setup_for_player(player)
+	current_level.finished.connect(_on_gem_tutorial_finished)
+	_play_level_music()
+	await _iris(true, Vector2(0.25, 0.7))
+
+func _on_gem_tutorial_finished() -> void:
+	await _iris(false, Vector2(0.5, 0.6), 0.9)
+	_start_level("niveau_2")                    # _clear_level rend la vraie partie
+	await get_tree().create_timer(0.25).timeout
+	await _iris(true, Vector2(0.2, 0.6), 0.8)
 
 ## Fin du tutoriel : l'iris se referme sur Mentchik, puis s'ouvre sur le menu.
 func _on_tutorial_finished() -> void:
@@ -378,6 +415,8 @@ func _return_to_hub() -> void:
 	_refresh_hub_text()
 
 func _clear_level() -> void:
+	if current_level != null and is_instance_valid(current_level) and current_level.is_in_group("gem_tutorial"):
+		GameState.end_sandbox()                 # la vraie partie revient telle qu'elle était
 	for child in level_container.get_children():
 		child.queue_free()
 	current_level = null
@@ -391,6 +430,15 @@ func _refresh_hub_text() -> void:
 func _on_request_next_level(next_level_id: String) -> void:
 	if next_level_id == "":
 		return
+	# Après le premier niveau : on propose d'expliquer les vitraux avant de continuer.
+	if next_level_id == "niveau_2" and not gem_tutorial_offered and not GameState.dev_session and not OS.has_environment("MENTCHIK_TEST"):
+		gem_tutorial_offered = true
+		_show_tutorial_prompt(_go_to_level.bind(next_level_id), "Voulez-vous que l'on vous explique
+les pouvoirs des vitraux ?", _start_gem_tutorial)
+		return
+	_go_to_level(next_level_id)
+
+func _go_to_level(next_level_id: String) -> void:
 	transition_title_label.visible = true
 	transition_title_label.text = "Transition vers %s..." % next_level_id
 	await _play_fade(1.0, 0.4)

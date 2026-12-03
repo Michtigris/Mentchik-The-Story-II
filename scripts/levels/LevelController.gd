@@ -1140,32 +1140,24 @@ func _show_level_intro() -> void:
 func _create_level_number_overlay() -> void:
 	level_number_label = Label.new()
 	level_number_label.text = str(level_index)
-	# Dans le thème : chiffre en pixels, doré, cerné de bleu nuit, sous le mot « NIVEAU ».
-	var pixel_font: Font = load("res://fonts/PressStart2P-Regular.ttf")
-	level_number_label.add_theme_font_override("font", pixel_font)
+	# Dans le thème : chiffre en pixels, doré, cerné de bleu nuit. Il est posé dans le décor, au point de
+	# départ du joueur, juste à sa droite : on le laisse derrière soi en avançant.
+	level_number_label.add_theme_font_override("font", load("res://fonts/PressStart2P-Regular.ttf"))
 	level_number_label.add_theme_font_size_override("font_size", 200)
 	level_number_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.5))
 	level_number_label.add_theme_color_override("font_outline_color", Color(0.05, 0.06, 0.14))
 	level_number_label.add_theme_constant_override("outline_size", 20)
 	level_number_label.modulate.a = 0.6
-	var caption := Label.new()
-	caption.text = "NIVEAU"
-	caption.add_theme_font_override("font", pixel_font)
-	caption.add_theme_font_size_override("font_size", 28)
-	caption.add_theme_color_override("font_color", Color(1.0, 0.88, 0.5))
-	caption.add_theme_color_override("font_outline_color", Color(0.05, 0.06, 0.14))
-	caption.add_theme_constant_override("outline_size", 10)
-	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	level_number_label.add_child(caption)
 	level_number_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	level_number_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	level_number_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	$UILayer.add_child(level_number_label)
-	$UILayer.move_child(level_number_label, 0)
-	level_number_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)     # au centre de l'écran
-	caption.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	caption.offset_top = 196.0
+	level_number_label.size = LEVEL_NUMBER_SIZE
+	level_number_label.position = Vector2(LEVEL_NUMBER_X - LEVEL_NUMBER_SIZE.x * 0.5, 110.0)
+	level_number_label.z_index = -7                    # derrière les dalles et les personnages
+	add_child(level_number_label)
+
+const LEVEL_NUMBER_X := 170.0                         # le joueur apparaît en x = 80
+const LEVEL_NUMBER_SIZE := Vector2(320.0, 240.0)
 
 func _level_accent_color() -> Color:
 	var colors := [

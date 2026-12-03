@@ -420,6 +420,26 @@ func prepare_dev_vitraux_selection() -> void:
 	powers_changed.emit()
 	progression_changed.emit()
 
+## Tutoriel des Vitraux : la vraie partie est mise de côté (rien n'est sauvegardé), on repart sans vitrail
+## avec un budget de coût fixe. end_sandbox() la remet telle quelle.
+func begin_gem_sandbox(budget: int) -> void:
+	if not dev_session:
+		dev_snapshot = export_save_data().duplicate(true)
+		dev_session = true
+	gem_levels.clear()
+	gem_choices.clear()
+	pending_choices.clear()
+	unlocked_powers.clear()
+	equipped_powers.clear()
+	bonus_budget = budget - completed_levels.size()
+	powers_changed.emit()
+	progression_changed.emit()
+
+func end_sandbox() -> void:
+	if dev_session:
+		dev_session = false
+		import_save_data(dev_snapshot)
+
 func activate_dev_combat_modifiers() -> void:
 	dev_infinite_health = true
 	dev_damage_multiplier = 2.0

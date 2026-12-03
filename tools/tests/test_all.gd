@@ -64,6 +64,7 @@ func _ready() -> void:
 	await test_restart_prompt()
 	await test_enemy_obstacles()
 	await test_tutorial()
+	await test_gem_tutorial()
 	GameState.reset_for_new_adventure()
 	print("")
 	print("RESULTAT: %d verifications, %d echec(s)" % [checks, failures])
@@ -1197,4 +1198,75 @@ func test_level_recap() -> void:
 	await frames(2)
 	check(last.buttons.size() == 2, "dernier niveau : pas de bouton suivant")
 	last.queue_free()
+	GameState.reset_for_new_adventure()
+
+func test_gem_tutorial() -> void:
+	section("Tutoriel des Vitraux : vitraux pretes, equiper, monter de niveau, la vraie partie revient")
+	var ids = GemData.POWER_IDS
+	GameState.reset_for_new_adventure()
+	GameState.grant_level_completion_rewards("niveau_1", GemData.ORDER[0], false)
+	var gems_before: Array = GameState.unlocked_powers.duplicate()
+	var kills_before: int = GameState.total_kills
+	main._start_gem_tutorial()
+	await wait(1.6)
+	var level: Node = main.current_level
+	var p: Node = get_tree().get_nodes_in_group("player")[0]
+	check(level.is_in_group("gem_tutorial") and GameState.unlocked_powers.is_empty() and GameState.cost_budget() == level.BUDGET, "on repart sans vitrail, avec un budget fixe")
+	check(get_tree().get_first_node_in_group("tutorial") == null, "le menu des Vitraux n'est pas bloque ici")
+	p.global_position.x = level.SHARDS[0]
+	p.snap_camera()
+	await wait(0.7)
+	check(level.phase == 1 and GameState.is_power_unlocked(ids.YELLOW_TIME) and not GameState.is_power_equipped(ids.YELLOW_TIME), "premier vitrail ramasse : Ecrasement, pas encore equipe")
+	check(level.banner.visible, "la consigne dit d'ouvrir le menu")
+	p.global_position.x = level.SHARDS[0] + 400.0
+	await frames(3)
+	check(p.global_position.x <= level.gate_x + 1.0, "on n'avance pas tant qu'il n'est pas equipe")
+	GameState.equip_power(ids.YELLOW_TIME)
+	await wait(0.7)
+	check(level.phase == 2 and level.wave.size() == 2 and String(level.wave[0].get_meta("skin")) == "imp", "equipe : deux petites gargouilles arrivent")
+	for imp in level.wave:
+		imp.apply_hit(-1, true)
+	await wait(0.6)
+	check(level.phase == 3 and level.gate_x > level.SHARDS[1], "battues : la route est libre jusqu'au vitrail suivant")
+	p.global_position.x = level.SHARDS[1]
+	p.snap_camera()
+	await wait(0.7)
+	GameState.equip_power(ids.VIOLET_SHADOW)
+	await wait(0.7)
+	check(level.phase == 5 and level.wave.size() == 3 and p.power_manager.can_dash_ability(), "deuxieme vitrail : Dash, trois gargouilles")
+	for imp in level.wave:
+		imp.apply_hit(-1, true)
+	await frames(5)
+	check(level.phase == 5, "il faut aussi avoir essaye le dash")
+	level.dash_done = true
+	await frames(5)
+	check(level.phase == 6, "dash essaye : on continue")
+	p.global_position.x = level.SHARDS[2]
+	p.snap_camera()
+	await wait(0.7)
+	GameState.equip_power(ids.BLUE_VISION)
+	await frames(6)
+	check(level.phase == 8 and GameState.equipped_powers.size() == 3, "troisieme vitrail : Impulsion, trois vitraux equipes")
+	p.global_position = Vector2(level.SHARDS[3], level.FLOOR_TOP - 21.0)
+	p.snap_camera()
+	await wait(0.8)
+	var choices := level.get_children().filter(func(c: Node) -> bool: return c.has_method("_choose"))
+	check(level.phase == 9 and choices.size() == 1 and GameState.gem_level(ids.YELLOW_TIME) == 2, "le meme vitrail une seconde fois : niveau 2, choix du style")
+	if choices.size() == 1:
+		choices[0].opened_at_ms -= 1000
+		choices[0]._choose(0)
+	await wait(0.9)
+	check(not get_tree().paused and String(GameState.gem_option(ids.YELLOW_TIME).get("name", "")) == "Enclume" and GameState.equipped_powers.size() == 3, "style choisi (cout 3) : les trois tiennent dans le budget")
+	check(level.wave.size() == 5, "la derniere bande arrive")
+	var done := [false]
+	level.finished.connect(func() -> void: done[0] = true)
+	for imp in level.wave:
+		imp.apply_hit(-1, true)
+	await wait(1.6)
+	check(done[0], "derniere bande battue : le tutoriel est fini")
+	await wait(2.6)
+	check(main.current_level != null and main.current_level.has_signal("request_next_level"), "puis le niveau 2 commence")
+	check(not GameState.dev_session and GameState.unlocked_powers == gems_before and GameState.gem_level(ids.YELLOW_TIME) == 0, "la vraie partie revient telle quelle : rien du tutoriel n'est garde")
+	check(GameState.total_kills == kills_before, "les gargouilles du tutoriel ne comptent pas")
+	main._return_to_hub()
 	GameState.reset_for_new_adventure()
