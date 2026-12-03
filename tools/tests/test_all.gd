@@ -65,6 +65,7 @@ func _ready() -> void:
 	await test_enemy_obstacles()
 	await test_tutorial()
 	await test_gem_tutorial()
+	await test_tutorial_without_gems()
 	GameState.reset_for_new_adventure()
 	print("")
 	print("RESULTAT: %d verifications, %d echec(s)" % [checks, failures])
@@ -1269,4 +1270,19 @@ func test_gem_tutorial() -> void:
 	check(not GameState.dev_session and GameState.unlocked_powers == gems_before and GameState.gem_level(ids.YELLOW_TIME) == 0, "la vraie partie revient telle quelle : rien du tutoriel n'est garde")
 	check(GameState.total_kills == kills_before, "les gargouilles du tutoriel ne comptent pas")
 	main._return_to_hub()
+	GameState.reset_for_new_adventure()
+
+func test_tutorial_without_gems() -> void:
+	section("Tutoriel : aucun vitrail de la partie en cours n'y est actif")
+	var orange: int = GameState.POWER_IDS.ORANGE_MOBILITY
+	GameState.reset_for_new_adventure()
+	GameState.grant_level_completion_rewards("niveau_1", orange, false)
+	check(GameState.is_power_equipped(orange), "la partie en cours a un vitrail equipe")
+	main._start_tutorial()
+	await wait(1.6)
+	var p: Node = get_tree().get_nodes_in_group("player")[0]
+	check(GameState.equipped_powers.is_empty() and p.power_manager.shot_pattern() == "", "dans le tutoriel : pas de vitrail, pas de tir croise")
+	main._return_to_hub()
+	await frames(3)
+	check(GameState.is_power_equipped(orange) and not GameState.dev_session, "de retour au menu : la partie retrouve son vitrail")
 	GameState.reset_for_new_adventure()

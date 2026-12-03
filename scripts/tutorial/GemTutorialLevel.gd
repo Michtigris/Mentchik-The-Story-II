@@ -171,7 +171,7 @@ func _build_ground() -> void:
 	wall.add_child(wall_sprite)
 	wall.z_index = -2
 	for x in SIGNS:
-		for part in [["poteau", Vector2(x - 4.0 * PX, FLOOR_TOP - 44.0 * PX), false], ["fleche", Vector2(x + 4.0 * PX, FLOOR_TOP - 36.0 * PX), true]]:
+		for part in [["poteau", Vector2(x - 3.0 * PX, FLOOR_TOP - 44.0 * PX), false], ["fleche", Vector2(x + 6.0 * PX, FLOOR_TOP - 36.0 * PX), true]]:
 			var sprite := Sprite2D.new()
 			sprite.texture = load("res://img/tuto/%s.png" % part[0])
 			sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST

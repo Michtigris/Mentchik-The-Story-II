@@ -300,6 +300,7 @@ func _start_tutorial() -> void:
 	$Background.visible = false
 	sky_glow.visible = false
 	_stop_menu_music()
+	GameState.begin_gem_sandbox(0)              # aucun vitrail ici, quelle que soit la partie en cours
 	current_level = TutorialLevel.new()
 	level_container.add_child(current_level)
 	var player := player_scene.instantiate()
@@ -310,6 +311,7 @@ func _start_tutorial() -> void:
 	_play_level_music(true)
 	await _iris(true, Vector2(0.25, 0.7))
 
+var adventure_after_tutorial := false
 var gem_tutorial_offered := false   # une seule proposition par lancement
 
 ## Le tutoriel des Vitraux : la partie est mise de côté, on y joue avec des vitraux prêtés, puis niveau 2.
@@ -351,7 +353,12 @@ func _on_tutorial_finished() -> void:
 		var on_screen: Vector2 = hero.get_global_transform_with_canvas().origin
 		center = Vector2(clampf(on_screen.x / view.x, 0.1, 0.9), clampf(on_screen.y / view.y, 0.1, 0.9))
 	await _iris(false, center, 0.9)
+	var then_adventure := adventure_after_tutorial
 	_return_to_hub()
+	if then_adventure:                          # il venait de « Nouvelle aventure » : elle commence maintenant
+		iris_layer.visible = false
+		_start_new_adventure()
+		return
 	await get_tree().create_timer(0.25).timeout
 	await _iris(true, Vector2(0.5, 0.45), 0.8)
 
@@ -401,6 +408,7 @@ func _start_level_with_mode(level_id: String, enforce_unlock: bool) -> void:
 	_play_level_music()
 
 func _return_to_hub() -> void:
+	adventure_after_tutorial = false
 	_clear_level()
 	$Hub.visible = false
 	menu_ui_layer.visible = true
@@ -415,7 +423,7 @@ func _return_to_hub() -> void:
 	_refresh_hub_text()
 
 func _clear_level() -> void:
-	if current_level != null and is_instance_valid(current_level) and current_level.is_in_group("gem_tutorial"):
+	if current_level != null and is_instance_valid(current_level) and (current_level.is_in_group("gem_tutorial") or current_level.is_in_group("tutorial")):
 		GameState.end_sandbox()                 # la vraie partie revient telle qu'elle était
 	for child in level_container.get_children():
 		child.queue_free()
@@ -433,8 +441,7 @@ func _on_request_next_level(next_level_id: String) -> void:
 	# Après le premier niveau : on propose d'expliquer les vitraux avant de continuer.
 	if next_level_id == "niveau_2" and not gem_tutorial_offered and not GameState.dev_session and not OS.has_environment("MENTCHIK_TEST"):
 		gem_tutorial_offered = true
-		_show_tutorial_prompt(_go_to_level.bind(next_level_id), "Voulez-vous que l'on vous explique
-les pouvoirs des vitraux ?", _start_gem_tutorial)
+		_show_tutorial_prompt(_go_to_level.bind(next_level_id), "Voulez-vous que l'on vous explique\nles pouvoirs des vitraux ?", _start_gem_tutorial)
 		return
 	_go_to_level(next_level_id)
 
@@ -559,7 +566,11 @@ func _build_main_menu_buttons() -> void:
 	button_new_game.pressed.connect(func() -> void:
 		# Tutoriel pas encore proposé depuis le lancement : on le propose avant de partir.
 		if not tutorial_offered and not OS.has_environment("MENTCHIK_TEST"):
-			_show_tutorial_prompt(_start_new_adventure)
+			_show_tutorial_prompt(_start_new_adventure, "Faire le tutoriel ?", func() -> void:
+				GameState.reset_for_new_adventure()      # « Nouvelle aventure » a été demandé : on repart de zéro, tutoriel ou pas
+				_refresh_continue_button_state()
+				adventure_after_tutorial = true
+				_start_tutorial())
 		else:
 			_start_new_adventure()
 	)

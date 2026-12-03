@@ -20,7 +20,7 @@ const ARENA_RIGHT := 6080.0
 const AIM_X := 3200.0               # la leçon de visée : le joueur est retenu ici, sous la dalle du milieu
 const AIM_SPREAD := 150.0           # écart entre les trois dalles
 const AIM_TOP := FLOOR_TOP - 150.0  # dessus des dalles : trop haut pour y sauter
-const SIGNS := [220.0, 1300.0, 2180.0, 3600.0, 4520.0]     # pancartes « par là » le long du chemin
+const SIGNS := [220.0, 1300.0, 2180.0, 4520.0]     # pancartes « par là » le long du chemin (après la visée, c'est sa pancarte qui pivote)
 const SIGN_HEIGHT := 46.0          # hauteur du poteau, en pixels du décor
 const SLOW := 0.05                  # explication d'une rencontre : le temps tourne à 5 %
 const HIT_SLOW := 0.5               # touché : simple ralenti de moitié, bord rouge, le jeu continue
@@ -358,7 +358,7 @@ func _add_sign(x: float, angle: float) -> Node2D:
 	post.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	post.centered = false
 	post.scale = Vector2(PX, PX)
-	post.position = Vector2(x - 4.0 * PX, FLOOR_TOP - (SIGN_HEIGHT - 2.0) * PX)
+	post.position = Vector2(x - 3.0 * PX, FLOOR_TOP - (SIGN_HEIGHT - 2.0) * PX)
 	post.z_index = -8                                  # derrière les personnages
 	add_child(post)
 	var board := Node2D.new()
@@ -370,7 +370,7 @@ func _add_sign(x: float, angle: float) -> Node2D:
 	sprite.texture = load("res://img/tuto/fleche.png")
 	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	sprite.scale = Vector2(PX, PX)
-	sprite.offset = Vector2(4.0, 0.0)                  # le clou n'est pas au milieu du panneau : la pointe dépasse du poteau
+	sprite.offset = Vector2(6.0, 0.0)                  # le clou n'est pas au milieu du panneau : la pointe dépasse du poteau
 	board.add_child(sprite)
 	return board
 
@@ -552,7 +552,7 @@ func _aim_lesson() -> void:
 	wave.clear()
 	for i in 3:
 		_spawn_beast("bird" if i == 1 else "boar", AIM_X + (i - 1) * AIM_SPREAD, 1, 0.0, AIM_TOP)
-	await _explain("Trois bêtes perchées, hors de portée.\n[Z] + [M] : l'onde part vers le haut.\nAvec [Q] ou [D] en plus : en diagonale.", false)
+	await _explain("Trois bêtes perchées.\n[M] est directionnel :\nvise avec [Z] [Q] [D], puis appuie sur [M].", false)
 	for i in [4, 5, 6]:
 		hints[i].reveal()
 	encounter_ready = true
@@ -636,7 +636,7 @@ func _physics_process(delta: float) -> void:
 				gate_left = -INF
 	for i in hearts.size():
 		hearts[i].modulate = Color(1, 1, 1, 1) if i < player.current_health else Color(0.2, 0.2, 0.25, 0.5)
-	arrow.visible = phase < 10 and not explaining and gate_x - x > 320.0
+	arrow.visible = false                               # les pancartes suffisent
 	arrow.position.x = -40.0 + sin(time * 5.0) * 10.0
 	if boss != null and is_instance_valid(boss):
 		boss_fill.size.x = 400.0 * clampf(float(boss.health) / float(boss.max_health), 0.0, 1.0)
