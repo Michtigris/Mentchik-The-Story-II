@@ -1,0 +1,14 @@
+{
+  "name": "Mentchik The Story II",
+  "short_name": "Mentchik",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "icons": [
+    { "src": "index.apple-touch-icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "index.icon.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

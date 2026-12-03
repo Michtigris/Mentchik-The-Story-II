@@ -1,5 +1,11 @@
 <!-- mentchik-mobile : injecte dans web/index.html par tools/export_web.ps1 (ASCII seulement) -->
 		<meta name="theme-color" content="#000000">
+		<meta name="google" content="notranslate">
+		<link rel="manifest" href="manifest.json">
+		<meta name="apple-mobile-web-app-capable" content="yes">
+		<meta name="mobile-web-app-capable" content="yes">
+		<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+		<meta name="apple-mobile-web-app-title" content="Mentchik">
 		<style>
 html.mentchik-touch, html.mentchik-touch body {
 	overscroll-behavior: none;
@@ -20,13 +26,14 @@ html.mentchik-touch, html.mentchik-touch body {
 	align-items: center;
 	justify-content: center;
 	text-align: center;
-	gap: 24px;
+	gap: 22px;
 	padding: 24px;
 	box-sizing: border-box;
 }
 html.mentchik-touch.mentchik-portrait #mentchik-rotate { display: flex; }
 #mentchik-rotate b { font-size: 26px; }
-#mentchik-rotate span { font-size: 16px; color: #c9c3e0; max-width: 320px; }
+#mentchik-rotate span, #mentchik-rotate p { font-size: 16px; color: #c9c3e0; max-width: 320px; margin: 0; }
+#mentchik-rotate p b { font-size: inherit; color: #ffe9a8; }
 #mentchik-big {
 	display: flex;
 	align-items: center;
@@ -40,11 +47,6 @@ html.mentchik-touch.mentchik-portrait #mentchik-rotate { display: flex; }
 }
 #mentchik-big:active { background: #2e3463; }
 #mentchik-big svg { width: 34px; height: 34px; }
-html.mentchik-nofs #mentchik-big { display: none; }
-html:not(.mentchik-nofs) #mentchik-turn { display: none; }
-/* deja en plein ecran mais toujours debout (verrouillage refuse) : on demande de tourner */
-html.mentchik-full #mentchik-big, html.mentchik-full #mentchik-hint { display: none; }
-html.mentchik-full #mentchik-turn { display: block; }
 #mentchik-turn .phone {
 	width: 58px;
 	height: 98px;
@@ -58,6 +60,13 @@ html.mentchik-full #mentchik-turn { display: block; }
 	50%, 85% { transform: rotate(-90deg); }
 	100% { transform: rotate(0deg); }
 }
+/* Android : grand bouton. iPhone (pas de plein ecran) : on demande de tourner, avec l'astuce ecran d'accueil. */
+html.mentchik-nofs #mentchik-big, html.mentchik-nofs #mentchik-hint { display: none; }
+html:not(.mentchik-nofs) #mentchik-turn, html:not(.mentchik-nofs) #mentchik-ios { display: none; }
+html.mentchik-standalone #mentchik-ios { display: none; }
+/* deja en plein ecran mais toujours debout (verrouillage refuse) : on demande de tourner */
+html.mentchik-full #mentchik-big, html.mentchik-full #mentchik-hint { display: none; }
+html.mentchik-full #mentchik-turn { display: block; }
 #mentchik-fs {
 	display: none;
 	position: fixed;
@@ -73,9 +82,25 @@ html.mentchik-full #mentchik-turn { display: block; }
 	opacity: 0.7;
 }
 #mentchik-fs svg { width: 100%; height: 100%; display: block; }
-html.mentchik-touch:not(.mentchik-nofs) #mentchik-fs { display: block; }
+html.mentchik-touch:not(.mentchik-standalone) #mentchik-fs { display: block; }
 html.mentchik-portrait #mentchik-fs { display: none !important; }
 html.mentchik-full #mentchik-fs .enter, html:not(.mentchik-full) #mentchik-fs .leave { display: none; }
+#mentchik-tip {
+	display: none;
+	position: fixed;
+	left: 40px;
+	top: 6px;
+	z-index: 9998;
+	max-width: 330px;
+	padding: 12px 14px;
+	border: 2px solid #ffe9a8;
+	border-radius: 10px;
+	background: rgba(11, 13, 26, 0.94);
+	color: #ffe9a8;
+	font: 15px/1.4 'Noto Sans', Arial, sans-serif;
+	text-align: left;
+}
+html.mentchik-tip #mentchik-tip { display: block; }
 		</style>
 		<script>
 (function () {
@@ -85,12 +110,18 @@ html.mentchik-full #mentchik-fs .enter, html:not(.mentchik-full) #mentchik-fs .l
 	if (!coarse && !mobile) return;            // PC : rien ne change
 	var root = document.documentElement;
 	root.classList.add("mentchik-touch");      // lu par le jeu (TouchControls.gd)
+	var standalone = !!navigator.standalone
+		|| !!(window.matchMedia && window.matchMedia("(display-mode: fullscreen), (display-mode: standalone)").matches);
+	if (standalone) root.classList.add("mentchik-standalone");   // lance depuis l'ecran d'accueil : deja en grand
 	var canFull = !!(root.requestFullscreen || root.webkitRequestFullscreen);
-	if (!canFull) root.classList.add("mentchik-nofs");   // iPhone : pas de plein ecran, on demande de tourner
+	if (!canFull) root.classList.add("mentchik-nofs");   // iPhone : le navigateur refuse le plein ecran
+	var userLeft = false;                       // sorti du plein ecran par l'icone : on ne le remet pas tout seul
 	function isFull() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+	function portrait() { return window.innerHeight > window.innerWidth; }
 	function refresh() {
-		root.classList.toggle("mentchik-portrait", window.innerHeight > window.innerWidth);
+		root.classList.toggle("mentchik-portrait", portrait());
 		root.classList.toggle("mentchik-full", isFull());
+		if (portrait()) userLeft = false;      // retourne en vertical : la prochaine fois, plein ecran a nouveau
 	}
 	refresh();
 	window.addEventListener("resize", refresh);
@@ -105,8 +136,12 @@ html.mentchik-full #mentchik-fs .enter, html:not(.mentchik-full) #mentchik-fs .l
 		} catch (e) {}
 		refresh();
 	}
-	// En grand, comme une video : plein ecran puis paysage (le navigateur demande un geste).
+	// En grand, comme une video : plein ecran puis paysage (le navigateur exige un geste).
+	var entering = false;
 	function enter() {
+		if (entering || isFull()) return;
+		entering = true;
+		setTimeout(function () { entering = false; }, 800);
 		try {
 			if (root.requestFullscreen) {
 				root.requestFullscreen({ navigationUI: "hide" }).then(lock, lock);
@@ -117,34 +152,53 @@ html.mentchik-full #mentchik-fs .enter, html:not(.mentchik-full) #mentchik-fs .l
 		} catch (e) {}
 	}
 	function leave() {
+		userLeft = true;
 		try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {}
 		try {
 			if (document.exitFullscreen) document.exitFullscreen();
 			else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
 		} catch (e) {}
 	}
+	// Telephone tourne a l'horizontale : le premier toucher met le jeu en plein ecran.
+	window.addEventListener("touchend", function () {
+		root.classList.remove("mentchik-tip");
+		if (canFull && !standalone && !portrait() && !isFull() && !userLeft) enter();
+	}, { passive: true, capture: true });
 	var corners = '<svg class="enter" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="square">'
 		+ '<path d="M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6"/></svg>'
 		+ '<svg class="leave" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="square">'
 		+ '<path d="M9 3v6H3M21 9h-6V3M15 21v-6h6M3 15h6v6"/></svg>';
+	var iosTip = 'Sur iPhone, le navigateur ne permet pas le plein &eacute;cran.<br>'
+		+ 'Touche <b>Partager</b> puis <b>Sur l&rsquo;&eacute;cran d&rsquo;accueil</b> : '
+		+ 'lanc&eacute; depuis son ic&ocirc;ne, le jeu s&rsquo;ouvre en grand, sans barres.';
 	document.addEventListener("DOMContentLoaded", function () {
 		var d = document.createElement("div");
 		d.id = "mentchik-rotate";
+		d.setAttribute("translate", "no");
 		d.innerHTML = '<button id="mentchik-big" type="button">'
 			+ '<svg viewBox="0 0 24 24" fill="none" stroke="#ffe9a8" stroke-width="2.6" stroke-linecap="square"><path d="M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6"/></svg>'
 			+ 'Jouer en grand</button>'
 			+ '<span id="mentchik-hint">Le jeu passe en plein &eacute;cran, &agrave; l&rsquo;horizontale.</span>'
-			+ '<div id="mentchik-turn"><div class="phone"></div><b>Tourne ton t&eacute;l&eacute;phone</b></div>';
+			+ '<div id="mentchik-turn"><div class="phone"></div><b>Tourne ton t&eacute;l&eacute;phone</b></div>'
+			+ '<p id="mentchik-ios">' + iosTip + '</p>';
 		document.body.appendChild(d);
 		d.querySelector("#mentchik-big").addEventListener("click", enter);
-		if (!canFull) d.querySelector("#mentchik-hint").style.display = "none";
 		var b = document.createElement("button");
 		b.id = "mentchik-fs";
 		b.type = "button";
 		b.setAttribute("aria-label", "Plein ecran");
 		b.innerHTML = corners;
-		b.addEventListener("click", function () { if (isFull()) leave(); else enter(); });
+		b.addEventListener("click", function (ev) {
+			ev.stopPropagation();
+			if (!canFull) { root.classList.toggle("mentchik-tip"); return; }
+			if (isFull()) leave(); else { userLeft = false; enter(); }
+		});
 		document.body.appendChild(b);
+		var tip = document.createElement("div");
+		tip.id = "mentchik-tip";
+		tip.setAttribute("translate", "no");
+		tip.innerHTML = iosTip;
+		document.body.appendChild(tip);
 		refresh();
 	});
 })();

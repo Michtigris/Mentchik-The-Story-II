@@ -50,6 +50,25 @@ if ($html -notmatch 'favicon\.ico\?v=') {
 }
 # Telephone : plein ecran + paysage au toucher, ecran "Tourne ton telephone" en portrait (tools/web_mobile.html)
 $mobileBlock = [IO.File]::ReadAllText((Join-Path $Root "tools\web_mobile.html"))
+# Page en francais : pas de barre "traduire de l'anglais" sur telephone
+$html = $html -replace '<html lang="en">', '<html lang="fr" translate="no" class="notranslate">'
+# Ecran d'accueil (iPhone surtout, ou le navigateur refuse le plein ecran) : le jeu s'ouvre en grand, a l'horizontale
+@'
+{
+  "name": "Mentchik The Story II",
+  "short_name": "Mentchik",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "icons": [
+    { "src": "index.apple-touch-icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "index.icon.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
+'@ | ForEach-Object { [IO.File]::WriteAllText((Join-Path $WebDir "manifest.json"), $_) }
 if ($html -notmatch "mentchik-mobile") {
 	$idx = $html.IndexOf("</head>")
 	if ($idx -lt 0) { throw "index.html : </head> introuvable" }
