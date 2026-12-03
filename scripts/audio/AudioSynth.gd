@@ -9,6 +9,17 @@ const SQUARE := 0
 const TRIANGLE := 1
 const NOISE := 2
 const KICK := 3
+const AUDIO_DIR := "res://audio/"
+
+## La bande-son enregistrée (res://audio/, fabriquée par tools/audio/render_audio.py) passe avant
+## la synthèse 8-bit ci-dessous, qui ne sert plus que de secours si un fichier manque.
+static func _recorded(path: String, loop: bool) -> AudioStream:
+	if not ResourceLoader.exists(AUDIO_DIR + path):
+		return null
+	var stream: AudioStream = load(AUDIO_DIR + path)
+	if stream is AudioStreamOggVorbis:
+		stream.loop = loop
+	return stream
 
 static func _wav(data: PackedByteArray, rate: int = 44100, loop: bool = false) -> AudioStreamWAV:
 	var stream := AudioStreamWAV.new()
@@ -148,6 +159,9 @@ static func _bars_into(buf: PackedFloat32Array, rate: int, offset: float, bpm: f
 ## Intro : un seul morceau de 40 s calé sur les plans. La ville paisible (0 s), le démon (5,5 s),
 ## le vitrail qui éclate (17,6 s), les gargouilles (23,4 s), le héros (30,4 s).
 static func make_intro_music() -> AudioStream:
+	var recorded := _recorded("music/intro.ogg", false)
+	if recorded != null:
+		return recorded
 	var rate := 22050
 	var buf := PackedFloat32Array()
 	buf.resize(int(40.6 * rate))
@@ -187,6 +201,9 @@ static func make_intro_music() -> AudioStream:
 
 ## Menu : thème héroïque et un peu mystérieux, en la mineur.
 static func make_menu_music() -> AudioStream:
+	var recorded := _recorded("music/menu.ogg", true)
+	if recorded != null:
+		return recorded
 	return _song(100.0, [
 		[57, "min", [[69, 4], [72, 4], [76, 6], [74, 2]]],
 		[53, "maj", [[72, 6], [69, 2], [65, 4], [69, 4]]],
@@ -200,6 +217,9 @@ static func make_menu_music() -> AudioStream:
 
 ## Niveau : ça pousse, ré mineur, batterie complète.
 static func make_level_music() -> AudioStream:
+	var recorded := _recorded("music/level_1.ogg", true)
+	if recorded != null:
+		return recorded
 	return _song(140.0, [
 		[50, "min", [[74, 2], [77, 2], [81, 4], [79, 2], [77, 2], [76, 2], [74, 2]]],
 		[50, "min", [[69, 4], [74, 4], [77, 4], [76, 4]]],
@@ -213,6 +233,9 @@ static func make_level_music() -> AudioStream:
 
 ## Prairie du tutoriel : léger et joyeux, do majeur.
 static func make_meadow_music() -> AudioStream:
+	var recorded := _recorded("music/meadow.ogg", true)
+	if recorded != null:
+		return recorded
 	return _song(120.0, [
 		[48, "maj", [[76, 2], [79, 2], [84, 4], [79, 4], [76, 4]]],
 		[55, "maj", [[74, 2], [79, 2], [83, 4], [79, 4], [74, 4]]],
@@ -223,6 +246,28 @@ static func make_meadow_music() -> AudioStream:
 		[53, "maj", [[81, 4], [77, 4], [81, 4], [84, 4]]],
 		[48, "maj", [[84, 12], [0, 4]]],
 	], 1, 0.25, 0.08, false)
+
+## Un thème par niveau, à tour de rôle : la marche (1, 4, 7), la crypte (2, 5, 8), l'assaut (3, 6).
+static func make_level_music_for(level_index: int) -> AudioStream:
+	var recorded := _recorded("music/level_%d.ogg" % (posmod(level_index - 1, 3) + 1), true)
+	return recorded if recorded != null else make_level_music()
+
+## Combat contre un colosse.
+static func make_boss_music() -> AudioStream:
+	var recorded := _recorded("music/boss.ogg", true)
+	return recorded if recorded != null else make_level_music()
+
+## Joue un son une fois, sur un lecteur à lui (plusieurs sons se superposent), accroché à `parent`.
+static func play(parent: Node, stream: AudioStream, pitch: float = 1.0, volume_db: float = 0.0) -> void:
+	if parent == null or not parent.is_inside_tree():
+		return
+	var player := AudioStreamPlayer.new()
+	player.stream = stream
+	player.pitch_scale = pitch
+	player.volume_db = volume_db
+	parent.add_child(player)
+	player.play()
+	player.finished.connect(player.queue_free)
 
 # ------------------------------------------------------------------ bruitages
 static func _buffer(dur: float) -> PackedFloat32Array:
@@ -237,18 +282,27 @@ static func _arp(buf: PackedFloat32Array, start: float, freqs: Array, each: floa
 
 # UI : deux notes qui montent
 static func make_ui_open() -> AudioStream:
+	var recorded := _recorded("sfx/ui_open.wav", false)
+	if recorded != null:
+		return recorded
 	var buf := _buffer(0.11)
 	_arp(buf, 0.0, [880.0, 1320.0], 0.05, 0.16, 0.5)
 	return _to_wav(buf, 44100)
 
 # UI : deux notes qui descendent
 static func make_ui_close() -> AudioStream:
+	var recorded := _recorded("sfx/ui_close.wav", false)
+	if recorded != null:
+		return recorded
 	var buf := _buffer(0.12)
 	_arp(buf, 0.0, [660.0, 440.0], 0.055, 0.16, 0.5)
 	return _to_wav(buf, 44100)
 
 # Attaque : « piou » qui tombe
 static func make_attack_sfx() -> AudioStream:
+	var recorded := _recorded("sfx/attack.wav", false)
+	if recorded != null:
+		return recorded
 	var buf := _buffer(0.11)
 	_tone(buf, 44100, 0.0, 0.1, 1100.0, 320.0, SQUARE, 0.2, 0.25, 0.6)
 	_noise(buf, 44100, 0.0, 0.035, 1.0, 3.0, 0.1)
@@ -256,6 +310,9 @@ static func make_attack_sfx() -> AudioStream:
 
 # Dash : souffle qui monte
 static func make_dash_sfx() -> AudioStream:
+	var recorded := _recorded("sfx/dash.wav", false)
+	if recorded != null:
+		return recorded
 	var buf := _buffer(0.17)
 	_noise(buf, 44100, 0.0, 0.16, 10.0, 1.0, 0.16)
 	_tone(buf, 44100, 0.0, 0.14, 260.0, 1300.0, SQUARE, 0.1, 0.125, 0.7)
@@ -263,12 +320,18 @@ static func make_dash_sfx() -> AudioStream:
 
 # Saut : le glissé montant classique
 static func make_jump_sfx() -> AudioStream:
+	var recorded := _recorded("sfx/jump.wav", false)
+	if recorded != null:
+		return recorded
 	var buf := _buffer(0.14)
 	_tone(buf, 44100, 0.0, 0.13, 300.0, 920.0, SQUARE, 0.17, 0.25, 0.7)
 	return _to_wav(buf, 44100)
 
 # Touché : carré qui dégringole, bruit à l'impact
 static func make_hurt_sfx() -> AudioStream:
+	var recorded := _recorded("sfx/hurt.wav", false)
+	if recorded != null:
+		return recorded
 	var buf := _buffer(0.26)
 	_noise(buf, 44100, 0.0, 0.07, 3.0, 8.0, 0.2)
 	_tone(buf, 44100, 0.0, 0.09, 520.0, 260.0, SQUARE, 0.2, 0.5, 0.8)
@@ -277,18 +340,27 @@ static func make_hurt_sfx() -> AudioStream:
 
 # Onde (K) : arpège rapide et pointu
 static func make_sword_throw_sfx() -> AudioStream:
+	var recorded := _recorded("sfx/sword_throw.wav", false)
+	if recorded != null:
+		return recorded
 	var buf := _buffer(0.19)
 	_arp(buf, 0.0, [620.0, 830.0, 1040.0, 1390.0, 1040.0, 1390.0], 0.03, 0.15, 0.125)
 	return _to_wav(buf, 44100)
 
 # Grenade lancée : « poc » grave
 static func make_grenade_throw_sfx() -> AudioStream:
+	var recorded := _recorded("sfx/grenade_throw.wav", false)
+	if recorded != null:
+		return recorded
 	var buf := _buffer(0.13)
 	_tone(buf, 44100, 0.0, 0.12, 520.0, 170.0, TRIANGLE, 0.34, 0.5, 0.8)
 	return _to_wav(buf, 44100)
 
 # Explosion : bruit qui s'assombrit, grondement
 static func make_explosion_sfx() -> AudioStream:
+	var recorded := _recorded("sfx/explosion.wav", false)
+	if recorded != null:
+		return recorded
 	var buf := _buffer(0.55)
 	_noise(buf, 44100, 0.0, 0.54, 2.0, 46.0, 0.34)
 	_tone(buf, 44100, 0.0, 0.32, 130.0, 38.0, TRIANGLE, 0.34, 0.5, 0.7)
@@ -296,6 +368,9 @@ static func make_explosion_sfx() -> AudioStream:
 
 # Ennemi vaincu : chute rapide puis poussière
 static func make_enemy_death_sfx() -> AudioStream:
+	var recorded := _recorded("sfx/enemy_death.wav", false)
+	if recorded != null:
+		return recorded
 	var buf := _buffer(0.26)
 	_tone(buf, 44100, 0.0, 0.16, 880.0, 110.0, SQUARE, 0.17, 0.25, 0.7)
 	_noise(buf, 44100, 0.1, 0.15, 4.0, 14.0, 0.14)
@@ -303,6 +378,9 @@ static func make_enemy_death_sfx() -> AudioStream:
 
 # Éclair : trille carré très rapide, grésillement
 static func make_lightning_sfx() -> AudioStream:
+	var recorded := _recorded("sfx/lightning.wav", false)
+	if recorded != null:
+		return recorded
 	var buf := _buffer(0.24)
 	var trill := []
 	for i in 14:
@@ -313,6 +391,9 @@ static func make_lightning_sfx() -> AudioStream:
 
 # Gemme obtenue : fanfare en arpège, dernière note tenue
 static func make_vitrail_reward_sfx() -> AudioStream:
+	var recorded := _recorded("sfx/vitrail_reward.wav", false)
+	if recorded != null:
+		return recorded
 	var buf := _buffer(0.85)
 	_arp(buf, 0.0, [523.25, 659.25, 783.99, 1046.5, 1318.5], 0.085, 0.15, 0.5)
 	_tone(buf, 44100, 0.425, 0.4, 1568.0, 1568.0, SQUARE, 0.14, 0.25, 0.5)
@@ -321,6 +402,9 @@ static func make_vitrail_reward_sfx() -> AudioStream:
 
 # Atterrissage : petit choc sourd
 static func make_land_sfx() -> AudioStream:
+	var recorded := _recorded("sfx/land.wav", false)
+	if recorded != null:
+		return recorded
 	var buf := _buffer(0.08)
 	_noise(buf, 44100, 0.0, 0.05, 8.0, 20.0, 0.12)
 	_tone(buf, 44100, 0.0, 0.07, 170.0, 70.0, TRIANGLE, 0.26, 0.5, 0.7)
@@ -329,6 +413,9 @@ static func make_land_sfx() -> AudioStream:
 # ------------------------------------------------------------------ bruitages de l'intro
 # Cloche de la cathédrale
 static func make_bell_sfx() -> AudioStream:
+	var recorded := _recorded("sfx/bell.wav", false)
+	if recorded != null:
+		return recorded
 	var buf := _buffer(1.3)
 	_tone(buf, 44100, 0.0, 1.25, 392.0, 392.0, SQUARE, 0.12, 0.5, 0.22)
 	_tone(buf, 44100, 0.0, 0.9, 784.0, 784.0, SQUARE, 0.06, 0.25, 0.2)
@@ -337,6 +424,9 @@ static func make_bell_sfx() -> AudioStream:
 
 # Oiseau : trois petits cris
 static func make_chirp_sfx() -> AudioStream:
+	var recorded := _recorded("sfx/chirp.wav", false)
+	if recorded != null:
+		return recorded
 	var buf := _buffer(0.24)
 	_tone(buf, 44100, 0.0, 0.05, 2400.0, 3200.0, SQUARE, 0.07, 0.25, 0.8)
 	_tone(buf, 44100, 0.07, 0.05, 3000.0, 2300.0, SQUARE, 0.07, 0.25, 0.8)
@@ -345,6 +435,9 @@ static func make_chirp_sfx() -> AudioStream:
 
 # Portail qui s'ouvre : montée grave vers aigu, souffle
 static func make_portal_sfx() -> AudioStream:
+	var recorded := _recorded("sfx/portal.wav", false)
+	if recorded != null:
+		return recorded
 	var buf := _buffer(1.0)
 	_tone(buf, 44100, 0.0, 0.9, 70.0, 660.0, SQUARE, 0.13, 0.125, 0.8)
 	_tone(buf, 44100, 0.0, 0.9, 52.0, 495.0, TRIANGLE, 0.16, 0.5, 0.9)
@@ -353,6 +446,9 @@ static func make_portal_sfx() -> AudioStream:
 
 # Rire du démon : « ha ha ha » grave qui descend
 static func make_laugh_sfx() -> AudioStream:
+	var recorded := _recorded("sfx/laugh.wav", false)
+	if recorded != null:
+		return recorded
 	var buf := _buffer(1.1)
 	for i in 6:
 		var f := 196.0 * pow(0.93, i)
@@ -362,14 +458,60 @@ static func make_laugh_sfx() -> AudioStream:
 
 # Rugissement
 static func make_roar_sfx() -> AudioStream:
+	var recorded := _recorded("sfx/roar.wav", false)
+	if recorded != null:
+		return recorded
 	var buf := _buffer(1.0)
 	_tone(buf, 44100, 0.0, 0.95, 130.0, 55.0, SQUARE, 0.16, 0.5, 0.9)
 	_tone(buf, 44100, 0.0, 0.95, 137.0, 58.0, SQUARE, 0.1, 0.25, 0.9)
 	_noise(buf, 44100, 0.0, 0.95, 10.0, 40.0, 0.2)
 	return _to_wav(buf, 44100)
 
+# Grognement long et grave (démon, colosses)
+static func make_growl_sfx() -> AudioStream:
+	var recorded := _recorded("sfx/growl.wav", false)
+	return recorded if recorded != null else make_roar_sfx()
+
+# Cri strident de gargouille
+static func make_screech_sfx() -> AudioStream:
+	var recorded := _recorded("sfx/screech.wav", false)
+	return recorded if recorded != null else make_enemy_death_sfx()
+
+# Petite gargouille : grognement de gorge
+static func make_snarl_sfx() -> AudioStream:
+	var recorded := _recorded("sfx/snarl.wav", false)
+	return recorded if recorded != null else make_enemy_death_sfx()
+
+# Morsure : les crocs claquent et arrachent
+static func make_bite_sfx() -> AudioStream:
+	var recorded := _recorded("sfx/bite.wav", false)
+	return recorded if recorded != null else make_attack_sfx()
+
+# Déchiquètement
+static func make_tear_sfx() -> AudioStream:
+	var recorded := _recorded("sfx/tear.wav", false)
+	return recorded if recorded != null else make_hurt_sfx()
+
+# Hurlement terrifiant du gros (Gardien, démon)
+static func make_terror_sfx() -> AudioStream:
+	var recorded := _recorded("sfx/terror.wav", false)
+	return recorded if recorded != null else make_roar_sfx()
+
+# Pas lourd : le sol tremble
+static func make_stomp_sfx() -> AudioStream:
+	var recorded := _recorded("sfx/stomp.wav", false)
+	return recorded if recorded != null else make_land_sfx()
+
+# Masse qui s'abat : choc, grondement, gravats
+static func make_quake_sfx() -> AudioStream:
+	var recorded := _recorded("sfx/quake.wav", false)
+	return recorded if recorded != null else make_explosion_sfx()
+
 # Rayon de lumière
 static func make_ray_sfx() -> AudioStream:
+	var recorded := _recorded("sfx/ray.wav", false)
+	if recorded != null:
+		return recorded
 	var buf := _buffer(0.3)
 	_tone(buf, 44100, 0.0, 0.26, 1500.0, 520.0, SQUARE, 0.09, 0.125, 0.7)
 	_tone(buf, 44100, 0.0, 0.2, 660.0, 1320.0, TRIANGLE, 0.12, 0.5, 0.8)
@@ -377,6 +519,9 @@ static func make_ray_sfx() -> AudioStream:
 
 # Verre qui éclate : claquement puis pluie de tintements
 static func make_glass_sfx() -> AudioStream:
+	var recorded := _recorded("sfx/glass.wav", false)
+	if recorded != null:
+		return recorded
 	var buf := _buffer(0.8)
 	_noise(buf, 44100, 0.0, 0.3, 1.0, 4.0, 0.3)
 	_arp(buf, 0.04, [3136.0, 2637.0, 3520.0, 2093.0, 2794.0, 3951.0, 2349.0, 3136.0, 1760.0, 2637.0, 3520.0, 2093.0], 0.055, 0.07, 0.25)
@@ -384,6 +529,9 @@ static func make_glass_sfx() -> AudioStream:
 
 # Battement d'ailes
 static func make_wing_sfx() -> AudioStream:
+	var recorded := _recorded("sfx/wing.wav", false)
+	if recorded != null:
+		return recorded
 	var buf := _buffer(0.2)
 	_noise(buf, 44100, 0.0, 0.17, 9.0, 30.0, 0.2)
 	_tone(buf, 44100, 0.0, 0.1, 220.0, 110.0, TRIANGLE, 0.1, 0.5, 0.7)

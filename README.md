@@ -54,6 +54,14 @@ Toutes les valeurs (effets, durées, coûts) sont dans `scripts/core/GemData.gd`
 - Sous 25 % de vie il devient **furieux** (une fois) : +20 % de vie, lave dans les fissures, ondes de choc et flaques de lave.
 - Si tu meurs, tu repars du début du niveau : l'arène se rouvre et un nouveau boss est tiré (nouvelles gemmes, nouvelle apparence).
 
+## Gardien (semi-boss) et golem
+
+- Au milieu de chaque niveau attend un **Gardien** : une grosse gargouille, bien plus solide qu'une gargouille ordinaire (12 + 3 par niveau, contre 3), moins qu'un boss. Il frappe de près, arme son coup (il rougeoie) puis charge ; à partir du niveau 2 il bondit aussi et lance une onde de choc de chaque côté.
+- À sa mort il lâche un butin à ramasser : 40 % **+1 point de coût**, 30 % un **bonus** (+1 cœur, +1 attaque, vitesse d'attaque x2 — la recharge du tir, de l'onde et de la grenade est divisée par 2 — ou le golem, à chances égales), 15 % un **vitrail** au hasard (équipé tout de suite), 15 % rien.
+- Les bonus et le golem durent jusqu'à la fin du niveau ou la prochaine mort. Le point de coût et le vitrail ne sont gardés que si le niveau est terminé. Si tu meurs, le Gardien revient et son butin est retiré au sort.
+- Le **golem de pierre** suit Mentchik : plus lent que lui, il presse le pas quand il est distancé (et passe sous terre s'il est coincé ou vraiment trop loin), saute sur les murets et les caisses, prend l'aggro d'un seul ennemi à la fois (jamais d'un boss ni d'un Gardien), a 14 points de vie et frappe 1 dégât toutes les 0,75 s. À l'entrée de la salle du boss il passe le portail juste avant la fermeture, puis frappe aussi le boss.
+- Code : `scripts/enemies/MiniBoss.gd`, `scripts/companions/StoneGolem.gd`, butin dans `scripts/levels/LevelController.gd` (`miniboss_loot`), butin provisoire dans `scripts/core/GameState.gd`. Sprites : `tools/make_semiboss_sprites.py`.
+
 ## Code
 
 | Fichier | Rôle |

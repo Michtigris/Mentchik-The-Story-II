@@ -71,6 +71,12 @@ func _setup_audio_buses() -> void:
 			AudioServer.set_bus_name(AudioServer.bus_count - 1, bus_name)
 	menu_music.bus = &"Music"
 	level_music.bus = &"Music"
+	add_to_group("music_director")
+	if AudioServer.get_bus_effect_count(0) == 0:      # plusieurs gros sons ensemble : on limite au lieu de saturer
+		var limiter := AudioEffectLimiter.new()
+		limiter.ceiling_db = -0.5
+		limiter.threshold_db = -3.0
+		AudioServer.add_bus_effect(0, limiter)
 	if not get_tree().node_added.is_connected(_route_sound):
 		get_tree().node_added.connect(_route_sound)
 	for node in get_tree().root.find_children("*", "", true, false):
@@ -405,7 +411,7 @@ func _start_level_with_mode(level_id: String, enforce_unlock: bool) -> void:
 		current_level.request_replay.connect(_on_request_replay)
 	if current_level.has_signal("request_menu"):
 		current_level.request_menu.connect(_return_to_hub)
-	_play_level_music()
+	_play_level_music(false, _level_id_to_index(level_id))
 
 func _return_to_hub() -> void:
 	adventure_after_tutorial = false
@@ -1192,12 +1198,28 @@ func _stop_menu_music() -> void:
 	if menu_music.playing:
 		menu_music.stop()
 
-func _play_level_music(meadow: bool = false) -> void:
-	var wanted := meadow_stream if meadow else level_stream
+func _play_level_music(meadow: bool = false, level_index: int = 1) -> void:
+	level_stream = AudioSynth.make_level_music_for(level_index)      # un thème par niveau, à tour de rôle
+	_play_track(meadow_stream if meadow else level_stream)
+
+func _play_track(wanted: AudioStream) -> void:
+	level_music.pitch_scale = 1.0
 	if level_music.playing and level_music.stream == wanted:
 		return
 	level_music.stream = wanted
 	level_music.play()
+
+## Appelé par le niveau (groupe « music_director ») : le thème du colosse pendant le combat, puis retour au niveau.
+func boss_music(on: bool) -> void:
+	var boss_stream := AudioSynth.make_boss_music()
+	if current_level == null or (not on and level_music.stream != boss_stream):
+		return
+	_play_track(boss_stream if on else level_stream)
+
+## Le colosse entre en fureur : la musique s'emballe.
+func boss_music_fury() -> void:
+	if level_music.playing and level_music.stream == AudioSynth.make_boss_music():
+		create_tween().tween_property(level_music, "pitch_scale", 1.07, 1.2)
 
 func _stop_level_music() -> void:
 	if level_music.playing:
@@ -1211,7 +1233,7 @@ func _set_music_volume(value: float) -> void:
 	music_volume_linear = clampf(value, 0.0, 1.0)
 	_set_bus_volume("Music", music_volume_linear)
 	menu_music.volume_db = 0.0
-	level_music.volume_db = -1.2
+	level_music.volume_db = -3.0             # sous les bruitages : coups et sauts restent lisibles
 	_save_volume_settings()
 	if menu_ui_layer.visible:
 		_refresh_hub_text()

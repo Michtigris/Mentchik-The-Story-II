@@ -6,6 +6,7 @@ var glow_nodes: Array[Polygon2D] = []
 var time_accum := 0.0
 var gem_sprite: Sprite2D
 var pickup_delay := 0.0  # secondes avant de pouvoir le ramasser (laisse voir l'apparition)
+var loot := ""           # butin du semi-boss ("cost", "heart", "attack", "speed", "golem", "gem") ; vide : la gemme de fin de niveau
 
 func _ready() -> void:
 	visual.visible = false
@@ -42,10 +43,22 @@ func set_gem_color(color: Color) -> void:
 	for shard in glow_nodes:
 		shard.color = Color(color.r, color.g, color.b, 0.65)
 
+## Une autre image que l'éclat (cœur, golem), ramenée à `height` pixels de haut.
+func set_icon(texture: Texture2D, height: float) -> void:
+	gem_sprite.texture = texture
+	gem_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	gem_sprite.scale = Vector2.ONE * height / maxf(1.0, float(texture.get_height()))
+	gem_sprite.modulate = Color(1, 1, 1)
+
 func interact(player: Node) -> void:
 	if time_accum < pickup_delay:
 		return
 	var level := player.get_parent()
+	if loot != "":
+		if level != null and level.has_method("on_loot_collected"):
+			level.on_loot_collected(loot)
+		queue_free()
+		return
 	if level != null and level.has_method("on_fragment_collected"):
 		level.on_fragment_collected(fragment_name)
 	queue_free()

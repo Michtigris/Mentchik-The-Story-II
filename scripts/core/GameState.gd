@@ -27,6 +27,9 @@ var gem_levels: Dictionary = {}      # id -> niveau (1 à 3)
 var gem_choices: Dictionary = {}     # id -> option choisie pour le niveau actuel
 var pending_choices: Array[int] = [] # gemmes qui attendent un choix d'option
 var bonus_budget := 0                # +1 par succès de niveau
+# Butin du semi-boss du niveau en cours : gardé seulement si le niveau est fini (perdu à la mort).
+var level_loot_budget := 0           # points de coût provisoires
+var level_loot_gem: Dictionary = {}  # vitrail provisoire : {"id", "level", "choice", "unlocked"} d'avant le butin
 var dev_session := false             # mode test : rien n'est sauvegardé
 var dev_snapshot: Dictionary = {}
 
@@ -82,7 +85,58 @@ func equipped_cost() -> int:
 
 ## Budget de coût : +1 par niveau terminé, +1 par succès.
 func cost_budget() -> int:
-	return completed_levels.size() + bonus_budget
+	return completed_levels.size() + bonus_budget + level_loot_budget
+
+## Butin du semi-boss : un point de coût, provisoire jusqu'à la fin du niveau.
+func grant_level_loot_budget() -> void:
+	level_loot_budget += 1
+	progression_changed.emit()
+	SaveSystem.save_game()
+
+## Butin du semi-boss : un vitrail (nouveau, ou un niveau de plus), provisoire jusqu'à la fin du niveau.
+## `power_id` : le vitrail annoncé par le butin (-1 : tiré ici). Renvoie son id, -1 s'il n'y en a plus à donner.
+func grant_level_loot_gem(power_id: int = -1) -> int:
+	if not level_loot_gem.is_empty():
+		return -1
+	if power_id < 0:
+		power_id = roll_gem()
+	if power_id < 0 or gem_level(power_id) >= GemData.MAX_GEM_LEVEL:
+		return -1
+	level_loot_gem = {"id": power_id, "level": gem_level(power_id), "choice": int(gem_choices.get(power_id, 0)), "unlocked": unlocked_powers.has(power_id)}
+	grant_gem(power_id)
+	if not is_power_equipped(power_id) and not pending_choices.has(power_id):
+		equip_power(power_id)
+	return power_id
+
+## Niveau terminé : le butin du semi-boss est acquis.
+func keep_level_loot() -> void:
+	bonus_budget += level_loot_budget
+	level_loot_budget = 0
+	level_loot_gem = {}
+
+## Mort, niveau quitté ou recommencé : le butin du semi-boss est repris.
+func revoke_level_loot() -> void:
+	if level_loot_budget == 0 and level_loot_gem.is_empty():
+		return
+	level_loot_budget = 0
+	if not level_loot_gem.is_empty():
+		var power_id := int(level_loot_gem.get("id", -1))
+		var old_level := int(level_loot_gem.get("level", 0))
+		pending_choices.erase(power_id)
+		if old_level <= 0:
+			gem_levels.erase(power_id)
+			gem_choices.erase(power_id)
+			equipped_powers.erase(power_id)
+			if not bool(level_loot_gem.get("unlocked", false)):
+				unlocked_powers.erase(power_id)
+		else:
+			gem_levels[power_id] = old_level
+			gem_choices[power_id] = int(level_loot_gem.get("choice", 0))
+		level_loot_gem = {}
+	_enforce_budget()
+	powers_changed.emit()
+	progression_changed.emit()
+	SaveSystem.save_game()
 
 ## "" si la gemme peut être équipée, sinon la raison du refus.
 func equip_block_reason(power_id: int) -> String:
@@ -226,6 +280,7 @@ func grant_level_completion_rewards(level_id: String, gem_id: int = -2, success:
 	var already_completed := completed_levels.has(level_id)
 	var new_power_id := -1
 	var auto_equipped := false
+	keep_level_loot()
 	if not already_completed:
 		collect_fragment()
 		complete_level(level_id) # d'abord : le budget de coût augmente
@@ -273,7 +328,9 @@ func export_save_data() -> Dictionary:
 		"gem_levels": gem_levels,
 		"gem_choices": gem_choices,
 		"pending_choices": pending_choices,
-		"bonus_budget": bonus_budget
+		"bonus_budget": bonus_budget,
+		"level_loot_budget": level_loot_budget,
+		"level_loot_gem": level_loot_gem
 	}
 
 func import_save_data(data: Dictionary) -> void:
@@ -299,6 +356,10 @@ func import_save_data(data: Dictionary) -> void:
 		unlocked_levels.erase("vieille_ville")
 		unlocked_levels.append("niveau_1")
 	completed_levels = _to_string_array(data.get("completed_levels", completed_levels))
+	# Un butin de semi-boss resté provisoire (partie quittée en plein niveau) n'est pas gardé.
+	level_loot_budget = maxi(0, int(data.get("level_loot_budget", 0)))
+	var loot: Variant = data.get("level_loot_gem", {})
+	level_loot_gem = (loot as Dictionary).duplicate() if loot is Dictionary else {}
 	_enforce_budget()
 	current_level_id = data.get("current_level_id", current_level_id)
 	fragments_collected = data.get("fragments_collected", 0)
@@ -308,6 +369,7 @@ func import_save_data(data: Dictionary) -> void:
 	total_deaths = maxi(0, int(data.get("total_deaths", total_deaths)))
 	level_start_health = maxi(1, int(data.get("level_start_health", level_start_health)))
 	var repaired := ensure_valid_progression()
+	revoke_level_loot()                  # tout est chargé : on peut reprendre ce butin (et sauvegarder)
 	powers_changed.emit()
 	progression_changed.emit()
 	stats_changed.emit()
@@ -369,6 +431,8 @@ func reset_for_new_adventure() -> void:
 	gem_choices.clear()
 	pending_choices.clear()
 	bonus_budget = 0
+	level_loot_budget = 0
+	level_loot_gem = {}
 	unlocked_powers.clear()
 	equipped_powers.clear()
 	max_power_slots = POWER_SLOT_START

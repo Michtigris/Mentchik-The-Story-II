@@ -51,6 +51,7 @@ var path_walled := false         # un socle le sépare du joueur : il ne peut pa
 var path_crate: Node2D           # la caisse la plus proche entre lui et le joueur
 var crate_timer := 0.0
 var burn_damage := 0.0           # brûlures cumulées (les bouches à feu), 1 = un point de vie
+var taunt_target: Node2D         # le golem a pris son aggro : il s'en prend à lui, plus au joueur
 
 func _ready() -> void:
 	add_to_group("enemy")
@@ -80,16 +81,23 @@ func _physics_process(delta: float) -> void:
 	turn_timer = maxf(0.0, turn_timer - scaled_delta)
 	if not is_on_floor():
 		velocity.y += 980.0 * scaled_delta
-	_scan_path(player)
+	# Provoqué par le golem : tant que celui-ci tient debout, c'est lui la cible.
+	var target: Node2D = player
+	if taunt_target != null:
+		if is_instance_valid(taunt_target) and not taunt_target.is_queued_for_deletion():
+			target = taunt_target
+		else:
+			taunt_target = null
+	_scan_path(target)
 	if aggro_lock_timer > 0.0:
 		state = EnemyState.PATROL
 	else:
-		_update_state_machine(player)
+		_update_state_machine(target)
 	if hit_stun_timer <= 0.0:
-		_apply_state_movement(player)
+		_apply_state_movement(target)
 		_update_crate_break(scaled_delta)
 		_avoid_fire()
-	_custom_behavior(scaled_delta, player)
+	_custom_behavior(scaled_delta, target)
 	velocity.x *= time_scale
 	_update_visuals(state == EnemyState.CHASE or state == EnemyState.ATTACK)
 	move_and_slide()
@@ -259,6 +267,8 @@ func _can_engage(player: Node2D) -> bool:
 func _has_aggro_slot(player: Node2D) -> bool:
 	if aggro_lock_timer > 0.0:
 		return false
+	if player == taunt_target:
+		return true
 	var ranked: Array[Dictionary] = []
 	for enemy_node in get_tree().get_nodes_in_group("enemy"):
 		if not (enemy_node is EnemyBase):
@@ -293,6 +303,7 @@ func _try_attack_player(player: Node2D) -> void:
 		return
 	if player.has_method("take_damage"):
 		_play_attack_animation()
+		AudioSynth.play(get_parent(), AudioSynth.make_bite_sfx(), randf_range(0.9, 1.15), -4.0)
 		player.take_damage(attack_damage, global_position.x)
 		attack_timer = attack_cooldown
 		state = EnemyState.ATTACK
@@ -360,11 +371,14 @@ func _update_state_machine(player: Node2D) -> void:
 	if player != null:
 		var has_slot := _has_aggro_slot(player)
 		can_see = has_slot and not path_walled and _can_engage(player) and (_is_passed_by(player) or _can_see_player(player) or _is_player_within_aggro_range(player))
+		if player == taunt_target:
+			can_see = not path_walled
 	match state:
 		EnemyState.PATROL:
 			if can_see:
 				state = EnemyState.ALERT
 				state_timer = alert_duration
+				_play_alert_sound()
 		EnemyState.ALERT:
 			if not can_see:
 				state = EnemyState.PATROL
@@ -398,6 +412,10 @@ func _apply_state_movement(player: Node2D) -> void:
 					velocity.x = 0.0
 		EnemyState.RECOVER:
 			velocity.x = speed * direction * 0.5
+
+## Elle a repéré le joueur : un grognement (le Gardien a le sien, bien pire).
+func _play_alert_sound() -> void:
+	AudioSynth.play(get_parent(), AudioSynth.make_snarl_sfx(), randf_range(0.9, 1.3), -7.0)
 
 func _play_death_sound() -> void:
 	var sfx := AudioStreamPlayer.new()

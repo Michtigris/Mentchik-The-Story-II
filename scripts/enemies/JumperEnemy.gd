@@ -29,3 +29,4 @@ func _custom_behavior(delta: float, player: Node2D) -> void:
 	if state == EnemyState.CHASE or state == EnemyState.ATTACK:
 		velocity.y = jump_force
 		jump_timer = jump_interval
+		AudioSynth.play(get_parent(), AudioSynth.make_wing_sfx(), randf_range(1.2, 1.5), -12.0)

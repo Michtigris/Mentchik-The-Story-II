@@ -41,7 +41,7 @@ func _fight(level_index: int) -> void:
 	var gem_names: Array = []
 	for id in boss.gems:
 		gem_names.append("%s %d" % [level.GemData.gem_name(id), int(boss.gems[id]["level"])])
-	p.global_position.x = 4450
+	p.global_position.x = level.ARENA_LEFT + 530.0
 	p.snap_camera()
 	p.current_health = 999 # on compte les coups, le bot ne meurt pas
 	var elapsed := 0.0

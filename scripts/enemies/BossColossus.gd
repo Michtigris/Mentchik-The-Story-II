@@ -306,7 +306,7 @@ func wake() -> void:
 	state = State.RECOVER   # il se redresse : petit temps avant la première attaque
 	t = 1.1
 	idle_timer = 0.8
-	sfx.play()
+	AudioSynth.play(self, AudioSynth.make_roar_sfx(), 0.9, -2.0)
 	_play_once("wake")
 	_spawn_ring(global_position, 240.0, GemData.gem_color(main_gem) if main_gem >= 0 else Color(1.0, 0.55, 0.2))
 	_shake(9.0, 0.5)
@@ -669,7 +669,7 @@ func _atk_dive(delta: float, player: Node2D) -> void:
 					_spawn_lava(global_position.x)
 				_play_once("land")
 				_shake(8.0, 0.3)
-				sfx.play()
+				AudioSynth.play(self, AudioSynth.make_quake_sfx(), 1.0, -3.0)
 				_clear_marker()
 				hops_left -= 1
 				if hops_left > 0:
@@ -712,7 +712,7 @@ func _atk_quake(delta: float, player: Node2D) -> void:
 		var ground := Vector2(global_position.x + facing * 60.0, _ground_y())
 		_spawn_impact(ground, 95.0)
 		_shake(7.0, 0.3)
-		sfx.play()
+		AudioSynth.play(self, AudioSynth.make_quake_sfx(), 0.9, -3.0)
 		var speed := float(ap.get("speed", 380.0))
 		_spawn_wave(facing, speed)
 		if fury or phase >= 2 or bool(ap.get("both", false)):
@@ -736,7 +736,7 @@ func _atk_cry(delta: float, _player_node: Node2D) -> void:
 		_spawn_ring(global_position + Vector2(0, -20), 240.0, Color(0.8, 0.45, 1.0))
 		_shake(7.0, 0.4)
 		minion_requested.emit()
-		sfx.play()
+		AudioSynth.play(self, AudioSynth.make_roar_sfx(), 1.15, -3.0)
 		_finish(0.8)
 
 ## Passage en fureur : il rugit, intouchable, récupère de la vie et se couvre de lave.
@@ -754,6 +754,7 @@ func _atk_fury(delta: float, _player_node: Node2D) -> void:
 		_spawn_wave(-1.0)
 		_shake(12.0, 0.6)
 		sfx.play()
+		AudioSynth.play(self, AudioSynth.make_roar_sfx(), 0.75, 0.0)
 		fury_started.emit()
 	if t >= 1.3:
 		state = State.IDLE
@@ -769,7 +770,7 @@ func _atk_revive(delta: float, _player_node: Node2D) -> void:
 		health = maxi(1, int(ceil(max_health * 0.15)))
 		_spawn_ring(global_position, 260.0, Color(1, 1, 0.85))
 		_shake(8.0, 0.4)
-		sfx.play()
+		AudioSynth.play(self, AudioSynth.make_growl_sfx(), 0.85, -1.0)
 	if t >= 1.3:
 		state = State.IDLE
 		idle_timer = 0.6
@@ -1530,6 +1531,8 @@ func _shatter() -> void:
 	sfx.reparent(parent)
 	sfx.finished.connect(sfx.queue_free)
 	sfx.play()
+	AudioSynth.play(parent, AudioSynth.make_growl_sfx(), 0.7, -1.0)
+	AudioSynth.play(parent, AudioSynth.make_quake_sfx(), 0.8, 0.0)
 	_shake(14.0, 0.7)
 	boss_dying.emit(origin)
 	queue_free()

@@ -87,6 +87,10 @@ var frenzy_stacks := 0
 var external_slow := 0.0          # ralenti infligé par un boss (gemme Temps)
 var external_slow_timer := 0.0
 var damage_taken_count := 0       # pour le succès « sans prendre de coup »
+# Bonus lâchés par le semi-boss : ils durent jusqu'à la fin du niveau, ou jusqu'à la prochaine mort.
+var bonus_hearts := 0             # cœurs max en plus
+var bonus_attack := 0             # dégâts en plus sur chaque attaque
+var attack_speed_stacks := 0      # chaque palier : recharge de toutes les attaques divisée par 2
 var knockback_timer := 0.0        # projeté par un coup : les touches de déplacement sont ignorées
 var control_lock := 0.0           # glissade sur une dalle qui bascule : ni saut, ni dash, ni déplacement
 var locked_actions: Dictionary = {}   # tutoriel : actions pas encore apprises ("jump", "dash", "power_primary"...)
@@ -556,7 +560,7 @@ func _get_allowed_jump_count() -> int:
 
 func _handle_power_cast() -> void:
 	if Input.is_action_just_pressed("power_primary") and attack_timer <= 0.0 and not locked_actions.has("power_primary"):
-		attack_timer = attack_cooldown * power_manager.green_cooldown_multiplier() * power_manager.orange_attack_cooldown_multiplier()
+		attack_timer = attack_cooldown * _attack_cooldown_multiplier()
 		_play_attack_animation()
 		sfx_attack.play()
 		_fire_green_bolt()
@@ -590,6 +594,35 @@ func _get_attack_power_id() -> int:
 		return int(GameState.equipped_powers[0])
 	return -1
 
+## Recharge des attaques (tir, onde, grenade) : vitraux, puis bonus de vitesse d'attaque du semi-boss.
+func _attack_cooldown_multiplier() -> float:
+	return power_manager.green_cooldown_multiplier() * power_manager.orange_attack_cooldown_multiplier() * pow(0.5, float(attack_speed_stacks))
+
+## Dégâts d'une attaque : multiplicateurs des vitraux, puis le bonus d'attaque du semi-boss.
+func _attack_damage(base: int, mult: float = 1.0) -> int:
+	return maxi(1, int(round(float(base) * mult * _outgoing_damage_multiplier()))) + bonus_attack
+
+## Bonus du semi-boss : "heart" (+1 cœur), "attack" (+1 dégât), "speed" (recharge des attaques / 2).
+func add_level_bonus(kind: String) -> void:
+	match kind:
+		"heart":
+			bonus_hearts += 1
+			current_health += 1
+			max_health = maxi(max_health, current_health)
+			_heal_fx(Color(1.0, 0.45, 0.5))
+		"attack":
+			bonus_attack += 1
+		"speed":
+			attack_speed_stacks += 1
+			attack_timer *= 0.5
+			sword_timer *= 0.5
+			grenade_timer *= 0.5
+
+func clear_level_bonuses() -> void:
+	bonus_hearts = 0
+	bonus_attack = 0
+	attack_speed_stacks = 0
+
 ## Degats vers les ennemis : vitrail Noir (x2) et multiplicateur dev test.
 func _outgoing_damage_multiplier() -> float:
 	var frenzy := 1.0 + power_manager.frenzy_step() * float(frenzy_stacks)
@@ -608,7 +641,7 @@ func _heart_cap() -> int:
 	var black := power_manager.black_heart_cap()
 	if black > 0:
 		cap = mini(cap, black)
-	return cap
+	return cap + bonus_hearts
 
 ## Petit texte d'état d'une gemme équipée, affiché dans le HUD (charges, recharge…).
 func gem_status(power_id: int) -> String:
@@ -734,6 +767,7 @@ func _respawn() -> void:
 	if is_sandevistan_active():
 		_end_sandevistan() # mort : le sandevistan s'arrête
 	_clear_hurt_tint()
+	clear_level_bonuses()                       # mort : les bonus du semi-boss sont perdus
 	GameState.reduce_sandevistan_cooldown(0.25) # mort : -25 % de la recharge totale
 	current_health = _heart_cap()
 	meteor_diving = false
@@ -807,10 +841,10 @@ func _handle_tools() -> void:
 		var wave_dir := _get_group_attack_direction()
 		_play_attack_animation(wave_dir.x < 0.0)
 		_cast_wave_arc(wave_dir)
-		sword_timer = sword_cooldown * power_manager.green_cooldown_multiplier() * power_manager.orange_attack_cooldown_multiplier()
+		sword_timer = sword_cooldown * _attack_cooldown_multiplier()
 	if Input.is_action_just_pressed("grenade_throw") and grenade_timer <= 0.0 and not locked_actions.has("grenade_throw"):
 		_throw_grenade()
-		grenade_timer = grenade_cooldown * power_manager.green_cooldown_multiplier() * power_manager.orange_attack_cooldown_multiplier()
+		grenade_timer = grenade_cooldown * _attack_cooldown_multiplier()
 
 func _fire_green_bolt() -> void:
 	var forward := Vector2(facing, 0.0)
@@ -848,7 +882,7 @@ func _spawn_bolt(dir: Vector2, y_offset: float = -8.0, damage_mult: float = 1.0,
 	bolt.speed *= speed_mult
 	bolt.max_distance *= power_manager.shot_range_multiplier()
 	bolt.owner_player = self
-	bolt.damage = maxi(1, int(round(float(bolt.damage) * damage_mult * _outgoing_damage_multiplier())))
+	bolt.damage = _attack_damage(bolt.damage, damage_mult)
 	get_parent().add_child(bolt)
 
 func _cast_wave_arc(aim_dir: Vector2) -> void:
@@ -859,7 +893,7 @@ func _cast_wave_arc(aim_dir: Vector2) -> void:
 	wave.global_position = global_position + Vector2(36.0 * use_dir.x, -6.0 + 18.0 * use_dir.y)
 	wave.direction = use_dir
 	wave.owner_player = self
-	wave.damage = maxi(1, int(round(float(wave.damage) * _outgoing_damage_multiplier())))
+	wave.damage = _attack_damage(wave.damage)
 	get_parent().add_child(wave)
 	if power_manager.fires_backward():
 		var wave_back := WAVE_ARC_SCENE.instantiate()
@@ -895,7 +929,7 @@ func _throw_grenade() -> void:
 	grenade.direction = facing
 	grenade.owner_player = self
 	grenade.self_damage = grenade_self_damage
-	grenade.damage = maxi(1, int(round(float(grenade.damage) * _outgoing_damage_multiplier())))
+	grenade.damage = _attack_damage(grenade.damage)
 	get_parent().add_child(grenade)
 	if power_manager.fires_backward():
 		var grenade_back := GRENADE_SCENE.instantiate()

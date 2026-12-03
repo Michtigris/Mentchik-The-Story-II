@@ -33,20 +33,43 @@ var ranged_enemy_scene := preload("res://scenes/enemies/RangedEnemy.tscn")
 var ranged_kiter_scene := preload("res://scenes/enemies/RangedEnemyKiter.tscn")
 var jumper_enemy_scene := preload("res://scenes/enemies/JumperEnemy.tscn")
 var shadow_enemy_scene := preload("res://scenes/enemies/ShadowEnemy.tscn")
+var miniboss_scene := preload("res://scenes/enemies/MiniBoss.tscn")
 var breakable_wall_scene := preload("res://scenes/interactables/BreakableWall.tscn")
 var fragment_scene := preload("res://scenes/interactables/FragmentPickup.tscn")
 var boss_boz_scene := preload("res://scenes/enemies/BossBOZ.tscn")
 const BossColossus = preload("res://scripts/enemies/BossColossus.gd")
 const PixelFx = preload("res://scripts/fx/PixelFx.gd")
+const StoneGolem = preload("res://scripts/companions/StoneGolem.gd")
 
+# --- Semi-boss du milieu du niveau (le Gardien), son butin, le golem ---
+const GUARDIAN_ROOM := 760.0          # le tronçon dégagé où il attend, au milieu du couloir
+const LOOT_BONUSES := ["heart", "attack", "speed", "golem"]
+const LOOT_TEXT := {
+	"cost": "+1 POINT DE COUT", "heart": "+1 COEUR", "attack": "+1 ATTAQUE",
+	"speed": "VITESSE D'ATTAQUE x2", "golem": "GOLEM DE PIERRE", "gem": "VITRAIL",
+}
+const LOOT_COLOR := {
+	"cost": Color(1.0, 0.85, 0.4), "heart": Color(1.0, 0.45, 0.5), "attack": Color(1.0, 0.55, 0.3),
+	"speed": Color(0.75, 1.0, 0.55), "golem": Color(0.9, 0.82, 0.66), "gem": Color(1, 1, 1),
+}
+var miniboss_ref: Node2D
+var miniboss_x := 0.0                 # où il apparaît (repère sur la barre de progression)
+var loot_pickup: Node2D               # son butin, tant qu'il n'est pas ramassé
+var loot_gem_id := -1                 # le vitrail annoncé par ce butin
+var loot_forced := ""                 # tests : impose le butin
+var golem_ref: Node2D
+var bonus_label: Label
+var progress_guardian: TextureRect
+
+const LEVEL_EXTRA := 1000.0      # le couloir a été allongé d'autant (il faisait 3 260 px) ; l'arène a reculé avec lui
 # --- Arène du boss de fin de niveau ---
-const ARENA_LEFT := 3920.0       # bord gauche de l'arène (= bord de l'écran quand la caméra est en butée)
-const ARENA_RIGHT := 5140.0
-const ARENA_TRIGGER_X := 4180.0  # le combat démarre quand le joueur passe ici : les vantaux claquent derrière lui
+const ARENA_LEFT := 3920.0 + LEVEL_EXTRA       # bord gauche de l'arène (= bord de l'écran quand la caméra est en butée)
+const ARENA_RIGHT := 5140.0 + LEVEL_EXTRA
+const ARENA_TRIGGER_X := 4180.0 + LEVEL_EXTRA  # le combat démarre quand le joueur passe ici : les vantaux claquent derrière lui
 const FORECOURT := 330.0         # devant la salle du boss : un parvis vide, avec le sceau qui ouvre le portail
 const BossHall = preload("res://scripts/levels/BossHall.gd")
 const BossArena = preload("res://scripts/levels/BossArena.gd")
-const BOSS_SPAWN_X := 4930.0
+const BOSS_SPAWN_X := 4930.0 + LEVEL_EXTRA
 var arena_nodes: Array[Node] = []     # dalles, pièges et décor de l'arène du boss en cours
 var arena_gem := -99
 var boss_ref: Node2D
@@ -63,7 +86,7 @@ var hud_stat_labels: Dictionary = {}
 var level_start_score := 0
 var level_enemy_count := 0         # ennemis apparus dans le niveau : la référence du score pour les étoiles
 var level_start_kills := 0
-const FAST_TIME := 150.0           # succès « Rapide » : niveau fini en moins de 2 min 30
+const FAST_TIME := 190.0           # succès « Rapide » : niveau fini en moins de 3 min 10
 
 # --- Barre de progression (haut de l'écran) ---
 const PROGRESS_WIDTH := 420.0
@@ -91,7 +114,7 @@ const BRIDGE_STYLES := [
 const FlameVent = preload("res://scripts/traps/FlameVent.gd")
 const FallingPlatform = preload("res://scripts/traps/FallingPlatform.gd")
 const TiltPlatform = preload("res://scripts/traps/TiltPlatform.gd")
-const LEVEL_LENGTH := 5000.0
+const LEVEL_LENGTH := 5000.0 + LEVEL_EXTRA
 const PEDESTAL_DEPTH := 34.0      # de la ligne du sol au bord avant du tablier du pont
 const SLAB_DEPTH := 5              # profondeur visible du dessus d'une dalle flottante, en pixels du décor
 const SLAB_DROP := 6.0            # la face avant d'une dalle descend d'autant : on marche sur son dessus, pas sur son arête
@@ -276,6 +299,8 @@ func setup_for_player(player: Node2D, requested_level_index: int = 1) -> void:
 	arena_nodes.clear()
 	arena_gem = -99
 	arena_active = false
+	if is_inside_tree():
+		get_tree().call_group("music_director", "boss_music", false)
 	pending_gem_id = -2
 	level_start_deaths = GameState.total_deaths
 	level_start_score = GameState.total_score
@@ -290,7 +315,7 @@ func setup_for_player(player: Node2D, requested_level_index: int = 1) -> void:
 	camera.enabled = true
 	camera.limit_left = -120
 	camera.limit_top = 0
-	camera.limit_right = 5200
+	camera.limit_right = int(LEVEL_LENGTH) + 200
 	camera.limit_bottom = 720
 	locked_camera_y = camera.global_position.y
 	parallax_anchor_ready = false
@@ -344,6 +369,11 @@ func _process(delta: float) -> void:
 	_update_hud(hp, max_hp)
 
 func _build_fixed_level_layout() -> void:
+	# Le sol physique suit la longueur du niveau : de x = -100 jusqu'à 500 px après la fin.
+	var ground_shape := $Ground/CollisionShape2D.shape as RectangleShape2D
+	if ground_shape != null:
+		ground_shape.size.x = LEVEL_LENGTH + 600.0
+		$Ground.position.x = LEVEL_LENGTH * 0.5 + 200.0
 	var floor_top := float($Ground.global_position.y) - 40.0
 	_add_boundary_wall(-100.0)
 	_add_boundary_wall(LEVEL_LENGTH + 160.0)
@@ -569,6 +599,9 @@ func _build_corridor(floor_top: float, seed_value: int) -> void:
 		_register_enemy_spawn(ranged_kiter_scene, Vector2(3540, floor_top + 6.0))
 		_register_enemy_spawn(jumper_enemy_scene, Vector2(ARENA_LEFT - 110.0, floor_top + 6.0))     # le garde du portail
 		_add_progressive_enemy_spawns(floor_top)
+		# La rallonge du couloir : le Gardien y attend, sur un tronçon dégagé.
+		_add_platform(Vector2(4180.0, floor_top - 84.0), 200.0)
+		_register_guardian(4180.0, floor_top)
 	corridor_nodes.clear()
 	for i in range(first, get_child_count()):
 		corridor_nodes.append(get_child(i))
@@ -595,7 +628,16 @@ func _build_random_corridor(floor_top: float, seed_value: int) -> void:
 	var last := ""
 	var tilts_left := 1 if rng.randf() < 0.5 else 0      # la dalle qui bascule : une fois par couloir au plus, et pas à chaque partie
 	var corridor_end := ARENA_LEFT - FORECOURT
+	var guardian_from := (x + corridor_end) * 0.5 - GUARDIAN_ROOM * 0.5     # le Gardien attend au milieu du couloir
+	var guardian_placed := false
 	while true:
+		if not guardian_placed and x >= guardian_from - 200.0:
+			# Son tronçon : rien au sol (il charge d'un bout à l'autre), une dalle basse pour lui passer au-dessus.
+			guardian_placed = true
+			last = ""
+			_add_platform(Vector2(x + GUARDIAN_ROOM * 0.5, floor_top - 84.0), 200.0)
+			_register_guardian(x + GUARDIAN_ROOM * 0.5, floor_top)
+			x += GUARDIAN_ROOM + rng.randf_range(30.0, 110.0)
 		var options: Array = kinds.filter(func(k: String) -> bool: return k != last and x + float(widths[k]) <= corridor_end and (k != "bascule" or tilts_left > 0))
 		if options.is_empty():
 			break
@@ -647,13 +689,18 @@ func _build_random_corridor(floor_top: float, seed_value: int) -> void:
 	_shuffle_slots(ground_slots, rng)
 	_shuffle_slots(high_slots, rng)
 	if not ground_slots.is_empty():
-		for i in 5 + maxi(0, level_index - 1):
+		for i in 6 + maxi(0, level_index - 1):
 			var lap := i / ground_slots.size()                          # plus d'ennemis que de places : on les décale
 			var scene: PackedScene = ground_scenes[rng.randi_range(0, ground_scenes.size() - 1)]
 			_register_enemy_spawn(scene, ground_slots[i % ground_slots.size()] + Vector2(70.0 * lap, 0.0))
 	for i in mini(maxi(0, level_index - 1), high_slots.size()):
 		var scene: PackedScene = high_scenes[rng.randi_range(0, high_scenes.size() - 1)]
 		_register_enemy_spawn(scene, high_slots[i])
+
+## Le Gardien (semi-boss) : il apparaît à `x`, avec les autres ennemis du couloir.
+func _register_guardian(x: float, floor_top: float) -> void:
+	miniboss_x = x
+	_register_enemy_spawn(miniboss_scene, Vector2(x + 110.0, floor_top - 40.0))
 
 func _shuffle_slots(slots: Array[Vector2], rng: RandomNumberGenerator) -> void:
 	for i in range(slots.size() - 1, 0, -1):
@@ -691,9 +738,151 @@ func _spawn_enemy(scene: PackedScene, pos: Vector2) -> Node:
 	level_enemy_count += 1
 	var enemy := scene.instantiate()
 	enemy.position = pos
+	if enemy.has_method("setup_guardian"):
+		enemy.setup_guardian(level_index)
+		enemy.defeated.connect(_on_miniboss_defeated)
+		enemy.engaged.connect(_show_banner.bind("GARDIEN", Color(1.0, 0.75, 0.45)))
+		enemy.engaged.connect(func() -> void: AudioSynth.play(self, AudioSynth.make_terror_sfx(), 1.0, 0.0))
+		miniboss_ref = enemy
 	add_child(enemy)
 	call_deferred("_scale_enemy", enemy)
 	return enemy
+
+# ------------------------------------------------------------ semi-boss : butin, bonus, golem
+
+## Le butin du Gardien d'après un tirage entre 0 et 1 : 40 % un point de coût, 30 % un bonus (cœur, attaque,
+## vitesse d'attaque ou golem, à chances égales), 15 % un vitrail, 15 % rien.
+static func miniboss_loot(roll: float) -> String:
+	if roll < 0.40:
+		return "cost"
+	if roll < 0.70:
+		return "bonus"
+	if roll < 0.85:
+		return "gem"
+	return ""
+
+func _on_miniboss_defeated(at: Vector2) -> void:
+	miniboss_ref = null
+	AudioSynth.play(self, AudioSynth.make_quake_sfx(), 1.2, -3.0)
+	PixelFx.spawn(self, "ring_large", at, Color(1.0, 0.85, 0.6))
+	if player_ref != null and is_instance_valid(player_ref) and player_ref.has_method("shake_camera"):
+		player_ref.shake_camera(7.0, 0.3)
+	var loot := loot_forced if loot_forced != "" else miniboss_loot(randf())
+	if loot == "bonus":
+		loot = LOOT_BONUSES[randi() % LOOT_BONUSES.size()]
+	loot_gem_id = -1
+	if loot == "gem":
+		loot_gem_id = GameState.roll_gem()
+		if loot_gem_id < 0:
+			loot = ""                     # tous les vitraux sont déjà au maximum
+	if loot == "":
+		return
+	_drop_loot(loot, at)
+
+## Le butin jaillit du Gardien et se pose : on le ramasse en passant dessus.
+func _drop_loot(loot: String, at: Vector2) -> void:
+	_clear_loot_pickup()
+	var floor_top := float($Ground.global_position.y) - 40.0
+	var pickup := fragment_scene.instantiate()
+	pickup.loot = loot
+	pickup.position = at
+	pickup.scale = Vector2(0.1, 0.1)
+	pickup.pickup_delay = 0.9
+	add_child(pickup)
+	match loot:
+		"heart":
+			pickup.set_icon(heart_texture if heart_texture != null else load("res://img/coeur.png"), 30.0)
+		"golem":
+			var icon := AtlasTexture.new()
+			icon.atlas = load("res://img/enemies/golem.png")
+			icon.region = Rect2(0, 0, 44, 40)
+			pickup.set_icon(icon, 56.0)
+		"gem":
+			pickup.set_gem_color(GemData.gem_color(loot_gem_id))
+		_:
+			pickup.set_gem_color(LOOT_COLOR[loot])
+	var rest := Vector2(at.x, floor_top - 36.0)
+	var tw := pickup.create_tween()
+	tw.tween_property(pickup, "position", at + Vector2(0, -110.0), 0.4).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+	tw.parallel().tween_property(pickup, "scale", Vector2(1.3, 1.3), 0.4)
+	tw.tween_property(pickup, "position", rest, 0.5).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_SINE)
+	loot_pickup = pickup
+
+func _clear_loot_pickup() -> void:
+	if loot_pickup != null and is_instance_valid(loot_pickup):
+		loot_pickup.queue_free()
+	loot_pickup = null
+
+## Le joueur ramasse le butin du Gardien. Le point de coût et le vitrail ne sont acquis qu'à la fin du niveau
+## (GameState.keep_level_loot) ; les bonus et le golem durent jusqu'à la fin du niveau ou la prochaine mort.
+func on_loot_collected(loot: String) -> void:
+	loot_pickup = null
+	if level_completed or player_ref == null or not is_instance_valid(player_ref):
+		return
+	var text: String = LOOT_TEXT.get(loot, "")
+	var color: Color = LOOT_COLOR.get(loot, Color.WHITE)
+	match loot:
+		"cost":
+			GameState.grant_level_loot_budget()
+		"heart", "attack", "speed":
+			player_ref.add_level_bonus(loot)
+		"golem":
+			_spawn_golem(player_ref.global_position + Vector2(-40.0, -4.0))
+		"gem":
+			var gem_id := GameState.grant_level_loot_gem(loot_gem_id)
+			if gem_id < 0:
+				return
+			text = "VITRAIL : %s" % GemData.gem_name(gem_id).to_upper()
+			color = GemData.gem_color(gem_id).lightened(0.2)
+			if GameState.pending_choices.has(gem_id):
+				add_child(GemChoiceUI.new())      # niveau 2 ou 3 : on choisit son style tout de suite
+	_play_vitrail_reward_sound()
+	PixelFx.spawn(self, "ring_medium", player_ref.global_position, color)
+	for i in 4:
+		PixelFx.spawn(self, "spark", player_ref.global_position + Vector2(randf_range(-30, 30), randf_range(-44, 20)), color)
+	_show_banner(text, color)
+
+func _spawn_golem(at: Vector2) -> void:
+	_clear_golem()
+	var golem := StoneGolem.new()
+	golem.setup(player_ref)
+	golem.position = at
+	add_child(golem)
+	AudioSynth.play(self, AudioSynth.make_stomp_sfx(), 1.3, -6.0)          # il sort de terre
+	golem.died.connect(func() -> void:
+		golem_ref = null
+		AudioSynth.play(self, AudioSynth.make_enemy_death_sfx(), 0.7, -2.0))
+	PixelFx.spawn(self, "rock_break", at)
+	golem_ref = golem
+	if arena_active:
+		golem.free_roam = true
+		golem.roam_min_x = boss_hall.inner_left()
+
+func _clear_golem() -> void:
+	if golem_ref != null and is_instance_valid(golem_ref):
+		golem_ref.queue_free()
+	golem_ref = null
+
+## Ce que le Gardien a donné pour ce niveau, sous les cœurs.
+func _bonus_text() -> String:
+	var parts: PackedStringArray = []
+	if int(player_ref.get("bonus_attack")) > 0:
+		parts.append("ATTAQUE +%d" % int(player_ref.get("bonus_attack")))
+	if int(player_ref.get("attack_speed_stacks")) > 0:
+		parts.append("VITESSE x%d" % int(pow(2.0, float(player_ref.get("attack_speed_stacks")))))
+	if int(player_ref.get("bonus_hearts")) > 0:
+		parts.append("COEUR +%d" % int(player_ref.get("bonus_hearts")))
+	if golem_ref != null and is_instance_valid(golem_ref):
+		parts.append("GOLEM %d/%d" % [int(golem_ref.health), StoneGolem.MAX_HEALTH])
+	if GameState.level_loot_budget > 0:
+		parts.append("COUT +%d" % GameState.level_loot_budget)
+	if not GameState.level_loot_gem.is_empty():
+		parts.append("VITRAIL +1")
+	return "   ".join(parts)
+
+func _exit_tree() -> void:
+	if not level_completed:
+		GameState.revoke_level_loot()     # niveau quitté avant la fin : le butin provisoire n'est pas gardé
 
 func _scale_enemy(enemy: Node) -> void:
 	if not is_instance_valid(enemy):
@@ -778,6 +967,10 @@ func _on_player_respawned() -> void:
 	if now_ms - last_death_ms < RESTART_WINDOW_MS and not final_boss_defeated:
 		_show_restart_prompt()
 	last_death_ms = now_ms
+	# Mort : le butin du Gardien est perdu (point de coût et vitrail provisoires, golem, butin resté au sol).
+	_clear_loot_pickup()
+	_clear_golem()
+	GameState.revoke_level_loot()
 	# Mort pendant le boss : retour au début du niveau, l'arène se rouvre et le boss se rendort.
 	if arena_active:
 		_end_arena()
@@ -807,6 +1000,9 @@ func set_combat_pause_from_ui(paused: bool) -> void:
 				enemy.set_physics_process(not paused)
 			if enemy.has_method("set_process"):
 				enemy.set_process(not paused)
+	for companion in get_tree().get_nodes_in_group("companion"):
+		if companion.get_parent() == self:
+			companion.set_physics_process(not paused)
 	for projectile in get_tree().get_nodes_in_group("enemy_projectile"):
 		if projectile != null and projectile.get_parent() == self:
 			if projectile.has_method("set_physics_process"):
@@ -815,7 +1011,7 @@ func set_combat_pause_from_ui(paused: bool) -> void:
 				projectile.set_process(not paused)
 
 ## Récompense de fin de niveau : la gemme lâchée par le boss (ou un simple éclat si le niveau est déjà fini).
-func _spawn_level_fragment(at: Vector2 = Vector2(4920, 365.0)) -> void:
+func _spawn_level_fragment(at: Vector2 = Vector2(BOSS_SPAWN_X - 10.0, 365.0)) -> void:
 	if final_fragment_spawned:
 		return
 	final_fragment_spawned = true
@@ -945,6 +1141,11 @@ func _build_progress_bar() -> void:
 	progress_boss = _make_progress_icon("res://img/fx/icon_boss.png")
 	progress_boss.position = Vector2(PROGRESS_WIDTH + 8.0 - 20.0, bar_y - 22.0)
 	root.add_child(progress_boss)
+	progress_guardian = _make_progress_icon("res://img/fx/icon_boss.png")      # le Gardien : un petit crâne à mi-chemin
+	progress_guardian.size *= 0.62
+	progress_guardian.modulate = Color(1.0, 0.75, 0.45)
+	progress_guardian.position.y = bar_y - 14.0
+	root.add_child(progress_guardian)
 	progress_player = _make_progress_icon("res://img/fx/icon_player.png")
 	progress_player.position = Vector2(0, bar_y - 26.0)
 	root.add_child(progress_player)
@@ -968,6 +1169,8 @@ func _update_progress_bar() -> void:
 	if final_boss_defeated:
 		ratio = 1.0
 	progress_fill.size.x = PROGRESS_WIDTH * ratio
+	progress_guardian.visible = miniboss_ref != null and is_instance_valid(miniboss_ref)
+	progress_guardian.position.x = 4.0 + PROGRESS_WIDTH * clampf((miniboss_x - 80.0) / (ARENA_TRIGGER_X - 80.0), 0.0, 1.0) - progress_guardian.size.x * 0.5
 	progress_fill.get_node("Shine").size.x = progress_fill.size.x
 	# Le héros sautille en avançant ; le boss s'agite quand on approche.
 	var hop := absf(sin(time_accum * 9.0)) * 3.0 if absf(player_ref.velocity.x) > 10.0 else 0.0
@@ -979,6 +1182,7 @@ func _update_progress_bar() -> void:
 
 ## Le boss passe en fureur : bannière, barre de vie couleur lave.
 func _on_boss_fury() -> void:
+	get_tree().call_group("music_director", "boss_music_fury")
 	_show_banner("FUREUR", Color(1.0, 0.35, 0.2))
 	if boss_bar_fill != null and is_instance_valid(boss_bar_fill):
 		boss_bar_fill.color = Color(1.0, 0.45, 0.12)
@@ -1007,6 +1211,13 @@ func _start_arena() -> void:
 	if camera_ref != null:
 		camera_ref.limit_left = int(ARENA_LEFT)
 	player_ref.damage_taken_count = 0
+	# Le golem passe le portail juste avant que les vantaux ne claquent, même s'il était loin derrière.
+	if golem_ref != null and is_instance_valid(golem_ref):
+		golem_ref.free_roam = true
+		golem_ref.roam_min_x = boss_hall.inner_left()
+		if golem_ref.global_position.x < boss_hall.inner_left() + 40.0:
+			var floor_y: float = minf(golem_ref.global_position.y, player_ref.global_position.y + 6.0) if golem_ref.is_on_floor() else player_ref.global_position.y
+			golem_ref.rush_into_hall(Vector2(boss_hall.inner_left() + 70.0, floor_y - 4.0), ARENA_LEFT, BossHall.SHUT_TIME - 0.05)
 	boss_hall.shut()
 	# Une gargouille prise dans le portail au moment où il claque est repoussée dehors.
 	for enemy in get_tree().get_nodes_in_group("enemy"):
@@ -1014,10 +1225,12 @@ func _start_arena() -> void:
 			enemy.global_position.x = ARENA_LEFT - 50.0
 	if boss_ref.has_method("wake"):
 		boss_ref.wake()
+	get_tree().call_group("music_director", "boss_music", true)
 	_show_banner(String(boss_ref.boss_name), Color(1.0, 0.82, 0.55))
 
 func _end_arena() -> void:
 	arena_active = false
+	get_tree().call_group("music_director", "boss_music", false)
 	if arena_wall != null and is_instance_valid(arena_wall):
 		arena_wall.queue_free()
 	arena_wall = null
@@ -1134,7 +1347,7 @@ func _spawn_final_boss() -> void:
 		return
 	final_boss_spawned = true
 	var boss := boss_boz_scene.instantiate()
-	boss.position = Vector2(4870, 320)
+	boss.position = Vector2(BOSS_SPAWN_X - 60.0, 320)
 	add_child(boss)
 	if boss.has_signal("boss_defeated"):
 		boss.boss_defeated.connect(_on_final_boss_defeated)
@@ -1142,7 +1355,7 @@ func _spawn_final_boss() -> void:
 	_build_boss_bar(boss)
 
 func _on_final_boss_defeated() -> void:
-	var pos := Vector2(4870, 420)
+	var pos := Vector2(BOSS_SPAWN_X - 60.0, 420)
 	if boss_ref != null and is_instance_valid(boss_ref):
 		pos = boss_ref.global_position
 	_on_boss_dying(pos)
@@ -1341,6 +1554,18 @@ func _update_hud(hp: int, max_hp: int) -> void:
 		hud_stat_labels["time"].text = "%d:%02d" % [int(time_accum) / 60, int(time_accum) % 60]
 		hud_stat_labels["deaths"].text = str(GameState.total_deaths)
 		hud_stat_labels["score"].text = str(GameState.total_score)
+		if bonus_label == null:
+			bonus_label = Label.new()
+			bonus_label.add_theme_font_override("font", load("res://fonts/PressStart2P-Regular.ttf"))
+			bonus_label.add_theme_font_size_override("font_size", 10)
+			bonus_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.5))
+			bonus_label.add_theme_color_override("font_outline_color", Color(0.02, 0.02, 0.06))
+			bonus_label.add_theme_constant_override("outline_size", 5)
+			progress_text_label.get_parent().add_child(bonus_label)
+		var bonus_text := _bonus_text()
+		if bonus_label.text != bonus_text:
+			bonus_label.text = bonus_text
+		bonus_label.visible = bonus_text != ""
 
 ## Bandeau du haut : une icône et un chiffre pour le niveau, le temps, les morts et le score.
 func _build_hud_stats() -> void:

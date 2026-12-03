@@ -65,6 +65,7 @@ func _ready() -> void:
 	await test_shot_blockers()
 	await test_restart_prompt()
 	await test_enemy_obstacles()
+	await test_guardian_and_golem()
 	await test_tutorial()
 	await test_gem_tutorial()
 	await test_tutorial_without_gems()
@@ -72,6 +73,224 @@ func _ready() -> void:
 	print("")
 	print("RESULTAT: %d verifications, %d echec(s)" % [checks, failures])
 	get_tree().quit(1 if failures > 0 else 0)
+
+func test_guardian_and_golem() -> void:
+	section("Niveau allonge, Gardien (semi-boss), butin, bonus, golem de pierre")
+	var LC = load("res://scripts/levels/LevelController.gd")
+	var Golem = load("res://scripts/companions/StoneGolem.gd")
+	check(LC.miniboss_loot(0.0) == "cost" and LC.miniboss_loot(0.399) == "cost" and LC.miniboss_loot(0.4) == "bonus" and LC.miniboss_loot(0.699) == "bonus"
+		and LC.miniboss_loot(0.7) == "gem" and LC.miniboss_loot(0.849) == "gem" and LC.miniboss_loot(0.85) == "" and LC.miniboss_loot(0.999) == "",
+		"butin : 40 % cout, 30 % bonus, 15 % vitrail, 15 % rien")
+	check(LC.LOOT_BONUSES == ["heart", "attack", "speed", "golem"], "bonus : coeur, attaque, vitesse d'attaque ou golem")
+	check(LC.ARENA_LEFT - LC.FORECOURT - 330.0 >= 3260.0 * 1.2 and LC.ARENA_LEFT - LC.FORECOURT - 330.0 <= 3260.0 * 1.5, "le couloir est plus long de 20 a 50 %")
+	GameState.reset_for_new_adventure()
+	main._start_level("niveau_1")
+	GameState.dev_infinite_health = true
+	await frames(8)
+	var level: Node = main.current_level
+	var p: Node = get_tree().get_nodes_in_group("player")[0]
+	var floor_top: float = level.get_node("Ground").global_position.y - 40.0
+	var feet_y := floor_top - 21.0
+	# Couloir tire au sort : le Gardien est au milieu, sur un troncon sans muret.
+	level.procedural = true
+	var mid: float = (330.0 + level.ARENA_LEFT - level.FORECOURT) * 0.5
+	var centered := true
+	var clear_room := true
+	for seed_value in [3, 11, 12, 99, 2024]:
+		level._rebuild_corridor(seed_value)
+		await frames(2)
+		var guards := 0
+		for def in level.enemy_spawn_defs:
+			if def["scene"] == level.miniboss_scene:
+				guards += 1
+		if guards != 1 or absf(level.miniboss_x - mid) > 600.0:
+			centered = false
+		for node in level.corridor_nodes:
+			if node is Node2D and node.is_in_group("shot_blocker") and not node.is_queued_for_deletion() and absf(node.position.x - level.miniboss_x) < level.GUARDIAN_ROOM * 0.5 - 20.0:
+				clear_room = false
+	check(centered, "un seul Gardien par couloir, vers le milieu")
+	check(clear_room, "aucun muret ni caisse dans le troncon du Gardien")
+	level.procedural = false
+	level._rebuild_corridor(1)
+	level._respawn_all_enemies()
+	await frames(6)
+	var guardian: Node = level.miniboss_ref
+	check(is_instance_valid(guardian) and guardian.is_in_group("miniboss") and guardian.is_in_group("enemy"), "le Gardien est dans le niveau")
+	check(guardian.health >= 12 and guardian.health < level.boss_ref.max_health, "plus costaud qu'une gargouille (3), moins qu'un boss (%d < %d)" % [guardian.health, level.boss_ref.max_health])
+	var hp_before: int = guardian.health
+	guardian.apply_hit(-1, true)
+	check(is_instance_valid(guardian) and guardian.health == hp_before - 3, "un coup mortel (Corruption) ne lui retire que 3 points de vie")
+	# Il repere le joueur, arme son coup puis charge.
+	p.global_position = Vector2(guardian.global_position.x - 260.0, feet_y)
+	p.snap_camera()
+	var charged := false
+	var wound_up := false
+	for _i in 420:
+		await get_tree().physics_frame
+		if guardian.move == guardian.Move.WINDUP:
+			wound_up = true
+		if guardian.move == guardian.Move.CHARGE and absf(guardian.velocity.x) > 300.0:
+			charged = true
+			break
+	check(wound_up and charged, "le Gardien arme son coup puis charge")
+	# A partir du niveau 2 : il bondit et lance une onde de choc de chaque cote.
+	guardian.can_leap = true
+	guardian.next_move = "charge"
+	guardian.special_timer = 0.0
+	var leaped := false
+	var waves := 0
+	for _i in 420:
+		await get_tree().physics_frame
+		if guardian.move == guardian.Move.LEAP:
+			leaped = true
+		waves = maxi(waves, get_tree().get_nodes_in_group("boss_wave").size())
+		if leaped and guardian.move == guardian.Move.NONE:
+			break
+	check(leaped and waves == 2, "le Gardien bondit et lance deux ondes de choc (%d)" % waves)
+	guardian.can_leap = false
+	# Sa mort : le butin tombe, on le ramasse en passant dessus.
+	level.loot_forced = "cost"
+	var budget_before: int = GameState.cost_budget()
+	var at: Vector2 = guardian.global_position
+	p.global_position = Vector2(at.x - 500.0, feet_y)
+	var hits := 0
+	while is_instance_valid(guardian) and not guardian.is_queued_for_deletion() and hits < 200:
+		guardian.apply_hit(-1)
+		hits += 1
+	await frames(3)
+	check(hits >= 9 and not is_instance_valid(level.miniboss_ref), "le Gardien meurt apres %d coups" % hits)
+	check(is_instance_valid(level.loot_pickup) and level.loot_pickup.loot == "cost", "son butin tombe a sa place")
+	check(GameState.cost_budget() == budget_before, "tant qu'il n'est pas ramasse, rien n'est gagne")
+	await wait(1.2)
+	p.global_position = Vector2(level.loot_pickup.position.x, feet_y)
+	await frames(6)
+	check(not is_instance_valid(level.loot_pickup) and GameState.cost_budget() == budget_before + 1 and GameState.bonus_budget == 0, "butin ramasse : +1 point de cout, provisoire")
+	check(not level.level_completed, "ramasser le butin ne termine pas le niveau")
+	# Bonus de stat.
+	var hp: int = p.current_health
+	var cap: int = p._heart_cap()
+	level.on_loot_collected("heart")
+	check(p.current_health == hp + 1 and p._heart_cap() == cap + 1, "+1 coeur : un coeur de plus, tout de suite")
+	level.on_loot_collected("attack")
+	p._spawn_bolt(Vector2.RIGHT)
+	var bolt: Node = level.get_child(level.get_child_count() - 1)
+	check(bolt.is_in_group("player_projectile") and bolt.damage == 2, "+1 attaque : le tir fait 2 degats")
+	bolt.queue_free()
+	var cd: float = p._attack_cooldown_multiplier()
+	level.on_loot_collected("speed")
+	check(is_equal_approx(p._attack_cooldown_multiplier(), cd * 0.5), "+50 % de vitesse d'attaque : recharge des attaques divisee par 2")
+	p.attack_timer = 0.0
+	Input.action_press("power_primary")
+	await frames(2)
+	Input.action_release("power_primary")
+	check(is_equal_approx(p.attack_timer, p.attack_cooldown * 0.5) or (p.attack_timer > p.attack_cooldown * 0.4 and p.attack_timer < p.attack_cooldown * 0.5), "le tir se recharge en %.2f s au lieu de %.2f" % [p.attack_cooldown * 0.5, p.attack_cooldown])
+	# Vitrail : equipe tout de suite, provisoire.
+	var gem: int = GemData.ORDER[0]
+	level.loot_gem_id = gem
+	level.on_loot_collected("gem")
+	check(GameState.gem_level(gem) == 1 and GameState.is_power_equipped(gem), "vitrail du Gardien : gagne et equipe sur-le-champ")
+	# Golem : il suit, franchit un muret, rattrape, prend une seule aggro.
+	for enemy in get_tree().get_nodes_in_group("enemy"):
+		if not enemy.is_in_group("boss"):
+			enemy.free()
+	p.global_position = Vector2(150.0, feet_y)
+	p.snap_camera()
+	level.on_loot_collected("golem")
+	await frames(4)
+	var golem: Node = level.golem_ref
+	check(is_instance_valid(golem) and golem.health == Golem.MAX_HEALTH and Golem.MAX_HEALTH >= 4 * 3, "le golem apparait, avec beaucoup de vie (%d)" % Golem.MAX_HEALTH)
+	check(Golem.WALK_SPEED < p.move_speed and Golem.RUN_SPEED > p.move_speed, "il marche moins vite que le joueur, mais le rattrape quand il est distance")
+	check(1.0 / Golem.PUNCH_COOLDOWN >= 0.75 / p.attack_cooldown and Golem.PUNCH_COOLDOWN > p.attack_cooldown, "il frappe presque aussi fort que le joueur")
+	p.global_position = Vector2(470.0, feet_y)          # de l'autre cote du muret (x = 250, 64 px de haut)
+	var top_y: float = golem.global_position.y
+	for _i in 240:
+		await get_tree().physics_frame
+		top_y = minf(top_y, golem.global_position.y)
+	check(golem.global_position.x > 340.0 and top_y < floor_top - 64.0, "un muret sur son chemin : il saute dessus et passe (x = %d)" % int(golem.global_position.x))
+	check(absf(golem.global_position.x - p.global_position.x) < 110.0, "il s'arrete pres du joueur")
+	for _i in 200:                                       # le joueur court 800 px a 240 px/s
+		p.global_position = Vector2(p.global_position.x + 4.0, feet_y)
+		await get_tree().physics_frame
+	var gap_running: float = absf(golem.global_position.x - p.global_position.x)
+	await wait(2.5)
+	check(gap_running < 700.0 and absf(golem.global_position.x - p.global_position.x) < 110.0, "le joueur court : le golem suit, puis le rejoint (ecart %d px en course)" % int(gap_running))
+	p.global_position = Vector2(3400.0, feet_y)           # tout contre un muret (x = 3330)
+	p.snap_camera()
+	await wait(0.6)
+	check(absf(golem.global_position.x - p.global_position.x) < 160.0, "vraiment trop loin : il passe sous terre et ressort pres du joueur")
+	var before_x: float = golem.global_position.x
+	p.global_position = Vector2(3460.0, feet_y)
+	await wait(0.8)
+	check(absf(golem.global_position.x - before_x) > 1.0 or absf(golem.global_position.x - p.global_position.x) < 70.0, "il n'est pas ressorti dans un muret")
+	p.global_position = Vector2(4000.0, feet_y)           # la rallonge du couloir : rien au sol
+	p.snap_camera()
+	await wait(3.5)
+	check(absf(golem.global_position.x - p.global_position.x) < 110.0, "il a rejoint le joueur (ecart %d px)" % int(absf(golem.global_position.x - p.global_position.x)))
+	var mobs := []
+	for dx in [-90.0, 110.0]:
+		var mob = load("res://scenes/enemies/ShadowEnemy.tscn").instantiate()
+		mob.position = Vector2(golem.global_position.x + dx, floor_top - 15.0)
+		mob.aggro_start_delay = 0.0
+		mob.health = 30
+		level.add_child(mob)
+		mobs.append(mob)
+	await wait(0.8)
+	var taunted := 0
+	for mob in mobs:
+		if mob.taunt_target == golem:
+			taunted += 1
+	check(taunted == 1 and is_instance_valid(golem.taunted), "le golem prend l'aggro d'un seul ennemi a la fois")
+	var victim: Node = golem.taunted
+	await wait(3.0)
+	check(victim.health < 30, "il frappe l'ennemi qu'il retient (%d/30)" % victim.health)
+	check(golem.health < Golem.MAX_HEALTH, "cet ennemi s'en prend au golem, pas au joueur (%d/%d)" % [golem.health, Golem.MAX_HEALTH])
+	for mob in mobs:
+		mob.free()
+	# Salle du boss : meme loin derriere, il passe le portail avant la fermeture.
+	golem.health = Golem.MAX_HEALTH
+	golem.global_position = Vector2(900.0, floor_top - 15.0)
+	level.boss_hall.open_doors()
+	await _enter_arena(p)
+	check(level.arena_active and golem.global_position.x > level.boss_hall.inner_left() and golem.global_position.x < level.ARENA_RIGHT, "le golem est dans la salle du boss, portes fermees (x = %d)" % int(golem.global_position.x))
+	var boss: Node = level.boss_ref
+	check(not (boss is EnemyBase), "un boss ne peut pas etre provoque par le golem")
+	var boss_hp: int = boss.health
+	p.global_position.x = level.boss_hall.inner_left() + 60.0
+	for _i in 12:
+		await wait(0.5)
+		if not is_instance_valid(boss) or boss.health < boss_hp - 3:
+			break
+	check(is_instance_valid(boss) and boss.health < boss_hp, "le golem se bat contre le boss (%d -> %d)" % [boss_hp, boss.health if is_instance_valid(boss) else -1])
+	for _i in 16:
+		await wait(0.5)
+		if not is_instance_valid(golem) or golem.health < Golem.MAX_HEALTH or not is_instance_valid(boss):
+			break
+	check(is_instance_valid(golem) and golem.health < Golem.MAX_HEALTH, "dans les jambes du boss, le golem prend des coups")
+	# Les gargouilles restees derriere le portail ferme ne le detournent pas du boss.
+	var outsider = load("res://scenes/enemies/ShadowEnemy.tscn").instantiate()
+	outsider.position = Vector2(level.ARENA_LEFT - 60.0, floor_top - 15.0)
+	level.add_child(outsider)
+	await frames(3)
+	golem.global_position.x = level.boss_hall.inner_left() + 40.0
+	check(golem._pick_foe() != outsider, "le golem ignore les ennemis restes dehors")
+	outsider.free()
+	# Mort : tout ce que le Gardien a donne est repris, et il revient.
+	p._respawn()
+	await frames(6)
+	check(not is_instance_valid(golem) or golem.is_queued_for_deletion(), "mort : le golem disparait")
+	check(p.bonus_attack == 0 and p.bonus_hearts == 0 and p.attack_speed_stacks == 0 and p._attack_damage(1) == 1, "mort : les bonus de stat sont perdus")
+	check(GameState.cost_budget() == budget_before and GameState.gem_level(gem) == 0 and not GameState.is_power_equipped(gem) and not GameState.is_power_unlocked(gem), "mort : le point de cout et le vitrail provisoires sont repris")
+	check(is_instance_valid(level.miniboss_ref), "mort : le Gardien est revenu")
+	# Niveau fini : le point de cout et le vitrail sont acquis.
+	GameState.grant_level_loot_budget()
+	GameState.grant_level_loot_gem(gem)
+	var saved: Dictionary = GameState.export_save_data().duplicate(true)
+	GameState.grant_level_completion_rewards("niveau_1", -1, false)
+	check(GameState.bonus_budget == 1 and GameState.level_loot_budget == 0 and GameState.gem_level(gem) == 1, "niveau fini : le butin du Gardien est garde")
+	GameState.import_save_data(saved)                   # partie quittee en plein niveau, puis rechargee
+	check(GameState.bonus_budget == 0 and GameState.level_loot_budget == 0 and GameState.gem_level(gem) == 0, "partie quittee avant la fin du niveau : le butin n'est pas garde")
+	GameState.dev_infinite_health = false
+	GameState.reset_for_new_adventure()
 
 func test_traps() -> void:
 	section("Pieges : bouches a feu, dalles qui tombent, dalles qui basculent")
@@ -879,7 +1098,7 @@ func test_all_gem_options() -> void:
 # ------------------------------------------------------------------ combat de boss complet
 
 func _enter_arena(p: Node) -> void:
-	p.global_position.x = 4450
+	p.global_position.x = main.current_level.ARENA_LEFT + 530.0
 	p.snap_camera()
 	await frames(20)
 
@@ -899,7 +1118,7 @@ func test_boss_fight() -> void:
 	check(level.arena_active, "l'arene se ferme")
 	check(boss.is_awake(), "le boss se reveille")
 	check(p.spawn_position.x < 300.0, "le point de reapparition reste au debut du niveau")
-	check(absf(p.camera.get_screen_center_position().x - 4560.0) < 12.0, "camera fixe sur l'arene (a la secousse pres)")
+	check(absf(p.camera.get_screen_center_position().x - (level.ARENA_LEFT + 640.0)) < 12.0, "camera fixe sur l'arene (a la secousse pres)")
 	var seen := {}
 	for _i in 16:
 		await wait(1.0)
@@ -1137,8 +1356,8 @@ func test_boss_with_all_gems() -> void:
 				if String(entry["fn"]) != "minions":
 					continue # déjà testée sans sbire
 			check(boss._minions().size() == ((2 + BossArena.extra_minions(boss.main_gem)) if with_minions else 0), "sbires en place pour le test")
-			p.global_position.x = 4480
-			boss.global_position.x = 4850
+			p.global_position.x = level.ARENA_LEFT + 560.0
+			boss.global_position.x = level.ARENA_LEFT + 930.0
 			boss._start_entry(entry)
 			await _wait_attack_end(boss, String(entry["id"]))
 			check(boss.health > 0, "le boss ne se blesse pas avec « %s »" % String(entry["id"]))
