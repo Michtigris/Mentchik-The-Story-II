@@ -1152,11 +1152,11 @@ func _create_level_number_overlay() -> void:
 	level_number_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	level_number_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	level_number_label.size = LEVEL_NUMBER_SIZE
-	level_number_label.position = Vector2(LEVEL_NUMBER_X - LEVEL_NUMBER_SIZE.x * 0.5, 110.0)
+	level_number_label.position = Vector2(LEVEL_NUMBER_X - LEVEL_NUMBER_SIZE.x * 0.5, 65.0)
 	level_number_label.z_index = -7                    # derrière les dalles et les personnages
 	add_child(level_number_label)
 
-const LEVEL_NUMBER_X := 170.0                         # le joueur apparaît en x = 80
+const LEVEL_NUMBER_X := 120.0                         # le joueur apparaît en x = 80
 const LEVEL_NUMBER_SIZE := Vector2(320.0, 240.0)
 
 func _level_accent_color() -> Color:
