@@ -1,4 +1,5 @@
 extends Node
+const BossArena = preload("res://scripts/levels/BossArena.gd")
 ## Tests automatiques du jeu (gemmes, progression, sauvegarde, boss).
 ## Lancement : tools/run_tests.ps1  (utilise une sauvegarde de test, jamais la vraie).
 
@@ -50,6 +51,7 @@ func _ready() -> void:
 	test_review_regressions()
 	test_time_rules()
 	await test_arena_platforms_and_boss_sande()
+	await test_arena_per_element()
 	await test_boss_gem_roll()
 	await test_all_gem_options()
 	await test_boss_fight()
@@ -625,6 +627,61 @@ func test_time_rules() -> void:
 	SandevistanTime.clear_slow("boss")
 	check(is_equal_approx(Engine.time_scale, 1.0), "tout fini : temps normal")
 
+## Chaque boss a son arène : dalles, pièges et sbires selon sa gemme principale, refaits à chaque nouveau boss.
+func test_arena_per_element() -> void:
+	section("Arene : une salle par element")
+	GameState.reset_for_new_adventure()
+	main._start_level("niveau_1")
+	await frames(8)
+	var level: Node = main.current_level
+	var floor_top: float = float(level.get_node("Ground").global_position.y) - 40.0
+	var ids := GameState.POWER_IDS
+	var counts := {}
+	for gem in GameState.ALL_POWERS:
+		for e in get_tree().get_nodes_in_group("enemy"):
+			e.free()
+		level.boss_gems = {gem: {"level": 1, "opt": GemData.options(gem, 1)[0]}}
+		level._spawn_colossus()
+		await frames(3)
+		var slabs: Array = get_tree().get_nodes_in_group("platform").filter(func(n: Node) -> bool: return level.arena_nodes.has(n))
+		counts[gem] = slabs.size()
+		check(level.arena_gem == gem and slabs.size() == BossArena.platforms(gem).size(), "%s : %d dalles posees" % [GemData.gem_name(gem), slabs.size()])
+		var lowest := 999.0
+		for slab in BossArena.platforms(gem):
+			lowest = minf(lowest, float(slab[1]))
+		check(lowest <= 90.0, "%s : la dalle la plus basse s'atteint d'un saut (%d)" % [GemData.gem_name(gem), int(lowest)])
+		var vents: Array = get_tree().get_nodes_in_group("flame_vent").filter(func(n: Node) -> bool: return level.arena_nodes.has(n))
+		check(vents.size() == BossArena.vents(gem).size(), "%s : %d bouches a feu dans la salle" % [GemData.gem_name(gem), vents.size()])
+	check(BossArena.vents(ids.BLACK_CORRUPTION).size() >= 2, "Corruption : le sol brule")
+	check(counts[ids.YELLOW_TIME] > counts[ids.TIME] + 3, "Ecrasement : bien plus de dalles, sur plusieurs etages")
+	var top := 0.0
+	for slab in BossArena.platforms(ids.YELLOW_TIME):
+		top = maxf(top, float(slab[1]))
+	check(top > 300.0, "Ecrasement : la salle monte haut (%d)" % int(top))
+	# Les sbires de l'Écrasement : deux de plus, au sol.
+	for e in get_tree().get_nodes_in_group("enemy"):
+		e.free()
+	level.boss_gems = {ids.YELLOW_TIME: {"level": 1, "opt": GemData.options(ids.YELLOW_TIME, 1)[0]}}
+	level._spawn_colossus()
+	await frames(2)
+	level._spawn_boss_minions(level.boss_ref)
+	await frames(2)
+	var minions: Array = level.boss_ref._minions()
+	check(minions.size() == 4, "Ecrasement : 4 sbires par invocation (%d)" % minions.size())
+	check(minions.all(func(m: Node) -> bool: return m.global_position.y > floor_top - 40.0), "ils sortent du sol")
+	# Même boss retiré : la salle n'est pas refaite. Autre boss : l'ancienne disparaît.
+	var kept: Array = level.arena_nodes.duplicate()
+	level.boss_ref.free()
+	level._spawn_colossus()
+	check(level.arena_nodes == kept, "meme element : la salle reste")
+	level.boss_ref.free()
+	level.boss_gems = {ids.TIME: {"level": 1, "opt": GemData.options(ids.TIME, 1)[0]}}
+	level._spawn_colossus()
+	await frames(3)
+	check(kept.all(func(n: Variant) -> bool: return not is_instance_valid(n)), "autre element : l'ancienne salle est retiree")
+	for e in get_tree().get_nodes_in_group("enemy"):
+		e.free()
+
 ## Plateformes basses de l'arène (un saut suffit) et sandevistan du boss du Temps.
 func test_arena_platforms_and_boss_sande() -> void:
 	section("Arene : plateformes et sandevistan du boss")
@@ -1079,7 +1136,7 @@ func test_boss_with_all_gems() -> void:
 				await frames(3)
 				if String(entry["fn"]) != "minions":
 					continue # déjà testée sans sbire
-			check(boss._minions().size() == (2 if with_minions else 0), "sbires en place pour le test")
+			check(boss._minions().size() == ((2 + BossArena.extra_minions(boss.main_gem)) if with_minions else 0), "sbires en place pour le test")
 			p.global_position.x = 4480
 			boss.global_position.x = 4850
 			boss._start_entry(entry)

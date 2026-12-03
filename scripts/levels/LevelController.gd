@@ -45,7 +45,10 @@ const ARENA_RIGHT := 5140.0
 const ARENA_TRIGGER_X := 4180.0  # le combat démarre quand le joueur passe ici : les vantaux claquent derrière lui
 const FORECOURT := 330.0         # devant la salle du boss : un parvis vide, avec le sceau qui ouvre le portail
 const BossHall = preload("res://scripts/levels/BossHall.gd")
+const BossArena = preload("res://scripts/levels/BossArena.gd")
 const BOSS_SPAWN_X := 4930.0
+var arena_nodes: Array[Node] = []     # dalles, pièges et décor de l'arène du boss en cours
+var arena_gem := -99
 var boss_ref: Node2D
 var boss_gems: Dictionary = {}
 var boss_gems_rolled := false
@@ -270,6 +273,8 @@ func setup_for_player(player: Node2D, requested_level_index: int = 1) -> void:
 	final_boss_defeated = false
 	final_fragment_spawned = false
 	boss_gems_rolled = false
+	arena_nodes.clear()
+	arena_gem = -99
 	arena_active = false
 	pending_gem_id = -2
 	level_start_deaths = GameState.total_deaths
@@ -344,15 +349,11 @@ func _build_fixed_level_layout() -> void:
 	_add_boundary_wall(LEVEL_LENGTH + 160.0)
 	# Plateformes au-dessus du joueur debout (tete ~ floor_top - 62), pas au niveau pieds/tete : Y plus petit = plus haut.
 	# La salle du boss : un bâtiment fermé, au bout du pont. Dedans, rien au sol (le boss et ses gargouilles
-	# circulent d'un bout à l'autre) : deux dalles basses qu'un saut atteint, et une haute au milieu.
+	# circulent d'un bout à l'autre) ; les dalles et le décor dépendent du boss tiré (_build_arena).
 	var px_scale := get_viewport_rect().size.y * GROUND_SPRITE_VIEWPORT_FRACTION / maxf(1.0, float(GROUND_TEXTURE.get_height()))
 	boss_hall = BossHall.new()
 	add_child(boss_hall)
 	boss_hall.setup(ARENA_LEFT, LEVEL_LENGTH + 700.0, floor_top, px_scale, bridge_style(), _stone_tint())
-	var hall_mid: float = (boss_hall.inner_left() + ARENA_RIGHT) * 0.5
-	_add_platform(Vector2(hall_mid - 300.0, floor_top - 80.0), 170.0)
-	_add_platform(Vector2(hall_mid + 300.0, floor_top - 80.0), 170.0)
-	_add_platform(Vector2(hall_mid, floor_top - 176.0), 280.0)
 
 	_build_corridor(floor_top, randi())
 	_respawn_all_enemies()
@@ -863,6 +864,7 @@ func _spawn_colossus() -> void:
 	var floor_top := float($Ground.global_position.y) - 40.0
 	var boss := BossColossus.new()
 	boss.setup(level_index, boss_gems)
+	_build_arena(int(boss.main_gem))       # avant son entrée en scène : il repère les dalles en arrivant
 	boss.position = Vector2(BOSS_SPAWN_X, floor_top - BossColossus.BODY_SIZE.y * 0.5 - 1.0)
 	boss.arena_min_x = (boss_hall.inner_left() if boss_hall != null else ARENA_LEFT) + 50.0
 	boss.arena_max_x = ARENA_RIGHT - 50.0
@@ -875,6 +877,33 @@ func _spawn_colossus() -> void:
 	if arena_active:
 		boss.wake()
 	_build_boss_bar(boss)
+
+## L'arène à la façon du boss : ses dalles, ses pièges, son décor (BossArena). Refaite à chaque nouveau boss.
+func _build_arena(gem: int) -> void:
+	if boss_hall == null:
+		return
+	if gem == arena_gem and not arena_nodes.is_empty():
+		return
+	for node in arena_nodes:
+		if is_instance_valid(node):
+			bridge_nodes = bridge_nodes.filter(func(v: CanvasItem) -> bool: return is_instance_valid(v) and not node.is_ancestor_of(v))
+			if node.is_in_group("platform"):
+				node.remove_from_group("platform")
+			node.queue_free()
+	arena_nodes.clear()
+	arena_gem = gem
+	var floor_top := float($Ground.global_position.y) - 40.0
+	var hall_mid: float = (boss_hall.inner_left() + ARENA_RIGHT) * 0.5
+	var before := get_children()
+	var px_scale := get_viewport_rect().size.y * GROUND_SPRITE_VIEWPORT_FRACTION / maxf(1.0, float(GROUND_TEXTURE.get_height()))
+	add_child(BossArena.build_decor(gem, boss_hall.inner_left(), ARENA_RIGHT, floor_top, px_scale))
+	for slab in BossArena.platforms(gem):
+		_add_platform(Vector2(hall_mid + float(slab[0]), floor_top - float(slab[1])), float(slab[2]))
+	for vent in BossArena.vents(gem):
+		_add_flame_vent(hall_mid + float(vent[0]), floor_top, float(vent[1]), int(vent[2]))
+	for node in get_children():
+		if not before.has(node):
+			arena_nodes.append(node)
 
 ## Barre de progression façon arcade : le petit héros avance vers l'icône du boss.
 func _build_progress_bar() -> void:
@@ -1047,6 +1076,9 @@ func _spawn_boss_minions(boss: Node) -> void:
 	var spots: Array = [boss_hall.inner_left() + 90.0, ARENA_RIGHT - 90.0]
 	if int(boss.phase) >= 1:
 		spots.append((boss_hall.inner_left() + ARENA_RIGHT) * 0.5) # une de plus à partir de la 2e phase
+	var width: float = ARENA_RIGHT - boss_hall.inner_left()
+	for i in BossArena.extra_minions(int(boss.get("main_gem"))):      # certaines arènes grouillent : le sol est à eux
+		spots.append(boss_hall.inner_left() + width * (0.3 + 0.4 * float(i)))
 	for x in spots:
 		var at := Vector2(x, floor_top + 6.0)
 		PixelFx.spawn(self, "ring_medium", at + Vector2(0, -14.0), Color(0.8, 0.45, 1.0))
