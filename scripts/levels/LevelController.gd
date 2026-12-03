@@ -334,7 +334,7 @@ func setup_for_player(player: Node2D, requested_level_index: int = 1) -> void:
 func _process(delta: float) -> void:
 	time_accum += delta
 	_update_restart_prompt()
-	if camera_ref != null:
+	if camera_ref != null and camera_ref.zoom.y <= 1.01:   # rapprochée (téléphone) : le joueur la fait suivre
 		camera_ref.global_position.y = locked_camera_y
 	_update_bg_parallax()
 
@@ -1948,6 +1948,10 @@ func _update_bg_parallax() -> void:
 	# get_screen_center_position() (souvent faux sur la 1re frame apres transition),
 	# sinon le decalage reste faux pour tout le niveau.
 	var cam_y := locked_camera_y
+	if camera_ref.zoom.y > 1.01 and parallax_anchor_ready:
+		# Caméra rapprochée qui suit en hauteur : le fond suit l'écran comme sans zoom.
+		var rest_y := clampf(locked_camera_y, float(camera_ref.limit_top) + 360.0, float(camera_ref.limit_bottom) - 360.0)
+		cam_y = locked_camera_y + (screen_center.y - rest_y)
 	if not parallax_anchor_ready:
 		parallax_anchor_ready = true
 		parallax_anchor_screen = Vector2(screen_center.x, cam_y)

@@ -18,6 +18,14 @@ const LABELS := {
 
 static var touch_mode := false      # un doigt a touché l'écran : boutons affichés, libellés tactiles
 
+const SIZE := 1.3                   # boutons tactiles : taille (1 = premier essai, jugé un peu petit)
+const ZOOM := 1.3                   # téléphone : la caméra s'approche (monde et personnage plus grands)
+
+## Touche citée entre crochets dans un texte du tutoriel -> bouton qui la porte.
+const KEY_BUTTON := {"ESPACE": "jump", "MAJ": "dash", "L": "attack", "M": "wave", "K": "grenade", "P": "heal", "O": "time", "I": "gems"}
+## Bouton -> action du joueur (verrouillée tant que le tutoriel ne l'a pas présentée).
+const BUTTON_ACTION := {"jump": "jump", "dash": "dash", "attack": "power_primary", "wave": "sword_throw", "grenade": "grenade_throw", "heal": "power_secondary", "time": "sandevistan"}
+
 ## Le libellé à montrer pour une touche du clavier (le clavier sur PC, le bouton sur téléphone).
 static func key_label(key: String) -> String:
 	if not touch_mode:
@@ -43,6 +51,9 @@ var pad_radius := 130.0
 var pad_shown := false
 var key_holds := {}                 # touche -> nombre de doigts qui la tiennent
 var mode := ""
+var explained := {}                 # boutons cités par le texte du tutoriel affiché
+var pending_id := ""                # bouton touché pendant le texte : il agira dès que le jeu reprend
+var pending_wait := 0.0
 
 # Page cachée / téléphone en portrait (web) : le jeu s'arrête et se tait.
 var web_hidden := false
@@ -70,7 +81,6 @@ func _ready() -> void:
 	_add_button("menu", "MENU", KEY_ESCAPE, 40.0)
 	_add_button("gems", "VITRAUX", KEY_I, 40.0)
 	_add_button("restart", "R", KEY_R, 46.0)
-	_add_button("ok", "OK", KEY_ENTER, 52.0)
 	_add_button("skip", "PASSER", KEY_ENTER, 52.0)
 	_add_button("close", "FERMER", KEY_ESCAPE, 44.0)
 	if OS.has_feature("web"):
@@ -86,8 +96,9 @@ func _add_button(id: String, label: String, key: Key, radius: float) -> void:
 	by_id[id] = b
 
 # ------------------------------------------------------------------ ce qui est à l'écran
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	var new_mode := _current_mode() if touch_mode else ""
+	explained = _explained_buttons() if new_mode == "explain" else {}
 	if new_mode != mode:
 		# Jeu <-> texte du tutoriel : même croix, le pouce reste posé. Sinon on relâche tout.
 		var keep := (mode == "game" or mode == "explain") and (new_mode == "game" or new_mode == "explain")
@@ -97,6 +108,68 @@ func _process(_delta: float) -> void:
 	_layout()
 	pad_root.visible = mode != ""
 	pad_root.queue_redraw()
+	_apply_zoom()
+	_fire_pending(delta)
+
+## Les boutons dont parle le texte du tutoriel à l'écran : ils apparaissent avec le texte.
+func _explained_buttons() -> Dictionary:
+	var out := {}
+	for group in ["tutorial", "gem_tutorial"]:
+		var tuto := get_tree().get_first_node_in_group(group)
+		if tuto == null:
+			continue
+		var overlay = tuto.get("overlay")
+		var label = overlay.get("label") if overlay is Object and is_instance_valid(overlay) else null
+		var text := String(label.get("text")) if label is Object else ""
+		var rest := text
+		while true:
+			var a := rest.find("[")
+			var b := rest.find("]", a + 1) if a >= 0 else -1
+			if a < 0 or b < 0:
+				break
+			var key := rest.substr(a + 1, b - a - 1).to_upper()
+			if KEY_BUTTON.has(key):
+				out[KEY_BUTTON[key]] = true
+			rest = rest.substr(b + 1)
+	return out
+
+## Bouton touché pendant un texte du tutoriel : la touche a fermé le texte ; dès que l'action
+## est débloquée et que le joueur peut agir, on la rejoue. Un seul appui suffit.
+func _fire_pending(delta: float) -> void:
+	if pending_id == "":
+		return
+	if mode != "game":
+		return
+	pending_wait -= delta
+	var action: String = BUTTON_ACTION.get(pending_id, "")
+	if pending_wait > 0.0 or (action != "" and _locked(action)):
+		if pending_wait < -1.5:
+			pending_id = ""                    # l'action n'est jamais venue : on oublie
+		return
+	var b: TouchButton = by_id[pending_id]
+	pending_id = ""
+	if b.held:
+		_send_key(b.key, false)            # toujours tenu : on relâche et on rappuie
+		_send_key(b.key, true)
+	else:
+		_tap_key(b.key)
+
+## Appui bref : enfoncée une image au moins, sinon le jeu ne la voit pas.
+func _tap_key(key: Key) -> void:
+	_send_key(key, true)
+	await get_tree().create_timer(0.06, true, false, true).timeout
+	if int(key_holds.get(key, 0)) == 0:
+		_send_key(key, false)
+
+## Téléphone : la caméra du joueur s'approche. Sur PC (jamais touché), rien ne change.
+func _apply_zoom() -> void:
+	var player := get_tree().get_first_node_in_group("player")
+	if player == null or not player.has_node("Camera2D"):
+		return
+	var cam := player.get_node("Camera2D") as Camera2D
+	var want := Vector2.ONE * (ZOOM if touch_mode else 1.0)
+	if cam.zoom != want:
+		cam.zoom = want
 
 ## "game" (en jeu), "explain" (texte du tutoriel), "cinematic", "gems" (menu des Vitraux), "" (menus : on touche directement).
 func _current_mode() -> String:
@@ -154,33 +227,36 @@ func _layout() -> void:
 	match mode:
 		"game", "explain":
 			pad_shown = true
-			pad_radius = 128.0
-			pad_center = Vector2(40.0 + pad_radius, vs.y - 40.0 - pad_radius)
-			var right := vs.x
-			var bottom := vs.y
-			_place("jump", Vector2(right - 112.0, bottom - 112.0), not _locked("jump"))
-			_place("attack", Vector2(right - 290.0, bottom - 86.0), not _locked("power_primary"))
-			_place("wave", Vector2(right - 262.0, bottom - 246.0), not _locked("sword_throw"))
-			_place("dash", Vector2(right - 98.0, bottom - 292.0), not _locked("dash") and _player_power("can_dash_ability"))
-			_place("grenade", Vector2(right - 440.0, bottom - 70.0), not _locked("grenade_throw"))
-			_place("heal", Vector2(right - 410.0, bottom - 200.0), not _locked("power_secondary") and _player_power("has_power", 3))
-			_place("time", Vector2(right - 98.0, bottom - 430.0), not _locked("sandevistan") and _player_power("time_option"))
-			_place("menu", Vector2(right - 58.0, 150.0), true)
+			pad_radius = 128.0 * SIZE
+			pad_center = Vector2(30.0 + pad_radius, vs.y - 30.0 - pad_radius)
+			var br := Vector2(vs.x, vs.y)      # coin bas droit : les actions s'y rangent
+			_place("jump", br - Vector2(146, 146), _usable("jump"), 84.0)
+			_place("attack", br - Vector2(377, 112), _usable("attack"), 70.0)
+			_place("wave", br - Vector2(340, 320), _usable("wave"), 58.0)
+			_place("dash", br - Vector2(127, 380), _usable("dash") and _player_power("can_dash_ability"), 58.0)
+			_place("grenade", br - Vector2(572, 91), _usable("grenade"), 52.0)
+			_place("heal", br - Vector2(533, 260), _usable("heal") and _player_power("has_power", 3), 44.0)
+			_place("time", br - Vector2(110, 545), _usable("time") and _player_power("time_option"), 44.0)
+			_place("menu", Vector2(vs.x - 70.0, 70.0), true, 40.0)
 			var in_tuto := get_tree().get_first_node_in_group("tutorial") != null
-			_place("gems", Vector2(right - 58.0, 250.0), not in_tuto)
+			_place("gems", Vector2(vs.x - 190.0, 70.0), not in_tuto, 40.0)
 			var level: Variant = get_tree().current_scene.get("current_level") if get_tree().current_scene != null else null
 			var prompt: Variant = (level as Node).get("restart_prompt") if level is Node and is_instance_valid(level) else null
-			_place("restart", Vector2(vs.x * 0.5, 150.0), prompt is Control and (prompt as Control).visible)
-			_place("ok", Vector2(vs.x * 0.5, vs.y - 90.0), mode == "explain")
+			_place("restart", Vector2(vs.x * 0.5, 160.0), prompt is Control and (prompt as Control).visible, 46.0)
 		"cinematic":
-			_place("skip", Vector2(vs.x - 110.0, vs.y - 90.0), true)
+			_place("skip", Vector2(vs.x - 130.0, vs.y - 110.0), true, 52.0)
 		"gems":
-			_place("close", Vector2(vs.x - 70.0, 70.0), true)
+			_place("close", Vector2(vs.x - 80.0, 80.0), true, 44.0)
 
-func _place(id: String, center: Vector2, shown: bool) -> void:
+## Bouton affiché : action déjà débloquée, ou citée par le texte du tutoriel à l'écran.
+func _usable(id: String) -> bool:
+	return explained.has(id) or not _locked(BUTTON_ACTION[id])
+
+func _place(id: String, center: Vector2, shown: bool, radius: float) -> void:
 	var b: TouchButton = by_id[id]
 	b.center = center
 	b.shown = shown
+	b.radius = radius * SIZE
 
 # ------------------------------------------------------------------ doigts
 func _input(event: InputEvent) -> void:
@@ -195,6 +271,10 @@ func _input(event: InputEvent) -> void:
 			if hit != "":
 				fingers[st.index] = hit
 				_finger_on(st.index, hit, st.position)
+				get_viewport().set_input_as_handled()
+			elif mode == "explain":
+				# Un texte du tutoriel : toucher l'écran n'importe où le ferme (comme Entrée).
+				_tap_key(KEY_ENTER)
 				get_viewport().set_input_as_handled()
 		elif fingers.has(st.index):
 			_finger_off(st.index)
@@ -240,6 +320,9 @@ func _finger_on(index: int, id: String, pos: Vector2) -> void:
 		return
 	var b: TouchButton = by_id[id]
 	b.held = true
+	if mode == "explain" and BUTTON_ACTION.has(id):
+		pending_id = id                    # ferme le texte, puis l'action partira toute seule
+		pending_wait = 0.16                # après le court blocage qui suit chaque texte
 	_hold(b.key, true)
 
 func _finger_off(index: int) -> void:
@@ -339,9 +422,9 @@ class PadView extends Control:
 		var fill := Color(1.0, 0.86, 0.45, 0.45) if b.held else Color(0.05, 0.06, 0.12, 0.34)
 		draw_circle(b.center, b.radius, fill)
 		draw_arc(b.center, b.radius, 0.0, TAU, 40, Color(1, 1, 1, 0.5), 3.0, true)
-		var fs := 16 if b.label.length() <= 4 else (13 if b.label.length() <= 6 else 11)
-		if b.radius < 46.0:
-			fs = mini(fs, 11)
+		var fs := 20 if b.label.length() <= 4 else (16 if b.label.length() <= 6 else 13)
+		if b.radius < 60.0:
+			fs = mini(fs, 14)
 		var ts := FONT.get_string_size(b.label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
 		var pos: Vector2 = b.center + Vector2(-ts.x * 0.5, fs * 0.5)
 		draw_string_outline(FONT, pos, b.label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.6))

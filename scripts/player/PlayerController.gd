@@ -517,6 +517,11 @@ func _update_camera(real_dt: float) -> void:
 	else:
 		shake_strength = 0.0
 		camera.offset = Vector2.ZERO
+	if camera.zoom.y > 1.01:
+		# Téléphone (caméra rapprochée) : l'écran ne montre plus toute la hauteur du niveau,
+		# la caméra suit donc aussi le joueur en hauteur (en douceur, bornée par les limites).
+		var target_y := global_position.y + CAMERA_OFFSET.y * 0.5
+		camera.global_position.y = lerpf(camera.global_position.y, target_y, clampf(real_dt * 5.0, 0.0, 1.0))
 	var target_x := global_position.x + CAMERA_OFFSET.x
 	var diff := target_x - camera.global_position.x
 	if absf(diff) > CAMERA_SNAP_DISTANCE:
