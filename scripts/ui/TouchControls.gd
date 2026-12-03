@@ -1,0 +1,397 @@
+extends CanvasLayer
+## Contrôles tactiles (téléphone, version web) et pause quand la page est cachée.
+##
+## Les boutons n'inventent aucune commande : ils envoient au jeu les mêmes touches que le clavier
+## (flèches, Espace, Maj, L, M, K, P, O, I, Échap, Entrée, R). Tout le code qui lit le clavier
+## marche donc tel quel, et la version PC ne change pas.
+## Ils n'apparaissent qu'après un premier toucher (ou d'emblée sur un écran tactile, en web).
+## Gauche : une croix (glisser le pouce dessus = marcher, viser, plonger). Droite : les actions.
+
+const FONT = preload("res://fonts/PressStart2P-Regular.ttf")
+
+## Libellés des touches sur tactile : pancartes et textes du tutoriel montrent les boutons.
+const LABELS := {
+	"Q": "<", "A": "<", "D": ">", "Z": "^", "S": "v",
+	"ESPACE": "SAUT", "MAJ": "DASH", "L": "TIR", "M": "ONDE", "K": "GRENADE",
+	"P": "SOIN", "O": "TEMPS", "I": "VITRAUX", "ECHAP": "MENU", "ÉCHAP": "MENU", "ENTREE": "OK", "ENTRÉE": "OK",
+}
+
+static var touch_mode := false      # un doigt a touché l'écran : boutons affichés, libellés tactiles
+
+## Le libellé à montrer pour une touche du clavier (le clavier sur PC, le bouton sur téléphone).
+static func key_label(key: String) -> String:
+	if not touch_mode:
+		return key
+	return String(LABELS.get(key.to_upper(), key))
+
+class TouchButton:
+	var id := ""
+	var label := ""
+	var key: Key = KEY_NONE
+	var center := Vector2.ZERO
+	var radius := 60.0
+	var shown := false
+	var held := false
+
+var pad_root: Control
+var buttons: Array[TouchButton] = []
+var by_id := {}
+var fingers := {}                   # index du doigt -> id du bouton ("pad" pour la croix)
+var pad_dirs := {}                  # index du doigt -> directions tenues sur la croix
+var pad_center := Vector2.ZERO
+var pad_radius := 130.0
+var pad_shown := false
+var key_holds := {}                 # touche -> nombre de doigts qui la tiennent
+var mode := ""
+
+# Page cachée / téléphone en portrait (web) : le jeu s'arrête et se tait.
+var web_hidden := false
+var web_portrait := false
+var halted := false
+var paused_before := false
+var muted_before := false
+var js_callbacks: Array = []        # garder les rappels JS en vie
+
+func _ready() -> void:
+	layer = 120
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	pad_root = PadView.new()
+	pad_root.owner_controls = self
+	pad_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pad_root.mouse_filter = Control.MOUSE_FILTER_STOP   # un doigt sur un bouton ne clique pas le menu derrière
+	add_child(pad_root)
+	_add_button("jump", "SAUT", KEY_SPACE, 84.0)
+	_add_button("attack", "TIR", KEY_L, 70.0)
+	_add_button("wave", "ONDE", KEY_M, 58.0)
+	_add_button("dash", "DASH", KEY_SHIFT, 58.0)
+	_add_button("grenade", "GRENADE", KEY_K, 52.0)
+	_add_button("heal", "SOIN", KEY_P, 44.0)
+	_add_button("time", "TEMPS", KEY_O, 44.0)
+	_add_button("menu", "MENU", KEY_ESCAPE, 40.0)
+	_add_button("gems", "VITRAUX", KEY_I, 40.0)
+	_add_button("restart", "R", KEY_R, 46.0)
+	_add_button("ok", "OK", KEY_ENTER, 52.0)
+	_add_button("skip", "PASSER", KEY_ENTER, 52.0)
+	_add_button("close", "FERMER", KEY_ESCAPE, 44.0)
+	if OS.has_feature("web"):
+		_setup_web()
+
+func _add_button(id: String, label: String, key: Key, radius: float) -> void:
+	var b := TouchButton.new()
+	b.id = id
+	b.label = label
+	b.key = key
+	b.radius = radius
+	buttons.append(b)
+	by_id[id] = b
+
+# ------------------------------------------------------------------ ce qui est à l'écran
+func _process(_delta: float) -> void:
+	var new_mode := _current_mode() if touch_mode else ""
+	if new_mode != mode:
+		# Jeu <-> texte du tutoriel : même croix, le pouce reste posé. Sinon on relâche tout.
+		var keep := (mode == "game" or mode == "explain") and (new_mode == "game" or new_mode == "explain")
+		mode = new_mode
+		if not keep:
+			_release_all()
+	_layout()
+	pad_root.visible = mode != ""
+	pad_root.queue_redraw()
+
+## "game" (en jeu), "explain" (texte du tutoriel), "cinematic", "gems" (menu des Vitraux), "" (menus : on touche directement).
+func _current_mode() -> String:
+	if halted:
+		return ""
+	var tree := get_tree()
+	var cinematic := tree.get_first_node_in_group("cinematic")
+	if cinematic != null:
+		return "" if bool(cinematic.get("asking")) else "cinematic"
+	for node in tree.get_nodes_in_group("modal_ui"):
+		if node is CanvasLayer and (node as CanvasLayer).visible:
+			return ""
+	var main := tree.current_scene
+	if main != null and main.get("tutorial_prompt") != null and is_instance_valid(main.get("tutorial_prompt")):
+		return ""
+	var menu_layer = main.get("menu_ui_layer") if main != null else null
+	if menu_layer is CanvasLayer and (menu_layer as CanvasLayer).visible:
+		return ""
+	var equipment := tree.get_first_node_in_group("equipment_ui")
+	if equipment != null and equipment.has_method("is_panel_open") and equipment.is_panel_open():
+		return "gems"
+	var player := tree.get_first_node_in_group("player")
+	if player == null or not (player as Node2D).is_visible_in_tree():
+		return ""
+	for group in ["tutorial", "gem_tutorial"]:
+		var tuto := tree.get_first_node_in_group(group)
+		if tuto != null and bool(tuto.get("explaining")):
+			return "explain"
+	return "game"
+
+func _locked(action: String) -> bool:
+	var player := get_tree().get_first_node_in_group("player")
+	if player == null:
+		return false
+	var locks = player.get("locked_actions")
+	return locks is Dictionary and (locks as Dictionary).has(action)
+
+func _player_power(method: String, arg = null) -> bool:
+	var player := get_tree().get_first_node_in_group("player")
+	if player == null:
+		return false
+	var pm = player.get("power_manager")
+	if pm == null or not pm.has_method(method):
+		return false
+	var result = pm.call(method) if arg == null else pm.call(method, arg)
+	if result is Dictionary:
+		return not (result as Dictionary).is_empty()
+	return bool(result)
+
+func _layout() -> void:
+	var vs := pad_root.get_viewport_rect().size
+	for b in buttons:
+		b.shown = false
+	pad_shown = false
+	match mode:
+		"game", "explain":
+			pad_shown = true
+			pad_radius = 128.0
+			pad_center = Vector2(40.0 + pad_radius, vs.y - 40.0 - pad_radius)
+			var right := vs.x
+			var bottom := vs.y
+			_place("jump", Vector2(right - 112.0, bottom - 112.0), not _locked("jump"))
+			_place("attack", Vector2(right - 290.0, bottom - 86.0), not _locked("power_primary"))
+			_place("wave", Vector2(right - 262.0, bottom - 246.0), not _locked("sword_throw"))
+			_place("dash", Vector2(right - 98.0, bottom - 292.0), not _locked("dash") and _player_power("can_dash_ability"))
+			_place("grenade", Vector2(right - 440.0, bottom - 70.0), not _locked("grenade_throw"))
+			_place("heal", Vector2(right - 410.0, bottom - 200.0), not _locked("power_secondary") and _player_power("has_power", 3))
+			_place("time", Vector2(right - 98.0, bottom - 430.0), not _locked("sandevistan") and _player_power("time_option"))
+			_place("menu", Vector2(right - 58.0, 150.0), true)
+			var in_tuto := get_tree().get_first_node_in_group("tutorial") != null
+			_place("gems", Vector2(right - 58.0, 250.0), not in_tuto)
+			var level: Variant = get_tree().current_scene.get("current_level") if get_tree().current_scene != null else null
+			var prompt: Variant = (level as Node).get("restart_prompt") if level is Node and is_instance_valid(level) else null
+			_place("restart", Vector2(vs.x * 0.5, 150.0), prompt is Control and (prompt as Control).visible)
+			_place("ok", Vector2(vs.x * 0.5, vs.y - 90.0), mode == "explain")
+		"cinematic":
+			_place("skip", Vector2(vs.x - 110.0, vs.y - 90.0), true)
+		"gems":
+			_place("close", Vector2(vs.x - 70.0, 70.0), true)
+
+func _place(id: String, center: Vector2, shown: bool) -> void:
+	var b: TouchButton = by_id[id]
+	b.center = center
+	b.shown = shown
+
+# ------------------------------------------------------------------ doigts
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		var st := event as InputEventScreenTouch
+		if st.pressed and not touch_mode:
+			touch_mode = true
+			mode = _current_mode()
+			_layout()
+		if st.pressed:
+			var hit := _hit(st.position)
+			if hit != "":
+				fingers[st.index] = hit
+				_finger_on(st.index, hit, st.position)
+				get_viewport().set_input_as_handled()
+		elif fingers.has(st.index):
+			_finger_off(st.index)
+			get_viewport().set_input_as_handled()
+	elif event is InputEventScreenDrag:
+		var sd := event as InputEventScreenDrag
+		if not fingers.has(sd.index):
+			return
+		var current: String = fingers[sd.index]
+		if current == "pad":
+			_pad_update(sd.index, sd.position)
+		else:
+			var hit := _hit(sd.position)
+			if hit != "" and hit != "pad" and hit != current:   # le pouce glisse d'un bouton à l'autre
+				_finger_off(sd.index)
+				fingers[sd.index] = hit
+				_finger_on(sd.index, hit, sd.position)
+		get_viewport().set_input_as_handled()
+
+## Le bouton sous ce point ("pad" pour la croix), "" si aucun.
+func _hit(pos: Vector2) -> String:
+	if mode == "":
+		return ""
+	var best := ""
+	var best_d := INF
+	for b in buttons:
+		if not b.shown:
+			continue
+		var d := pos.distance_to(b.center)
+		if d <= b.radius * 1.18 and d < best_d:
+			best = b.id
+			best_d = d
+	if best != "":
+		return best
+	if pad_shown and pos.distance_to(pad_center) <= pad_radius * 1.35:
+		return "pad"
+	return ""
+
+func _finger_on(index: int, id: String, pos: Vector2) -> void:
+	if id == "pad":
+		pad_dirs[index] = []
+		_pad_update(index, pos)
+		return
+	var b: TouchButton = by_id[id]
+	b.held = true
+	_hold(b.key, true)
+
+func _finger_off(index: int) -> void:
+	var id: String = fingers[index]
+	fingers.erase(index)
+	if id == "pad":
+		for key in pad_dirs.get(index, []):
+			_hold(key, false)
+		pad_dirs.erase(index)
+		return
+	var b: TouchButton = by_id[id]
+	_hold(b.key, false)
+	b.held = fingers.values().has(id)
+
+func _pad_update(index: int, pos: Vector2) -> void:
+	var d := pos - pad_center
+	var wanted: Array = []
+	if d.length() > pad_radius * 0.22:
+		var ang := d.angle()                          # 8 secteurs : diagonales = deux touches
+		if absf(d.x) > pad_radius * 0.2 and cos(ang) > 0.38:
+			wanted.append(KEY_RIGHT)
+		elif absf(d.x) > pad_radius * 0.2 and cos(ang) < -0.38:
+			wanted.append(KEY_LEFT)
+		if sin(ang) < -0.5:
+			wanted.append(KEY_UP)
+		elif sin(ang) > 0.5:
+			wanted.append(KEY_DOWN)
+	var before: Array = pad_dirs.get(index, [])
+	for key in before:
+		if not wanted.has(key):
+			_hold(key, false)
+	for key in wanted:
+		if not before.has(key):
+			_hold(key, true)
+	pad_dirs[index] = wanted
+
+func _hold(key: Key, pressed: bool) -> void:
+	var count: int = key_holds.get(key, 0)
+	count = count + 1 if pressed else maxi(0, count - 1)
+	key_holds[key] = count
+	if pressed and count == 1:
+		_send_key(key, true)
+	elif not pressed and count == 0:
+		_send_key(key, false)
+
+func _send_key(key: Key, pressed: bool) -> void:
+	var ev := InputEventKey.new()
+	ev.keycode = key
+	ev.physical_keycode = key
+	ev.pressed = pressed
+	Input.parse_input_event(ev)
+
+## Tout relâcher (changement d'écran, page cachée) : aucune touche ne reste enfoncée.
+func _release_all() -> void:
+	for key in key_holds.keys():
+		if int(key_holds[key]) > 0:
+			_send_key(key, false)
+	key_holds.clear()
+	fingers.clear()
+	pad_dirs.clear()
+	for b in buttons:
+		b.held = false
+
+# ------------------------------------------------------------------ dessin
+class PadView extends Control:
+	var owner_controls
+	func _has_point(point: Vector2) -> bool:
+		return owner_controls != null and owner_controls._hit(point) != ""
+	func _draw() -> void:
+		var c = owner_controls
+		if c == null or c.mode == "":
+			return
+		if c.pad_shown:
+			_draw_pad(c)
+		for b in c.buttons:
+			if b.shown:
+				_draw_button(b)
+	func _draw_pad(c) -> void:
+		var center: Vector2 = c.pad_center
+		var r: float = c.pad_radius
+		draw_circle(center, r, Color(0.05, 0.06, 0.12, 0.3))
+		draw_arc(center, r, 0.0, TAU, 48, Color(1, 1, 1, 0.35), 3.0, true)
+		var held := {}
+		for dirs in c.pad_dirs.values():
+			for key in dirs:
+				held[key] = true
+		var arms := [[KEY_RIGHT, Vector2.RIGHT], [KEY_LEFT, Vector2.LEFT], [KEY_UP, Vector2.UP], [KEY_DOWN, Vector2.DOWN]]
+		for arm in arms:
+			var dir: Vector2 = arm[1]
+			var on: bool = held.has(arm[0])
+			var tip := center + dir * r * 0.82
+			var side := dir.orthogonal() * r * 0.2
+			var base := center + dir * r * 0.5
+			draw_colored_polygon(PackedVector2Array([tip, base + side, base - side]), Color(1, 0.9, 0.55, 0.85) if on else Color(1, 1, 1, 0.45))
+		draw_circle(center, r * 0.16, Color(1, 1, 1, 0.18))
+	func _draw_button(b) -> void:
+		var fill := Color(1.0, 0.86, 0.45, 0.45) if b.held else Color(0.05, 0.06, 0.12, 0.34)
+		draw_circle(b.center, b.radius, fill)
+		draw_arc(b.center, b.radius, 0.0, TAU, 40, Color(1, 1, 1, 0.5), 3.0, true)
+		var fs := 16 if b.label.length() <= 4 else (13 if b.label.length() <= 6 else 11)
+		if b.radius < 46.0:
+			fs = mini(fs, 11)
+		var ts := FONT.get_string_size(b.label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+		var pos: Vector2 = b.center + Vector2(-ts.x * 0.5, fs * 0.5)
+		draw_string_outline(FONT, pos, b.label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.6))
+		draw_string(FONT, pos, b.label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.9))
+
+# ------------------------------------------------------------------ web : page cachée, portrait
+func _setup_web() -> void:
+	var touch = JavaScriptBridge.eval("document.documentElement.classList.contains('mentchik-touch')", true)
+	if bool(touch):
+		touch_mode = true
+	var on_vis := JavaScriptBridge.create_callback(_on_web_visibility)
+	js_callbacks.append(on_vis)
+	var document := JavaScriptBridge.get_interface("document")
+	if document != null:
+		document.addEventListener("visibilitychange", on_vis)
+	var window := JavaScriptBridge.get_interface("window")
+	if window != null:
+		var on_resize := JavaScriptBridge.create_callback(_on_web_resize)
+		js_callbacks.append(on_resize)
+		window.addEventListener("resize", on_resize)
+		window.addEventListener("orientationchange", on_resize)
+		window.addEventListener("pagehide", on_vis)
+		window.addEventListener("pageshow", on_vis)
+	_on_web_visibility([])
+	_on_web_resize([])
+
+func _on_web_visibility(_args: Array) -> void:
+	web_hidden = bool(JavaScriptBridge.eval("document.hidden", true))
+	_update_halt()
+
+func _on_web_resize(_args: Array) -> void:
+	web_portrait = bool(JavaScriptBridge.eval("document.documentElement.classList.contains('mentchik-touch') && window.innerHeight > window.innerWidth", true))
+	_update_halt()
+
+## Page cachée, ou téléphone tenu droit (l'écran « tourne ton téléphone » couvre le jeu) : pause et silence.
+func _update_halt() -> void:
+	var want := web_hidden or web_portrait
+	if want == halted:
+		return
+	halted = want
+	if halted:
+		_release_all()
+		paused_before = get_tree().paused
+		get_tree().paused = true
+		muted_before = AudioServer.is_bus_mute(0)
+		AudioServer.set_bus_mute(0, true)
+	else:
+		AudioServer.set_bus_mute(0, muted_before)
+		# Deux images d'attente : la première, au retour, porte tout le temps passé caché.
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if not halted:
+			get_tree().paused = paused_before

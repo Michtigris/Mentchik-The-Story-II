@@ -74,7 +74,8 @@ class KeyHint extends Node2D:
 			return
 		var widths: Array = []
 		var total := 0.0
-		for key in keys:
+		var labels: Array = keys.map(func(k): return TouchControls.key_label(k))   # sur téléphone : les boutons
+		for key in labels:
 			var w := maxf(64.0, KEY_FONT.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 34.0)
 			widths.append(w)
 			total += w + 14.0
@@ -85,8 +86,8 @@ class KeyHint extends Node2D:
 			draw_rect(Rect2(rect.position + Vector2(0, 8), rect.size), Color(0.16, 0.3, 0.46, 0.55 * shown))    # tranche de la touche
 			draw_rect(rect, Color(1, 1, 1, 0.82 * shown))
 			draw_rect(rect, Color(0.16, 0.3, 0.46, 0.9 * shown), false, 3.0)
-			var size := KEY_FONT.get_string_size(keys[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 22)
-			draw_string(KEY_FONT, rect.position + Vector2((rect.size.x - size.x) * 0.5, 43.0), keys[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(0.12, 0.24, 0.4, shown))
+			var size := KEY_FONT.get_string_size(labels[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 22)
+			draw_string(KEY_FONT, rect.position + Vector2((rect.size.x - size.x) * 0.5, 43.0), labels[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(0.12, 0.24, 0.4, shown))
 			x += widths[i] + 14.0
 		var cap := TEXT_FONT.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 26)
 		draw_string(TEXT_FONT, Vector2(-cap.x * 0.5, 80.0), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color(ink.r, ink.g, ink.b, shown))
@@ -114,7 +115,7 @@ class KeyText extends Control:
 				break
 			if a > 0:
 				out.append([rest.substr(0, a), false])
-			out.append([rest.substr(a + 1, b - a - 1), true])
+			out.append([TouchControls.key_label(rest.substr(a + 1, b - a - 1)), true])   # sur téléphone : le bouton
 			rest = rest.substr(b + 1)
 		if rest != "":
 			out.append([rest, false])

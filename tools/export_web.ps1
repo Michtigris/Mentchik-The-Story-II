@@ -48,6 +48,13 @@ $iconBlock = @"
 if ($html -notmatch 'favicon\.ico\?v=') {
 	$html = $html -replace "<head>", "<head>`n`t`t$iconBlock"
 }
+# Telephone : plein ecran + paysage au toucher, ecran "Tourne ton telephone" en portrait (tools/web_mobile.html)
+$mobileBlock = [IO.File]::ReadAllText((Join-Path $Root "tools\web_mobile.html"))
+if ($html -notmatch "mentchik-mobile") {
+	$idx = $html.IndexOf("</head>")
+	if ($idx -lt 0) { throw "index.html : </head> introuvable" }
+	$html = $html.Substring(0, $idx) + $mobileBlock + $html.Substring($idx)
+}
 Set-Content -Path $htmlPath -Value $html -NoNewline
 
 @'

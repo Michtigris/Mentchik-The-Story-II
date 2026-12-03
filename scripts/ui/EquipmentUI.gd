@@ -50,7 +50,7 @@ func _ready() -> void:
 	rule.color = Color(1.0, 0.85, 0.35, 0.45)
 	rule.custom_minimum_size = Vector2(0, 3)
 	var hint: Label = root_vbox.get_node("Hint")
-	hint.text = "1-9 : EQUIPER / RETIRER      I : FERMER"
+	hint.text = _hint_text()
 	_pixelize(hint, 9, DIM)
 	_pixelize(status_label, 11, GOLD)
 	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -86,6 +86,12 @@ func _pixel_label(text: String, font_size: int, color: Color) -> Label:
 	_pixelize(label, font_size, color)
 	return label
 
+## Aide du haut : les touches au clavier, les gestes sur téléphone.
+func _hint_text() -> String:
+	if TouchControls.touch_mode:
+		return "TOUCHE UNE GEMME : EQUIPER / RETIRER"
+	return "1-9 : EQUIPER / RETIRER      I : FERMER"
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("open_equipment"):
 		if get_tree().get_first_node_in_group("tutorial") != null:
@@ -94,6 +100,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if opening:
 			panel.visible = true
 			backdrop.visible = true
+			(root_vbox.get_node("Hint") as Label).text = _hint_text()
 		_play_panel_transition(opening)
 		_refresh()
 		panel_visibility_changed.emit(opening)

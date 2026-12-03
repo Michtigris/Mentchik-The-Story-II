@@ -76,6 +76,7 @@ func setup(recap: Dictionary) -> void:
 
 func _ready() -> void:
 	layer = 55
+	add_to_group("modal_ui")           # boutons tactiles cachés : ici on touche les boutons de l'écran
 	opened_at_ms = Time.get_ticks_msec()
 	pixel_font = UIThemeBuilder.make_menu_title_font()
 	var root := Control.new()
@@ -172,7 +173,7 @@ func _ready() -> void:
 		key_row.alignment = BoxContainer.ALIGNMENT_CENTER
 		key_row.add_theme_constant_override("separation", 10)
 		gain_box.add_child(key_row)
-		key_row.add_child(_key_cap(_equipment_key()))
+		key_row.add_child(_key_cap(TouchControls.key_label(_equipment_key())))
 		key_row.add_child(_label("MENU DES VITRAUX", 10, DIM))
 
 	# Les trois boutons, tout en bas.

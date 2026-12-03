@@ -19,6 +19,7 @@ config/icon="res://img/icon.png"
 
 GameState="*res://scripts/core/GameState.gd"
 SaveSystem="*res://scripts/core/SaveSystem.gd"
+TouchControls="*res://scripts/ui/TouchControls.gd"
 
 [display]
 

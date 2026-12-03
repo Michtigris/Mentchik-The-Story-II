@@ -56,11 +56,12 @@ class GaugeSquare extends Control:
 			draw_polyline(_partial(path, fill), color, RING)
 
 		if font:
-			var fs := 20
-			var ts := font.get_string_size(KEY_LABEL, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+			var key := TouchControls.key_label(KEY_LABEL)   # sur téléphone : le nom du bouton
+			var fs := 20 if key.length() <= 1 else 8
+			var ts := font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
 			var pos := inner.position + Vector2((SIDE - ts.x) / 2.0, (SIDE + font.get_ascent(fs) - font.get_descent(fs)) / 2.0)
-			draw_string_outline(font, pos, KEY_LABEL, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color.BLACK)
-			draw_string(font, pos, KEY_LABEL, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
+			draw_string_outline(font, pos, key, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color.BLACK)
+			draw_string(font, pos, key, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
 
 	func _partial(path: PackedVector2Array, f: float) -> PackedVector2Array:
 		var total := 0.0

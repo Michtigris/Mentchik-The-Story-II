@@ -16,6 +16,7 @@ const INPUT_DELAY_MS := 700   # évite de valider par accident (touche de saut e
 
 func _ready() -> void:
 	layer = 60
+	add_to_group("modal_ui")           # boutons tactiles cachés : ici on touche les cartes
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	backdrop = ColorRect.new()
 	backdrop.color = Color(0.0, 0.02, 0.06, 0.86)
@@ -91,7 +92,7 @@ func _show_next() -> void:
 		box.add_child(b)
 
 	var hint := Label.new()
-	hint.text = "Touches 1-%d ou clic" % options.size()
+	hint.text = "Touche une carte" if TouchControls.touch_mode else "Touches 1-%d ou clic" % options.size()
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.modulate = Color(1, 1, 1, 0.55)
 	box.add_child(hint)

@@ -23,6 +23,12 @@ const AudioSynth = preload("res://scripts/audio/AudioSynth.gd")
 const UIThemeBuilder = preload("res://scripts/ui/UITheme.gd")
 
 const SCREEN := Vector2(1280, 720)
+const BEYOND := Vector2(3000, 3000)        # le noir déborde largement : aucune fenêtre ne voit au-delà
+
+## Image de 1280 × 720 au milieu de la fenêtre, quelle que soit sa forme.
+func _fit_screen() -> void:
+	var view := get_viewport().get_visible_rect().size
+	offset = ((view - SCREEN) * 0.5).floor()
 const ART := 4.0                          # les décors (img/intro, 320 px de large) sont affichés x4
 const CITY_ROSE := Vector2(484, 324)      # le vitrail, dans la vue d'ensemble
 const CLOSE_ROSE := Vector2(640, 732)     # le vitrail, dans le gros plan de la cathédrale
@@ -77,10 +83,16 @@ var ended := false
 
 func _ready() -> void:
 	layer = 90
+	add_to_group("cinematic")          # les boutons tactiles montrent « PASSER »
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	# Fenêtre plus large ou plus haute que 16:9 : l'intro au centre (le cadrage du projet l'agrandit déjà
+	# à la hauteur ou à la largeur de la fenêtre), et du noir seulement autour, des deux côtés pareil.
+	_fit_screen()
+	get_viewport().size_changed.connect(_fit_screen)
 	var black := ColorRect.new()
 	black.color = Color.BLACK
-	black.size = SCREEN
+	black.position = -BEYOND
+	black.size = SCREEN + BEYOND * 2.0
 	black.mouse_filter = Control.MOUSE_FILTER_STOP    # les clics n'atteignent pas le menu derrière
 	add_child(black)
 	stage = Node2D.new()
@@ -93,17 +105,26 @@ func _ready() -> void:
 	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	flash.z_index = 99                        # au-dessus des effets du décor (qui montent jusqu'à 30)
 	add_child(flash)
-	for y in [BAR_HEIGHT - 600.0, SCREEN.y - BAR_HEIGHT]:     # débordent largement hors de l'écran
+	for y in [BAR_HEIGHT - BEYOND.y, SCREEN.y - BAR_HEIGHT]:     # débordent largement hors de l'écran
 		var bar := ColorRect.new()
 		bar.color = Color.BLACK
-		bar.position = Vector2(-600, y)
-		bar.size = Vector2(SCREEN.x + 1200.0, 600.0)
+		bar.position = Vector2(-BEYOND.x, y)
+		bar.size = Vector2(SCREEN.x + BEYOND.x * 2.0, BEYOND.y)
 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		bar.z_index = 100
 		add_child(bar)
+	for x in [-BEYOND.x, SCREEN.x]:     # bandes des côtés : le décor qui dépasse de l'image reste caché
+		var side := ColorRect.new()
+		side.color = Color.BLACK
+		side.position = Vector2(x, -BEYOND.y)
+		side.size = Vector2(BEYOND.x, SCREEN.y + BEYOND.y * 2.0)
+		side.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		side.z_index = 100
+		add_child(side)
 	fade = ColorRect.new()
 	fade.color = Color(0, 0, 0, 1)
-	fade.size = SCREEN
+	fade.position = -BEYOND
+	fade.size = SCREEN + BEYOND * 2.0
 	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	fade.z_index = 101
 	add_child(fade)
@@ -1126,7 +1147,8 @@ func _build_prompt() -> void:
 	add_child(prompt)
 	var veil := ColorRect.new()
 	veil.color = Color(0, 0, 0, 0.6)
-	veil.size = SCREEN
+	veil.position = -BEYOND
+	veil.size = SCREEN + BEYOND * 2.0
 	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	prompt.add_child(veil)
 	var box := VBoxContainer.new()
