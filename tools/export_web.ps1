@@ -1,4 +1,4 @@
-﻿# Export Mentchik The Story II for browser, sync to web/. Pas de Vercel : aucun deploiement, jamais.
+﻿# Export Mentchik The Story II for browser, sync to web/ (Vercel root via GitHub).
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 Set-Location $Root
@@ -18,9 +18,9 @@ $ErrorActionPreference = $prevEap
 if ($exportCode -ne 0) { throw "Godot web export failed ($exportCode)" }
 if (-not (Test-Path $OutHtml)) { throw "Web export missing output: $OutHtml" }
 
-# Vide web/ mais garde .env.local et .gitignore
+# Vide web/ mais garde le lien Vercel (.vercel, .env.local, .gitignore)
 New-Item -ItemType Directory -Force -Path $WebDir | Out-Null
-Get-ChildItem $WebDir -Force | Where-Object { $_.Name -notin @(".env.local", ".gitignore") } | Remove-Item -Recurse -Force
+Get-ChildItem $WebDir -Force | Where-Object { $_.Name -notin @(".vercel", ".env.local", ".gitignore") } | Remove-Item -Recurse -Force
 Copy-Item (Join-Path $BuildDir "*") -Destination $WebDir -Recurse -Force
 Get-ChildItem $WebDir -Filter "*.import" -File -ErrorAction SilentlyContinue | Remove-Item -Force
 
@@ -51,6 +51,27 @@ if ($html -notmatch 'favicon\.ico\?v=') {
 Set-Content -Path $htmlPath -Value $html -NoNewline
 
 @'
+{
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "Cross-Origin-Opener-Policy", "value": "same-origin" },
+        { "key": "Cross-Origin-Embedder-Policy", "value": "require-corp" },
+        { "key": "Cross-Origin-Resource-Policy", "value": "same-origin" }
+      ]
+    },
+    {
+      "source": "/index.html",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache" }
+      ]
+    }
+  ]
+}
+'@ | ForEach-Object { [IO.File]::WriteAllText((Join-Path $WebDir "vercel.json"), $_) }
+
+@'
 /*
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
@@ -58,3 +79,4 @@ Set-Content -Path $htmlPath -Value $html -NoNewline
 '@ | ForEach-Object { [IO.File]::WriteAllText((Join-Path $WebDir "_headers"), $_) }
 
 Write-Host "Web build synced to: $WebDir"
+Write-Host "Push to GitHub to auto-deploy on Vercel (root directory = web)."
