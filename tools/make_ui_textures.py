@@ -1,4 +1,5 @@
-"""Génère les boutons du menu en pixel art : img/ui/menu_button_<etat>.png
+"""Génère les boutons du menu en pixel art : img/ui/menu_button_<etat>.png, les icônes du bandeau (hud_*)
+et les pièces de l'écran de fin de niveau (fin_*).
 
 Une plaque de pierre bleu nuit, biseautée, cerclée d'or, aux coins coupés.
 États : normal, hover (survol / sélection), pressed (enfoncé), disabled (grisé).
@@ -67,7 +68,96 @@ def icon(rows, color):
     return img.resize((22, 22), Image.NEAREST)
 
 
+# --- L'écran de fin de niveau : cadre, case en creux, étoiles, icônes des trois boutons.
+def frame():
+    """Cadre du panneau : pierre bleu nuit, double filet d'or, coins coupés (32 x 32, x3, marges de 36 px)."""
+    size, cut = 32, 4
+    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+
+    def shape(inset):
+        a, b, m = inset, inset + cut, size - 1
+        return [(b, a), (m - b, a), (m - a, b), (m - a, m - b), (m - b, m - a), (b, m - a), (a, m - b), (a, b)]
+
+    for inset, color in ((0, OUTLINE), (1, (214, 170, 70, 255)), (2, (156, 116, 42, 255)), (3, OUTLINE), (4, (12, 18, 42, 255)), (5, (96, 74, 34, 255)), (6, (12, 18, 42, 255))):
+        d.polygon(shape(inset), fill=color)
+    d.line([(cut + 2, 1), (size - cut - 3, 1)], fill=(255, 240, 160, 255))
+    for x, y in ((3, 3), (size - 4, 3), (3, size - 4), (size - 4, size - 4)):       # un clou d'or dans chaque coin coupé
+        d.point((x, y), fill=(255, 240, 160, 255))
+    return img.resize((size * ZOOM, size * ZOOM), Image.NEAREST)
+
+
+def inset_box():
+    """Case en creux : fond plus sombre, ombre en haut, reflet en bas (12 x 12, x3, marges de 9 px)."""
+    img = Image.new("RGBA", (12, 12), OUTLINE)
+    d = ImageDraw.Draw(img)
+    d.rectangle([1, 1, 10, 10], fill=(7, 10, 26, 255))
+    d.line([(1, 1), (10, 1)], fill=(3, 4, 12, 255))
+    d.line([(1, 11), (10, 11)], fill=(44, 58, 108, 255))
+    d.line([(11, 1), (11, 11)], fill=(44, 58, 108, 255))
+    return img.resize((36, 36), Image.NEAREST)
+
+
+STAR = [".......#.......", ".......#.......", "......###......", "......###......", ".....#####.....", "###############", ".#############.",
+        "..###########..", "...#########...", "...#########...", "..#####.#####..", "..####...####..", ".###.......###.", ".##.........##."]
+
+
+def star(full):
+    w, h = 15, 14
+    img = Image.new("RGBA", (w + 2, h + 2), (0, 0, 0, 0))
+    px = img.load()
+    for y, row in enumerate(STAR):
+        for x, ch in enumerate(row):
+            if ch != "#":
+                continue
+            if full:
+                c = (255, 244, 170) if (x + y < 12 and y < 8) else (214, 150, 40) if y >= 10 or x + y > 19 else (255, 206, 64)
+            else:
+                c = (22, 28, 54) if y < 7 else (34, 42, 76)
+            px[x + 1, y + 1] = c + (255,)
+    for y in range(h + 2):
+        for x in range(w + 2):
+            if px[x, y][3] == 0 and any(0 <= x + dx < w + 2 and 0 <= y + dy < h + 2 and px[x + dx, y + dy][3] and px[x + dx, y + dy] != OUTLINE for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                px[x, y] = OUTLINE
+    return img
+
+
+END_ICONS = {
+    "next": ["..#........", "..###......", "..#####....", "..#######..", "..########.", "..#########", "..########.", "..#######..", "..#####....", "..###......", "..#........"],
+    "replay": ["...#####...", "..#######.#", ".###...####", ".##....####", "##....#####", "##.........", "##.......##", ".##.....##.", ".###...###.", "..#######..", "...#####..."],
+    "menu": [".....#.....", "....###....", "...#####...", "..#######..", ".#########.", "###########", ".#########.", ".###...###.", ".###...###.", ".###...###.", ".###...###."],
+}
+TOMB = ["..#####..", ".#######.", ".###.###.", ".##...##.", ".###.###.", ".###.###.", ".#######.", ".#######.", "#########"]
+
+
+def end_icon(rows):
+    """Icône blanche (à teinter), contour sombre, 13 x 13."""
+    n = len(rows) + 2
+    img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    px = img.load()
+    for y, row in enumerate(rows):
+        for x, ch in enumerate(row):
+            if ch == "#":
+                px[x + 1, y + 1] = (255, 255, 255, 255)
+    for y in range(n):
+        for x in range(n):
+            if px[x, y][3] == 0 and any(0 <= x + dx < n and 0 <= y + dy < n and px[x + dx, y + dy] == (255, 255, 255, 255) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                px[x, y] = OUTLINE
+    return img
+
+
+def end_screen():
+    frame().save(OUT_DIR / "fin_cadre.png")
+    inset_box().save(OUT_DIR / "fin_case.png")
+    star(True).save(OUT_DIR / "fin_etoile.png")
+    star(False).save(OUT_DIR / "fin_etoile_vide.png")
+    for name, rows in END_ICONS.items():
+        end_icon(rows).save(OUT_DIR / f"fin_{name}.png")
+    icon(TOMB, (170, 178, 204)).save(OUT_DIR / "hud_tomb.png")
+
+
 def main():
+    end_screen()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     for name, (rows, color) in ICONS.items():
         icon(rows, color).save(OUT_DIR / f"hud_{name}.png")
