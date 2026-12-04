@@ -104,8 +104,8 @@ func grant_level_loot_gem(power_id: int = -1) -> int:
 		return -1
 	level_loot_gem = {"id": power_id, "level": gem_level(power_id), "choice": int(gem_choices.get(power_id, 0)), "unlocked": unlocked_powers.has(power_id)}
 	grant_gem(power_id)
-	if not is_power_equipped(power_id) and not pending_choices.has(power_id):
-		equip_power(power_id)
+	if not pending_choices.has(power_id):
+		auto_equip_power(power_id)
 	return power_id
 
 ## Niveau terminé : le butin du semi-boss est acquis.
@@ -213,6 +213,13 @@ func equip_power(power_id: int) -> bool:
 	SaveSystem.save_game()
 	return true
 
+## Équipement automatique (vitrail gagné, option choisie) : jamais pour le vitrail noir,
+## que le joueur équipe lui-même ; les autres s'équipent s'il reste place et points de coût.
+func auto_equip_power(power_id: int) -> bool:
+	if not GemData.can_auto_equip(power_id) or is_power_equipped(power_id):
+		return false
+	return equip_power(power_id)
+
 func unequip_power(power_id: int) -> bool:
 	if not is_power_equipped(power_id):
 		return false
@@ -289,8 +296,8 @@ func grant_level_completion_rewards(level_id: String, gem_id: int = -2, success:
 		new_power_id = roll_gem() if gem_id == -2 else gem_id
 		if new_power_id != -1:
 			grant_gem(new_power_id)
-			if not is_power_equipped(new_power_id) and not pending_choices.has(new_power_id):
-				auto_equipped = equip_power(new_power_id)
+			if not pending_choices.has(new_power_id):
+				auto_equipped = auto_equip_power(new_power_id)
 	var next_level_id := get_next_level_id(level_id)
 	var is_campaign_complete := next_level_id == ""
 	var reward_data := {
@@ -360,7 +367,9 @@ func import_save_data(data: Dictionary) -> void:
 	level_loot_budget = maxi(0, int(data.get("level_loot_budget", 0)))
 	var loot: Variant = data.get("level_loot_gem", {})
 	level_loot_gem = (loot as Dictionary).duplicate() if loot is Dictionary else {}
-	_enforce_budget()
+	# Ancienne sauvegarde : le vitrail noir coûte désormais plus cher. Si le total dépasse le budget,
+	# c'est lui qui est retiré en premier (les autres vitraux restent équipés).
+	_enforce_budget(POWER_IDS.BLACK_CORRUPTION)
 	current_level_id = data.get("current_level_id", current_level_id)
 	fragments_collected = data.get("fragments_collected", 0)
 	cathedral_restoration_stage = data.get("cathedral_restoration_stage", 0)

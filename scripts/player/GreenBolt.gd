@@ -16,6 +16,7 @@ var owner_player: Node2D
 var start_position := Vector2.ZERO
 var origin_direction := 1.0
 var reflection_cooldown := 0.0
+var demonic := false           # vitrail noir équipé : texture sombre
 
 func _ready() -> void:
 	start_position = global_position
@@ -24,14 +25,16 @@ func _ready() -> void:
 		aim = Vector2(direction, 0.0)
 	aim = aim.normalized()
 	$Visual.visible = false
-	fx = PixelFx.make("bolt")
+	demonic = PixelFx.is_demonic(owner_player)
+	fx = PixelFx.make(PixelFx.attack_fx("bolt", demonic))
 	fx.z_index = 0
 	if pierce:                  # Lance : tir plus gros, bleuté
 		fx.scale *= 1.5
-		fx.modulate = Color(0.75, 0.9, 1.4)
+		fx.modulate = Color(1.2, 0.85, 1.3) if demonic else Color(0.75, 0.9, 1.4)
 	fx.rotation = aim.angle()
 	add_child(fx)
 	add_to_group("player_projectile")
+	add_to_group("player_attack")      # supprimé à la mort du joueur
 	body_entered.connect(_on_body_entered)
 	area_entered.connect(_on_area_entered)
 
@@ -51,10 +54,14 @@ func _on_body_entered(body: Node) -> void:
 	if body == owner_player:
 		return
 	if body.is_in_group("shot_blocker"):       # bloc du pont, caisse : le tir s'écrase (il traverse les dalles)
-		PixelFx.spawn(get_parent(), "bolt_hit", global_position)
+		PixelFx.spawn(get_parent(), PixelFx.attack_fx("bolt_hit", demonic), global_position)
 		queue_free()
 		return
 	if not body.has_method("apply_hit"):
+		return
+	if body.has_meta("guard_front") and aim.y < 0.7:   # sanglier bloqueur : de face, le tir rebondit ; d'en haut, il passe
+		PixelFx.spawn(get_parent(), "spark", global_position, Color(1.0, 0.9, 0.6))
+		queue_free()
 		return
 	if hit_targets.has(body):
 		return
@@ -66,7 +73,7 @@ func _on_body_entered(body: Node) -> void:
 		killed = body.apply_hit(-1) or killed
 	if killed and owner_player != null and owner_player.has_method("on_enemy_killed"):
 		owner_player.on_enemy_killed()
-	PixelFx.spawn(get_parent(), "bolt_hit", global_position)
+	PixelFx.spawn(get_parent(), PixelFx.attack_fx("bolt_hit", demonic), global_position)
 	if not pierce:
 		queue_free()
 

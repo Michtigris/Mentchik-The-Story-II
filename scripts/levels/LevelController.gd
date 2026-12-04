@@ -34,6 +34,7 @@ var ranged_kiter_scene := preload("res://scenes/enemies/RangedEnemyKiter.tscn")
 var jumper_enemy_scene := preload("res://scenes/enemies/JumperEnemy.tscn")
 var shadow_enemy_scene := preload("res://scenes/enemies/ShadowEnemy.tscn")
 var miniboss_scene := preload("res://scenes/enemies/MiniBoss.tscn")
+const MiniBossScript = preload("res://scripts/enemies/MiniBoss.gd")
 var breakable_wall_scene := preload("res://scenes/interactables/BreakableWall.tscn")
 var fragment_scene := preload("res://scenes/interactables/FragmentPickup.tscn")
 var boss_boz_scene := preload("res://scenes/enemies/BossBOZ.tscn")
@@ -53,6 +54,7 @@ const LOOT_COLOR := {
 	"speed": Color(0.75, 1.0, 0.55), "golem": Color(0.9, 0.82, 0.66), "gem": Color(1, 1, 1),
 }
 var miniboss_ref: Node2D
+var guardian_kind := "roulant"        # quel Gardien (MiniBoss.KINDS) : tiré au sort à chaque couloir
 var miniboss_x := 0.0                 # où il apparaît (repère sur la barre de progression)
 var loot_pickup: Node2D               # son butin, tant qu'il n'est pas ramassé
 var loot_gem_id := -1                 # le vitrail annoncé par ce butin
@@ -68,6 +70,7 @@ const ARENA_RIGHT := 5140.0 + LEVEL_EXTRA
 const ARENA_TRIGGER_X := 4180.0 + LEVEL_EXTRA  # le combat démarre quand le joueur passe ici : les vantaux claquent derrière lui
 const FORECOURT := 330.0         # devant la salle du boss : un parvis vide, avec le sceau qui ouvre le portail
 const BossHall = preload("res://scripts/levels/BossHall.gd")
+const TouchControlsScript = preload("res://scripts/ui/TouchControls.gd")
 const BossArena = preload("res://scripts/levels/BossArena.gd")
 const BOSS_SPAWN_X := 4930.0 + LEVEL_EXTRA
 var arena_nodes: Array[Node] = []     # dalles, pièges et décor de l'arène du boss en cours
@@ -281,6 +284,7 @@ func _ready() -> void:
 	if has_node("UILayer/HudPanel/HudMargin/HudVBox/HpBarBg"):
 		$UILayer/HudPanel/HudMargin/HudVBox/HpBarBg.visible = false
 	progress_text_label.add_theme_color_override("font_color", Color(1, 1, 1, 1))
+	hp_text_label.visible = false   # texte vide : il gardait sa hauteur au-dessus des cœurs
 	if has_node("Ground/GroundVisual"):
 		$Ground/GroundVisual.visible = false
 
@@ -656,7 +660,7 @@ func _build_random_corridor(floor_top: float, seed_value: int) -> void:
 				for i in vents:
 					_add_flame_vent(x + 110.0 + i * 150.0, floor_top, rng.randf_range(0.0, 5.0), rng.randi_range(0, 2))
 				_add_falling_platform(Vector2(x + 90.0, floor_top - 64.0), 110.0)
-				_add_falling_platform(Vector2(x + 245.0, floor_top - rng.randf_range(100.0, 120.0)), 110.0)
+				_add_falling_platform(Vector2(x + 245.0, floor_top - rng.randf_range(112.0, 120.0)), 110.0)     # dalle normale : le feu moyen passe juste dessous
 				_add_falling_platform(Vector2(x + 400.0, floor_top - 64.0), 110.0)
 				ground_slots.append(Vector2(x + 500.0, floor_top + 6.0))
 			"bascule":     # la dalle qui bascule jette le joueur vers l'ennemi posté à son pied
@@ -700,6 +704,9 @@ func _build_random_corridor(floor_top: float, seed_value: int) -> void:
 ## Le Gardien (semi-boss) : il apparaît à `x`, avec les autres ennemis du couloir.
 func _register_guardian(x: float, floor_top: float) -> void:
 	miniboss_x = x
+	# Un des cinq Gardiens au hasard (les tests gardent le roulant, sauf s'ils en choisissent un autre).
+	if not OS.has_environment("MENTCHIK_TEST"):
+		guardian_kind = MiniBossScript.KINDS[randi() % MiniBossScript.KINDS.size()]
 	_register_enemy_spawn(miniboss_scene, Vector2(x + 110.0, floor_top - 40.0))
 
 func _shuffle_slots(slots: Array[Vector2], rng: RandomNumberGenerator) -> void:
@@ -739,9 +746,10 @@ func _spawn_enemy(scene: PackedScene, pos: Vector2) -> Node:
 	var enemy := scene.instantiate()
 	enemy.position = pos
 	if enemy.has_method("setup_guardian"):
+		enemy.kind = guardian_kind
 		enemy.setup_guardian(level_index)
 		enemy.defeated.connect(_on_miniboss_defeated)
-		enemy.engaged.connect(_show_banner.bind("GARDIEN", Color(1.0, 0.75, 0.45)))
+		enemy.engaged.connect(_show_banner.bind(enemy.title(), Color(1.0, 0.75, 0.45)))
 		enemy.engaged.connect(func() -> void: AudioSynth.play(self, AudioSynth.make_terror_sfx(), 1.0, 0.0))
 		miniboss_ref = enemy
 	add_child(enemy)
@@ -797,6 +805,11 @@ func _drop_loot(loot: String, at: Vector2) -> void:
 			icon.atlas = load("res://img/enemies/golem.png")
 			icon.region = Rect2(0, 0, 44, 40)
 			pickup.set_icon(icon, 56.0)
+		"cost", "attack", "speed":
+			# Pièce d'or, épée, double chevron (tools/make_loot_icons.py) : seul le vitrail a l'image d'un vitrail.
+			# La pièce reste petite (même taille de pixel que les autres, 11 px de haut).
+			pickup.set_icon(load("res://img/loot/%s.png" % loot), 22.0 if loot == "cost" else 34.0)
+			pickup.set_glow_color(LOOT_COLOR[loot])
 		"gem":
 			pickup.set_gem_color(GemData.gem_color(loot_gem_id))
 		_:
@@ -873,7 +886,7 @@ func _bonus_text() -> String:
 	if int(player_ref.get("bonus_hearts")) > 0:
 		parts.append("COEUR +%d" % int(player_ref.get("bonus_hearts")))
 	if golem_ref != null and is_instance_valid(golem_ref):
-		parts.append("GOLEM %d/%d" % [int(golem_ref.health), StoneGolem.MAX_HEALTH])
+		parts.append("GOLEM")                  # son état se lit sur sa pierre, pas en chiffres
 	if GameState.level_loot_budget > 0:
 		parts.append("COUT +%d" % GameState.level_loot_budget)
 	if not GameState.level_loot_gem.is_empty():
@@ -1395,16 +1408,43 @@ func _create_level_number_overlay() -> void:
 	level_number_label.add_theme_color_override("font_outline_color", Color(0.05, 0.06, 0.14))
 	level_number_label.add_theme_constant_override("outline_size", 20)
 	level_number_label.modulate.a = 0.6
-	level_number_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	level_number_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	level_number_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	level_number_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	level_number_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	level_number_label.size = LEVEL_NUMBER_SIZE
-	level_number_label.position = Vector2(LEVEL_NUMBER_X - LEVEL_NUMBER_SIZE.x * 0.5, 65.0)
+	# À 1 m du bord gauche de l'écran du départ, juste sous le HUD (cœurs, drapeau, temps, crâne, pièces).
+	var view := _start_screen_rect()
+	var zoom_y := _start_zoom().y
+	level_number_label.position = Vector2(
+		view.position.x + LEVEL_NUMBER_MARGIN,
+		view.position.y + (LEVEL_NUMBER_HUD_BOTTOM + LEVEL_NUMBER_GAP) / zoom_y - LEVEL_NUMBER_INK_TOP)
 	level_number_label.z_index = -7                    # derrière les dalles et les personnages
 	add_child(level_number_label)
 
-const LEVEL_NUMBER_X := 120.0                         # le joueur apparaît en x = 80
+const LEVEL_NUMBER_MARGIN := 25.0 + 5.0               # 1 m (25 px) entre le bord gauche et le contour du chiffre
+const LEVEL_NUMBER_HUD_BOTTOM := 92.0                  # bas du HUD (cœurs, drapeau/temps/crâne/pièces, « COUT +1 »), en pixels d'écran
+const LEVEL_NUMBER_GAP := 12.0                         # écart entre le HUD et le haut du chiffre, en pixels d'écran
+const LEVEL_NUMBER_INK_TOP := 0.0                      # blanc entre le haut du Label et le haut du chiffre dessiné
+
+## Ce que montre la caméra au départ, en coordonnées du niveau (elle est bornée à gauche et en haut par les limites du niveau).
+func _start_screen_rect() -> Rect2:
+	if camera_ref == null or not is_inside_tree():
+		return Rect2(Vector2(0.0, 0.0), Vector2(640.0, 370.0))
+	var zoom := _start_zoom()
+	var half := get_viewport().get_visible_rect().size / zoom * 0.5
+	var at := camera_ref.global_position
+	if zoom.y > 1.01:
+		at.y = float(camera_ref.limit_bottom)    # téléphone : la caméra suit le joueur, posé au sol, donc bloquée en bas
+	at.x = clampf(at.x, float(camera_ref.limit_left) + half.x, float(camera_ref.limit_right) - half.x)
+	at.y = clampf(at.y, float(camera_ref.limit_top) + half.y, maxf(float(camera_ref.limit_top) + half.y, float(camera_ref.limit_bottom) - half.y))
+	return Rect2(at - half, half * 2.0)
 const LEVEL_NUMBER_SIZE := Vector2(320.0, 240.0)
+
+## Zoom de la caméra une fois le niveau lancé : sur téléphone, les contrôles tactiles l'approchent juste après.
+func _start_zoom() -> Vector2:
+	if TouchControlsScript.touch_mode:
+		return Vector2.ONE * TouchControlsScript.ZOOM
+	return camera_ref.zoom if camera_ref != null else Vector2.ONE
 
 func _level_accent_color() -> Color:
 	var colors := [
@@ -1455,6 +1495,8 @@ func on_fragment_collected(_fragment_name: String) -> void:
 		"stars": stars,
 		"bonus": bool(reward_data.get("success", false)),
 		"budget": GameState.cost_budget(),
+		"cost_used": GameState.equipped_cost(),
+		"auto_equipped": bool(reward_data.get("auto_equipped", false)),
 		"next": pending_next_level_id,
 	}
 	_play_reward_sequence(recap, bool(reward_data.get("needs_choice", false)))
@@ -1645,7 +1687,7 @@ func _resolve_heart_texture() -> Texture2D:
 					return tex
 	return null
 
-## HUD en haut à droite : gemmes équipées (nom, niveau, état), puis les autres en petit.
+## HUD en haut à droite : seulement les gemmes équipées (image, état).
 func _update_owned_vitraux() -> void:
 	owned_list_label.visible = false
 	if owned_shard_container == null:
@@ -1672,18 +1714,7 @@ func _update_owned_vitraux() -> void:
 		chip.add_child(label)
 		owned_shard_container.add_child(chip)
 		gem_status_labels[pid] = label
-	for power_id in GameState.unlocked_powers:
-		var pid := int(power_id)
-		if GameState.is_power_equipped(pid):
-			continue
-		var icon := TextureRect.new()
-		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		icon.custom_minimum_size = Vector2(20, 20)
-		icon.texture = owned_shard_texture
-		icon.modulate = GemData.gem_color(pid)
-		icon.modulate.a = 0.45
-		owned_shard_container.add_child(icon)
+	# Les vitraux possédés mais non équipés n'apparaissent pas ici : ce coin montre seulement ce qui est équipé.
 	_refresh_gem_status()
 
 func _refresh_gem_status() -> void:

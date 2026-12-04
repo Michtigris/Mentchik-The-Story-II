@@ -119,6 +119,7 @@ def villages(frame):
     fire = random.Random(100 + frame)
     for x in range(w):                                           # butte
         y = ground - int(4 + 3 * math.sin(x / 76.4 * math.pi * 2 / 3.14) + 2 * math.sin(x * 2 * math.pi / 120.0))
+        y = min(y, ground - 6)                                   # jamais plus bas que le pied des maisons : elles ne flottent pas
         d.line([(x, y), (x, h)], fill=dark)
     x = 6
     while x < w - 30:

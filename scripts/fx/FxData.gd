@@ -156,6 +156,41 @@ const FX := {
 	 "fps": 16,
 	 "loop": false
 	},
+	"bolt_dark": {
+	 "w": 20,
+	 "h": 10,
+	 "frames": 4,
+	 "fps": 14,
+	 "loop": true
+	},
+	"bolt_hit_dark": {
+	 "w": 20,
+	 "h": 20,
+	 "frames": 5,
+	 "fps": 20,
+	 "loop": false
+	},
+	"crescent_dark": {
+	 "w": 26,
+	 "h": 40,
+	 "frames": 6,
+	 "fps": 1,
+	 "loop": true
+	},
+	"flask_dark": {
+	 "w": 12,
+	 "h": 15,
+	 "frames": 4,
+	 "fps": 10,
+	 "loop": true
+	},
+	"explosion_dark": {
+	 "w": 76,
+	 "h": 76,
+	 "frames": 9,
+	 "fps": 16,
+	 "loop": false
+	},
 	"enemy_shot": {
 	 "w": 14,
 	 "h": 10,
@@ -193,21 +228,21 @@ const FX := {
 	},
 	"vent_flame_0": {
 	 "w": 24,
-	 "h": 40,
+	 "h": 35,
 	 "frames": 6,
 	 "fps": 12,
 	 "loop": true
 	},
 	"vent_flame_1": {
 	 "w": 30,
-	 "h": 70,
+	 "h": 41,
 	 "frames": 6,
 	 "fps": 12,
 	 "loop": true
 	},
 	"vent_flame_2": {
 	 "w": 30,
-	 "h": 105,
+	 "h": 87,
 	 "frames": 6,
 	 "fps": 12,
 	 "loop": true
@@ -218,6 +253,34 @@ const FX := {
 	 "frames": 5,
 	 "fps": 9,
 	 "loop": false
+	},
+	"crystal_spike_0": {
+	 "w": 19,
+	 "h": 27,
+	 "frames": 5,
+	 "fps": 22,
+	 "loop": false
+	},
+	"crystal_spike_1": {
+	 "w": 21,
+	 "h": 46,
+	 "frames": 5,
+	 "fps": 22,
+	 "loop": false
+	},
+	"crystal_spike_2": {
+	 "w": 23,
+	 "h": 63,
+	 "frames": 5,
+	 "fps": 22,
+	 "loop": false
+	},
+	"crystal_warn": {
+	 "w": 19,
+	 "h": 22,
+	 "frames": 6,
+	 "fps": 12,
+	 "loop": true
 	},
 	"lava": {
 	 "w": 44,

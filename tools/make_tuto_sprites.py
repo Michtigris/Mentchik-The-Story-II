@@ -7,7 +7,7 @@
   img/tuto/automate.png   automate de fer (9 images de 64 x 72)
   img/tuto/rouage.png     rouage de laiton (9 x 9)
   img/tuto/poteau.png     poteau de bois d'une pancarte (6 x 46)
-  img/tuto/fleche.png     panneau en forme de flèche rouge, contour noir, pointe à droite (43 x 29, il pivote autour du point 15, 14)
+  img/tuto/fleche.png     panneau en forme de flèche rouge, contour noir, pointe à droite (29 x 21, il pivote autour du point 10, 10)
   img/enemies/boar.png    sanglier (4 images de 44 x 40, pieds à y = 37)
   img/enemies/bird.png    rapace (4 images de 44 x 40)
 Usage : python tools/make_tuto_sprites.py
@@ -328,13 +328,13 @@ def signs():
     post.save(TUTO / "poteau.png")
 
     red, red_light, red_dark = (214, 38, 44, 255), (244, 96, 84, 255), (150, 20, 36, 255)
-    w, h = 43, 29
+    w, h = 29, 21
     inside = [[False] * w for _ in range(h)]
     for y in range(h):
         for x in range(w):
-            dy = abs(y - 14)
-            shaft = 1 <= x <= 21 and dy <= 6
-            head = 21 <= x <= 41 and dy <= 41 - x - (1 if x > 38 else 0) and dy <= 13
+            dy = abs(y - 10)
+            shaft = 1 <= x <= 17 and dy <= 4
+            head = 17 <= x <= 27 and dy <= 27 - x            # les bords de la pointe filent en diagonale dès sa base : pas de plat
             inside[y][x] = shaft or head
     arrow = Image.new("RGBA", (w, h), CLEAR)
     for y in range(h):

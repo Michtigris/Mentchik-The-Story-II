@@ -11,6 +11,7 @@ var returning := false
 
 func _ready() -> void:
 	body_entered.connect(_on_body_entered)
+	add_to_group("player_attack")      # supprimée à la mort du joueur
 
 var sande_age := 0.0 # âge réel, pour le ralenti sandevistan
 

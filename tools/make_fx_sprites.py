@@ -327,6 +327,163 @@ def crystal_image():
     return img
 
 
+# Piques de cristal du Colosse de Marbre : prismes bleu pâle translucides.
+SPIKE_OUT = (22, 44, 72, 255)
+SPIKE = [(36, 86, 140, 200), (62, 136, 196, 195), (110, 192, 236, 190), (178, 234, 255, 210), (236, 252, 255, 235)]
+MARBLE = [(96, 100, 116, 255), (150, 154, 168, 255), (206, 208, 216, 255), (244, 244, 248, 255)]
+SPIKE_RISE = 4          # images où la pique sort du sol, puis une image tenue
+
+
+def crystal_spike_image(w, h, seed):
+    """Une pique entière : prisme à facettes qui s'effile vers la pointe, socle de marbre fendu en bas.
+    w, h : largeur à la base et hauteur du cristal ; l'image fait w + 8 de large et h + 3 de haut
+    (3 px de gravats et de fissures sous la ligne du sol)."""
+    rnd = random.Random(seed)
+    iw, ih = w + 8, h + 3
+    img = Image.new("RGBA", (iw, ih), CLEAR)
+    d = ImageDraw.Draw(img)
+    g = h                                        # ligne du sol dans l'image
+    cx = iw / 2 - 0.5
+    tipx = round(cx) + rnd.choice((-1, 0, 0, 1))
+    shy = max(5, round(h * 0.26))                # les épaules, sous la pointe
+    hb = w / 2                                   # demi-largeur à la base
+    hs = max(2.0, w * 0.32)                      # demi-largeur aux épaules : le corps s'effile
+    L = lambda y: cx - (hs + (hb - hs) * (y - shy) / max(1, g - shy)) if y >= shy else cx - hs * y / shy
+    R = lambda y: cx + (hs + (hb - hs) * (y - shy) / max(1, g - shy)) if y >= shy else cx + hs * y / shy
+    # Éclat secondaire, penché, derrière la pique (moyennes et hautes).
+    if h >= 30:
+        side = rnd.choice((-1, 1))
+        bx = cx + side * (hb - 1)
+        bh = round(h * rnd.uniform(0.38, 0.5))
+        bt = (bx + side * 4, g - bh)
+        d.polygon([(bx - 3, g), bt, (bx + 3, g)], fill=SPIKE_OUT)
+        d.polygon([(bx - 2, g - 1), (bt[0], bt[1] + 2), (bx + 2, g - 1)], fill=SPIKE[1] if side > 0 else SPIKE[2])
+        d.line([(bx - side * 1, g - 2), (bt[0], bt[1] + 3)], fill=SPIKE[4])
+    # Facettes, ligne par ligne : bord clair à gauche, arête, face sombre à droite.
+    for y in range(1, g):
+        l, r = L(y), R(y)
+        xl, xr = round(l), round(r)
+        ridge = round(cx + (r - l) * 0.08)
+        for x in range(xl, xr + 1):
+            if x == xl or x == xr:
+                c = SPIKE_OUT
+            elif x < ridge - (xr - xl) * 0.28:
+                c = SPIKE[3]
+            elif x < ridge:
+                c = SPIKE[2]
+            elif x == ridge:
+                c = SPIKE[4]
+            elif x < ridge + (xr - xl) * 0.25:
+                c = SPIKE[1]
+            else:
+                c = SPIKE[0]
+            img.putpixel((x, y), c)
+    img.putpixel((tipx if abs(tipx - cx) < 1 else round(cx), 0), SPIKE_OUT)
+    # Reflets : un long trait blanc le long du bord clair, un éclat près de la pointe.
+    for y in range(shy + 2, g - 3):
+        x = round(L(y)) + 1
+        if (y + seed) % 9 != 0:
+            img.putpixel((x, y), (255, 255, 255, 235))
+    for y in range(2, shy + 2):
+        img.putpixel((round(L(y)) + 1, y), SPIKE[4])
+    img.putpixel((round(cx) - 1, 3), WHITE)
+    # Fêlures internes et petites lumières prises dans le cristal.
+    for k in range(1 + h // 18):
+        y0 = rnd.randint(shy + 3, g - 6)
+        x0 = rnd.randint(round(L(y0)) + 2, max(round(L(y0)) + 2, round(R(y0)) - 2))
+        d.line([(x0, y0), (x0 + rnd.choice((-1, 1)) * rnd.randint(1, 2), y0 + rnd.randint(2, 5))],
+               fill=SPIKE[4] if x0 < cx else SPIKE[2])
+    for k in range(1 + h // 30):
+        y0 = rnd.randint(shy + 4, g - 4)
+        img.putpixel((round(R(y0)) - 2, y0), SPIKE[3])
+    # Socle : le sol se soulève et craque, gravats de marbre de chaque côté.
+    l0, r0 = round(L(g - 1)), round(R(g - 1))
+    d.line([(l0 - 2, g), (r0 + 2, g)], fill=MARBLE[1])
+    d.line([(l0 - 1, g - 1), (l0, g - 1)], fill=MARBLE[2])
+    d.line([(r0, g - 1), (r0 + 1, g - 1)], fill=MARBLE[1])
+    for x in (l0 - 3, r0 + 3):
+        d.rectangle([x, g - 1, x + 1, g], fill=MARBLE[2])
+        d.point((x, g - 1), fill=MARBLE[3])
+    for k in range(3):
+        x = rnd.choice((rnd.randint(0, max(0, l0 - 4)), rnd.randint(min(iw - 1, r0 + 4), iw - 1)))
+        d.point((x, g - 1), fill=MARBLE[rnd.randint(1, 3)])
+    d.line([(l0 - 1, g + 1), (r0 + 1, g + 1)], fill=SPIKE_OUT)
+    for x in (l0 - 1, r0 + 1, round(cx)):
+        d.line([(x, g + 1), (x + rnd.choice((-2, 2)), g + 2)], fill=SPIKE_OUT)
+    return img
+
+
+def crystal_spike_frames(w, h, seed):
+    """Elle sort du sol en SPIKE_RISE images (le bas reste caché sous le sol), puis reste dressée."""
+    full = crystal_spike_image(w, h, seed)
+    iw, ih = full.size
+    ground = h
+    frames = []
+    for i in range(SPIKE_RISE):
+        part = (i + 1) / (SPIKE_RISE + 1)
+        shown = max(3, round(h * part ** 0.8))
+        img = Image.new("RGBA", (iw, ih), CLEAR)
+        top = full.crop((0, 0, iw, shown))
+        img.alpha_composite(top, (0, ground - shown))
+        base = full.crop((0, ground, iw, ih))                # les gravats du sol dès la première image
+        img.alpha_composite(base, (0, ground))
+        frames.append(img)
+    frames.append(full)
+    return frames
+
+
+def crystal_warning_frames(w, n):
+    """Alerte au sol avant une pique : le sol se fend, une colonne de lumière bleue monte des fissures
+    et des pointes d'éclats dépassent un peu plus à chaque pulsation. Le bas de l'image est le sol + 3 px."""
+    iw, ih = w + 8, 22
+    frames = []
+    for i in range(n):
+        t = i / n
+        rnd = random.Random(500)
+        img = Image.new("RGBA", (iw, ih), CLEAR)
+        d = ImageDraw.Draw(img)
+        g = ih - 3                                            # ligne du sol
+        glow = 0.5 + 0.5 * math.sin(t * math.tau)
+        cx = iw / 2 - 0.5
+        # Colonne de lumière qui monte du sol (tramée, elle pulse).
+        for y in range(0, g):
+            up = (g - y) / g
+            for x in range(iw):
+                dx = abs(x - cx) / (iw / 2)
+                level = (1.0 - dx * 1.2) * (0.45 + 0.5 * glow) * (1.0 - up) ** 1.2
+                if level > 0 and dither_keep(x + i, y + i, level):
+                    img.putpixel((x, y), (SPIKE[2] if level > 0.35 else SPIKE[1])[:3] + (220,))
+        # Fissure en zigzag sur toute la largeur, cœur lumineux.
+        x, y = 0, g
+        while x < iw - 1:
+            nx = min(iw - 1, x + rnd.randint(2, 3))
+            ny = g + rnd.choice((0, 1))
+            d.line([(x, y), (nx, ny)], fill=SPIKE_OUT)
+            x, y = nx, ny
+        c = round(cx)
+        d.line([(c - 3, g), (c + 3, g)], fill=WHITE if glow > 0.6 else SPIKE[4])
+        d.line([(c - 4, g + 1), (c + 4, g + 1)], fill=SPIKE_OUT)
+        d.line([(c - 2, g + 2), (c + 2, g + 2)], fill=SPIKE_OUT)
+        # Pointes d'éclats qui dépassent un peu plus à chaque pulsation.
+        poke = 1 + round(glow * 3)
+        for ox in (-3, 0, 3):
+            px = c + ox
+            top = g - poke - (2 if ox == 0 else 0)
+            d.line([(px, g - 1), (px, top)], fill=SPIKE[3] if ox <= 0 else SPIKE[1])
+            d.point((px, top), fill=WHITE)
+        # Gravats qui sautillent.
+        for k in range(4):
+            gx = rnd.randint(0, iw - 1)
+            hop = (i + k * 2) % n
+            gy = g - 1 - (2 if hop == 1 else 1 if hop in (0, 2) else 0)
+            d.point((gx, gy), fill=MARBLE[3 if k % 2 else 2])
+        frames.append(img)
+    return frames
+
+
+SPIKE_SIZES = ((11, 24), (13, 43), (15, 60))   # faible (taille du cristal actuel), moyenne ×1,8, haute ×2,5
+
+
 def orb_frames(size, n):
     """Orbe maudit : cœur sombre, halo magenta qui pulse."""
     frames = []
@@ -350,10 +507,15 @@ def orb_frames(size, n):
 GOLD = [(120, 70, 20, 255), (214, 140, 30, 255), (255, 206, 60, 255), (255, 240, 150, 255), (255, 255, 235, 255)]
 ARCANE = [(24, 40, 110, 255), (60, 110, 220, 255), (120, 190, 255, 255), (214, 240, 255, 255)]
 BLOOD = [(70, 8, 14, 255), (140, 16, 24, 255), (200, 30, 34, 255), (240, 84, 70, 255)]
+# Vitrail noir équipé : deuxième texture des attaques, sombre et démoniaque (rouge sang sur noir, braises violettes).
+DEMON = [(54, 6, 16, 255), (128, 12, 28, 255), (204, 28, 36, 255), (255, 92, 70, 255), (255, 196, 170, 255)]
+VOID = [(26, 6, 34, 255), (78, 20, 104, 255), (150, 56, 200, 255), (214, 150, 255, 255)]
+DEMON_FIRE = [(40, 4, 14, 255), (128, 12, 28, 255), (204, 28, 36, 255), (255, 92, 70, 255), (255, 196, 170, 255)]
 
 
-def bolt_frames(n):
-    """Tir du mage : trait de magie dorée, cœur blanc, étincelles bleues derrière (va vers la droite)."""
+def bolt_frames(n, pal=GOLD, sparks=ARCANE, smoke=None):
+    """Tir du mage : trait de magie dorée, cœur blanc, étincelles bleues derrière (va vers la droite).
+    `smoke` : contour sombre autour de la boule (variante démoniaque)."""
     w, h = 20, 10
     frames = []
     for i in range(n):
@@ -365,13 +527,17 @@ def bolt_frames(n):
             x = 11 - k * 1.6
             r = max(0.5, 2.6 - k * 0.38)
             wob = (1 if (i + k) % 2 else -1) * (0.3 * k * 0.4)
-            d.ellipse([x - r, cy + wob - r, x + r, cy + wob + r], fill=GOLD[1] if k > 2 else GOLD[2])
-        d.ellipse([10, cy - 4, 18, cy + 3], fill=GOLD[1])
-        d.ellipse([11, cy - 3, 18, cy + 2], fill=GOLD[2])
-        d.ellipse([13, cy - 2, 18, cy + 1], fill=GOLD[3])
-        d.ellipse([15, cy - 1, 17, cy], fill=GOLD[4])
+            if smoke is not None:
+                d.ellipse([x - r - 1, cy + wob - r - 1, x + r + 1, cy + wob + r + 1], fill=smoke)
+            d.ellipse([x - r, cy + wob - r, x + r, cy + wob + r], fill=pal[1] if k > 2 else pal[2])
+        if smoke is not None:
+            d.ellipse([9, cy - 5, 19, cy + 4], fill=smoke)
+        d.ellipse([10, cy - 4, 18, cy + 3], fill=pal[1])
+        d.ellipse([11, cy - 3, 18, cy + 2], fill=pal[2])
+        d.ellipse([13, cy - 2, 18, cy + 1], fill=pal[3])
+        d.ellipse([15, cy - 1, 17, cy], fill=pal[4])
         for _ in range(3):                                  # étincelles bleues
-            d.point((rnd.randint(0, 9), rnd.randint(1, h - 2)), fill=ARCANE[2 + rnd.randint(0, 1)])
+            d.point((rnd.randint(0, 9), rnd.randint(1, h - 2)), fill=sparks[2 + rnd.randint(0, 1)])
         frames.append(img)
     return frames
 
@@ -402,7 +568,7 @@ def burst_frames(size, n, palette, rays=8):
     return frames
 
 
-def crescent_frames(n):
+def crescent_frames(n, pal=ARCANE, tips=GOLD[3]):
     """Onde du mage : croissant de magie bleue qui s'agrandit d'image en image (va vers la droite)."""
     w, h = 26, 40
     frames = []
@@ -424,24 +590,24 @@ def crescent_frames(n):
                 if -0.5 <= edge <= thick:
                     u = edge / thick
                     if u < 0.2:
-                        px[x, y] = ARCANE[3]
+                        px[x, y] = pal[3]
                     elif u < 0.5:
-                        px[x, y] = ARCANE[2]
+                        px[x, y] = pal[2]
                     elif u < 0.8:
-                        px[x, y] = ARCANE[1]
+                        px[x, y] = pal[1]
                     elif dither_keep(x, y, 0.6):
-                        px[x, y] = ARCANE[0]
+                        px[x, y] = pal[0]
         rnd = random.Random(300 + i)
         for _ in range(4):                                   # éclats dorés à l'avant
             a = rnd.uniform(-1.0, 1.0)
             x, y = int(cx + math.cos(a) * (radius + 2)), int(cy + math.sin(a) * (radius + 2))
             if 0 <= x < w and 0 <= y < h:
-                px[x, y] = GOLD[3]
+                px[x, y] = tips
         frames.append(img)
     return frames
 
 
-def flask_frames(n):
+def flask_frames(n, liquid=((60, 120, 50, 255), (110, 200, 80, 255), (200, 244, 190, 255)), cork=(170, 130, 90, 255), fire=FIRE):
     """Grenade : fiole ronde au liquide vert, bouchon, mèche qui crépite."""
     w, h = 12, 15
     frames = []
@@ -449,19 +615,19 @@ def flask_frames(n):
         img = Image.new("RGBA", (w, h), CLEAR)
         d = ImageDraw.Draw(img)
         d.ellipse([0, 4, 11, 14], fill=OUT)
-        d.ellipse([1, 5, 10, 13], fill=(60, 120, 50, 255))
-        d.ellipse([2, 7, 9, 13], fill=(110, 200, 80, 255))
-        d.ellipse([2, 6, 5, 8], fill=(200, 244, 190, 255))                 # reflet
+        d.ellipse([1, 5, 10, 13], fill=liquid[0])
+        d.ellipse([2, 7, 9, 13], fill=liquid[1])
+        d.ellipse([2, 6, 5, 8], fill=liquid[2])                            # reflet
         d.rectangle([4, 1, 7, 5], fill=OUT)
-        d.rectangle([5, 2, 6, 4], fill=(170, 130, 90, 255))                # bouchon
+        d.rectangle([5, 2, 6, 4], fill=cork)                               # bouchon
         spark = [(6, 0), (7, 0), (5, 0), (6, 1)][i % 4]
-        d.point(spark, fill=FIRE[4])
-        d.point((spark[0] + (1 if i % 2 else -1), max(0, spark[1])), fill=FIRE[2])
+        d.point(spark, fill=fire[4])
+        d.point((spark[0] + (1 if i % 2 else -1), max(0, spark[1])), fill=fire[2])
         frames.append(img)
     return frames
 
 
-def explosion_frames(size, n):
+def explosion_frames(size, n, fire=FIRE, smoke_tones=((58, 54, 60, 255), (96, 90, 96, 255), (140, 134, 138, 255))):
     """Explosion : boule de feu qui gonfle, se troue, puis fumée."""
     frames = []
     c = size / 2 - 0.5
@@ -474,19 +640,19 @@ def explosion_frames(size, n):
         grow = min(1.0, t * 1.9) ** 0.6
         base = (size / 2 - 3) * grow
         smoke = t > 0.55
-        tones = [(58, 54, 60, 255), (96, 90, 96, 255), (140, 134, 138, 255)] if smoke else [FIRE[1], FIRE[2], FIRE[3]]
+        tones = list(smoke_tones) if smoke else [fire[1], fire[2], fire[3]]
         for a, dist, r in lumps:
             x, y = c + math.cos(a) * base * dist * 0.62, c + math.sin(a) * base * dist * 0.62 - (t - 0.55) * 14 * (1 if smoke else 0)
             rr = base * r * (1.25 if not smoke else 1.0 - (t - 0.55) * 0.9)
             if rr > 0.8:
-                d.ellipse([x - rr - 1, y - rr - 1, x + rr + 1, y + rr + 1], fill=FIRE[0] if not smoke else OUT)
+                d.ellipse([x - rr - 1, y - rr - 1, x + rr + 1, y + rr + 1], fill=fire[0] if not smoke else OUT)
                 d.ellipse([x - rr, y - rr, x + rr, y + rr], fill=tones[0])
                 d.ellipse([x - rr * 0.75, y - rr * 0.8, x + rr * 0.6, y + rr * 0.55], fill=tones[1])
         if not smoke:
             core = base * (0.62 - t * 0.5)
             if core > 1:
-                d.ellipse([c - core, c - core, c + core, c + core], fill=FIRE[3])
-                d.ellipse([c - core * 0.6, c - core * 0.6, c + core * 0.6, c + core * 0.6], fill=FIRE[4])
+                d.ellipse([c - core, c - core, c + core, c + core], fill=fire[3])
+                d.ellipse([c - core * 0.6, c - core * 0.6, c + core * 0.6, c + core * 0.6], fill=fire[4])
         px = img.load()
         if t > 0.7:
             keep = max(0.1, 1.0 - (t - 0.7) / 0.3)
@@ -623,7 +789,7 @@ def vent_flame_frames(n, w, h, foot, belly, seed):
         img = Image.new("RGBA", (w, h), CLEAR)
         d = ImageDraw.Draw(img)
         phase = i / n * math.tau
-        top = h * 0.88 + 3 * math.sin(phase)
+        top = h - 1.5 + 1.5 * math.sin(phase)              # la pointe touche le haut de l'image : le jeu y cale la zone qui brûle
         for layer, col, k in ((0, FIRE[1], 1.0), (1, FIRE[2], 0.74), (2, FIRE[3], 0.48), (3, FIRE[4], 0.24)):
             height = top * (1.0 - layer * 0.13)
             for j in range(int(height)):
@@ -752,18 +918,29 @@ def main():
     strip("crescent", crescent_frames(6), 1, loop=True)
     strip("flask", flask_frames(4), 10, loop=True)
     strip("explosion", explosion_frames(76, 9), 16)
+    # Vitrail noir équipé : les mêmes attaques en version démoniaque (PixelFx.attack_fx choisit « _dark »).
+    strip("bolt_dark", bolt_frames(4, DEMON, VOID, smoke=(14, 2, 8, 255)), 14, loop=True)
+    strip("bolt_hit_dark", burst_frames(20, 5, [VOID[1], DEMON[2], DEMON[3]]), 20)
+    strip("crescent_dark", crescent_frames(6, [(20, 4, 12, 255), DEMON[1], DEMON[2], DEMON[3]], VOID[3]), 1, loop=True)
+    strip("flask_dark", flask_frames(4, ((40, 6, 20, 255), (150, 14, 30, 255), (240, 110, 120, 255)), (50, 40, 46, 255),
+                                     [VOID[0], VOID[1], VOID[2], VOID[3], (240, 214, 255, 255)]), 10, loop=True)
+    strip("explosion_dark", explosion_frames(76, 9, DEMON_FIRE,
+                                             ((22, 10, 26, 255), (46, 22, 58, 255), (76, 44, 92, 255))), 16)
     strip("enemy_shot", enemy_shot_frames(4), 12, loop=True)
     strip("blood", blood_frames(26, 6), 16)
     strip("puff", puff_frames(5), 16)
     strip("heal", heal_frames(7), 12)
     strip("flame", flame_frames(9), 14)
-    strip("vent_flame_0", vent_flame_frames(6, 24, 40, 5.0, 8.0, 900), 12, loop=True)       # faible
-    strip("vent_flame_1", vent_flame_frames(6, 30, 70, 10.0, 11.5, 910), 12, loop=True)    # moyenne : toute la grille
-    strip("vent_flame_2", vent_flame_frames(6, 30, 105, 10.0, 12.0, 920), 12, loop=True)    # forte
+    strip("vent_flame_0", vent_flame_frames(6, 24, 35, 5.0, 8.0, 900), 12, loop=True)       # faible : 70 px au-dessus de la ligne de marche
+    strip("vent_flame_1", vent_flame_frames(6, 30, 41, 10.0, 11.5, 910), 12, loop=True)    # moyenne : toute la grille, 88 px
+    strip("vent_flame_2", vent_flame_frames(6, 30, 87, 10.0, 12.0, 920), 12, loop=True)    # forte : 208 px
     strip("wisp", wisp_frames(5), 9)
     gem_image().save(OUT_DIR / "gem.png")
     rock_image(21, 30).save(OUT_DIR / "boulder.png")
     crystal_image().save(OUT_DIR / "crystal.png")
+    for k, (w, h) in enumerate(SPIKE_SIZES):
+        sheets.append(strip("crystal_spike_%d" % k, crystal_spike_frames(w, h, 600 + k), 22))
+    sheets.append(strip("crystal_warn", crystal_warning_frames(SPIKE_SIZES[0][0], 6), 12, loop=True))
     sheets.append(strip("lava", lava_frames(4), 8, loop=True))
     sheets.append(strip("shield", shield_frames(72, 6), 10, loop=True))
     gd = "extends RefCounted\n## Généré par tools/make_fx_sprites.py - ne pas modifier à la main.\n\n"

@@ -43,9 +43,9 @@ horizontal_alignment = 1
 
 [node name="HudPanel" type="Panel" parent="UILayer"]
 offset_left = 12.0
-offset_top = 44.0
+offset_top = 8.0
 offset_right = 380.0
-offset_bottom = 128.0
+offset_bottom = 92.0
 
 [node name="HudMargin" type="MarginContainer" parent="UILayer/HudPanel"]
 anchors_preset = 15

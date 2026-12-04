@@ -3,6 +3,7 @@ extends Node2D
 ## Sa position est au niveau du sol ; on passe dessous quand il est en l'air, ou on le saute au rebond.
 
 const PixelFx = preload("res://scripts/fx/PixelFx.gd")
+const GroundWave = preload("res://scripts/enemies/GroundWave.gd")
 
 var direction := 1.0
 var speed := 300.0
@@ -36,7 +37,8 @@ func _physics_process(delta: float) -> void:
 		var dust := PixelFx.spawn(get_parent(), "impact_small", global_position, Color(0.9, 0.86, 0.78, 0.8))
 		if dust != null:
 			dust.position.y -= PixelFx.size_of("impact_small").y * 0.5
-	if global_position.x < min_x or global_position.x > max_x:
+	# Hors de l'arène, ou au bord de la surface où il roule (une dalle, un trou) : il se brise.
+	if global_position.x < min_x or global_position.x > max_x or not GroundWave.has_ground_under(self, global_position + Vector2(direction * RADIUS * 0.6, 0.0)):
 		var burst := PixelFx.spawn(get_parent(), "rock_break", global_position)
 		if burst != null:
 			burst.position.y -= PixelFx.size_of("rock_break").y * 0.5

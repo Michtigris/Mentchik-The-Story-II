@@ -1,5 +1,7 @@
 extends Node2D
 ## La salle du boss, au bout du pont : un grand bâtiment fermé par deux vantaux.
+## Son flanc, côté pont, est vu en biais comme le tablier : le portail occupe toute la profondeur
+## du pont, de la balustrade au rebord avant, avec l'épaisseur du mur et le dallage qui passe dessous.
 ## Dehors, sa façade cache tout l'intérieur. Devant le portail, un sceau au sol : on reste dessus,
 ## les vantaux s'ouvrent. Passé le portail, la façade s'efface (on voit la salle, plus le dehors),
 ## puis les vantaux se referment derrière le joueur — les gargouilles restées dehors y restent.
@@ -8,7 +10,15 @@ const PIXEL_FONT = preload("res://fonts/PressStart2P-Regular.ttf")
 const GATE_SIZE := Vector2(46.0, 84.0)        # img/salle_portail.png, en pixels du décor
 const OPENING := Vector2(6.0, 40.0)           # l'ouverture de l'arche : de x = 6 à x = 40
 const LEAF_SIZE := Vector2(17.0, 64.0)        # img/salle_porte.png
-const PLATE_BEFORE := 200.0                   # le sceau est posé à cette distance devant le portail
+const PLATE_BEFORE := 170.0                   # le sceau est posé à cette distance devant les vantaux
+# Le flanc biaisé (tools/make_hall_textures.py, salle_entree_*) : profondeur u, hauteur h, épaisseur x,
+# en pixels du décor. Un point (x, u, h) s'affiche en (left + (x - u * ENTRY_S) * px, base - (u + h) * px).
+const ENTRY_SIZE := Vector2(48.0, 400.0)
+const ENTRY_S := 2.0                          # le biais du flanc
+const ENTRY_T := 8.0                          # les vantaux sont au fond de l'embrasure
+const ENTRY_U := Vector2(4.0, 21.0)           # l'ouverture, de l'avant du tablier vers la balustrade
+const ENTRY_LEAF_H := 61.0                    # jusqu'à la pointe de l'arche
+const ENTRY_MEDAL := Vector2(12.5, 70.0)      # le médaillon de la clef, (u, h)
 const PLATE_HALF := 46.0
 const HOLD_TIME := 1.2                        # secondes à rester sur le sceau
 const OPEN_TIME := 0.9
@@ -18,6 +28,7 @@ const GOLD := Color(1.0, 0.85, 0.4)
 
 var left := 0.0                               # bord gauche du bâtiment (le portail commence ici)
 var floor_top := 0.0
+var base := 0.0                               # le rebord avant du tablier, au pied de la façade
 var px := 2.64
 var doors_open := false
 var hold := 0.0                               # 0..1 : depuis combien de temps le joueur est sur le sceau
@@ -25,7 +36,8 @@ var leaf_width := 1.0                         # 1 = fermé, AJAR = ouvert
 var inside := false                           # le joueur a passé le portail
 var front: Node2D                             # tout ce qui est devant la salle, vu de dehors
 var cover: Node2D                             # le mur qui remplace le dehors, vu de dedans
-var leaves: Array = []
+var leaves: Array = []                        # les vantaux, vus en biais au fond de l'embrasure
+var inner_leaves: Array = []                  # les mêmes, vus de la salle (flanc en miroir)
 var blocker: StaticBody2D
 var plate_rune: Sprite2D
 var seal_rune: Sprite2D
@@ -33,7 +45,15 @@ var hint: Label
 var leaf_tween: Tween
 
 func plate_x() -> float:
-	return left - PLATE_BEFORE
+	return door_x() - PLATE_BEFORE
+
+## Là où le joueur passe les vantaux, sur la ligne de ses pieds.
+func door_x() -> float:
+	return left + (ENTRY_T - (base - floor_top) / px * ENTRY_S) * px
+
+## Un point du flanc : x dans l'épaisseur du mur, u en profondeur, h en hauteur (pixels du décor).
+func _flank(x: float, u: float, h: float) -> Vector2:
+	return Vector2(left + (x - u * ENTRY_S) * px, base - (u + h) * px)
 
 ## Là où la salle commence vraiment, après l'épaisseur du portail.
 func inner_left() -> float:
@@ -44,12 +64,11 @@ func setup(hall_left: float, hall_right: float, ground_y: float, pixel: float, s
 	floor_top = ground_y
 	px = pixel
 	var suffix := "" if style == 0 else "_2"
-	var base := floor_top + 34.0                  # le bord avant du tablier : la façade est posée dessus
+	base = floor_top + 34.0                       # le bord avant du tablier : la façade est posée dessus
 	var back_base := floor_top - 30.0             # le fond du tablier : le mur du fond s'arrête là
 	var top := -240.0
 	var width := hall_right - hall_left
 	var gate_top := base - GATE_SIZE.y * px
-	var gate_texture: Texture2D = load("res://img/salle_portail%s.png" % suffix)
 	var window_texture: Texture2D = load("res://img/salle_fenetre%s.png" % suffix)
 
 	# --- L'intérieur : mur du fond dans l'ombre, vitraux, colonnes.
@@ -76,18 +95,6 @@ func setup(hall_left: float, hall_right: float, ground_y: float, pixel: float, s
 	skirting.z_index = -6
 	skirting.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(skirting)
-	var inner_gate := _sprite(gate_texture, Vector2(left, gate_top), -4)      # le portail vu de dedans, à contre-jour
-	inner_gate.modulate = Color(tint.r * 0.6, tint.g * 0.6, tint.b * 0.68)
-
-	# --- Les deux vantaux : chacun tourne sur ses gonds, au bord de l'ouverture.
-	for side in 2:
-		var leaf := Sprite2D.new()
-		leaf.texture = load("res://img/salle_porte.png")
-		leaf.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		leaf.centered = false
-		leaf.position = Vector2(left + (OPENING.x if side == 0 else OPENING.y) * px, base - LEAF_SIZE.y * px)
-		add_child(leaf)
-		leaves.append(leaf)
 
 	# --- La façade : vue de dehors, elle cache la salle.
 	front = Node2D.new()
@@ -95,19 +102,27 @@ func setup(hall_left: float, hall_right: float, ground_y: float, pixel: float, s
 	front.modulate = tint
 	add_child(front)
 	var wall_texture: Texture2D = load("res://img/salle_mur%s.png" % suffix)
-	front.add_child(_tiled(wall_texture, Vector2(left, top), Vector2(GATE_SIZE.x * px, gate_top - top)))
-	front.add_child(_tiled(wall_texture, Vector2(left + GATE_SIZE.x * px, top), Vector2(width - GATE_SIZE.x * px, base - top)))
-	var gate := _sprite(gate_texture, Vector2(left, gate_top), 0)
-	remove_child(gate)
-	front.add_child(gate)
-	seal_rune = _sprite(load("res://img/salle_sceau.png"), Vector2(left + 18.5 * px, gate_top + 5.5 * px), 0)
-	remove_child(seal_rune)
-	front.add_child(seal_rune)
+	front.add_child(_tiled(wall_texture, Vector2(left, top), Vector2(width, base - top)))
+	# Le flanc, côté pont, vu en biais. Dans l'ordre : la salle derrière les vantaux, les vantaux,
+	# le flanc derrière Mentchik avec l'embrasure (sous lui), et le pan de flanc devant lui (sur lui).
+	var flank_at := Vector2(left - ENTRY_SIZE.x * px, base - ENTRY_SIZE.y * px)
+	_front_sprite(load("res://img/salle_entree_dedans%s.png" % suffix), flank_at, -22)
+	for side in 2:
+		var leaf := Polygon2D.new()
+		leaf.texture = load("res://img/salle_porte.png")
+		leaf.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		leaf.uv = PackedVector2Array([Vector2(0, LEAF_SIZE.y), Vector2(LEAF_SIZE.x, LEAF_SIZE.y), Vector2(LEAF_SIZE.x, 0), Vector2(0, 0)])
+		leaf.z_index = -22
+		front.add_child(leaf)
+		leaves.append(leaf)
+	_front_sprite(load("res://img/salle_entree_fond%s.png" % suffix), flank_at, -21)
+	_front_sprite(load("res://img/salle_entree_avant%s.png" % suffix), flank_at, 0)
+	seal_rune = _front_sprite(load("res://img/salle_sceau.png"), _flank(0.0, ENTRY_MEDAL.x, ENTRY_MEDAL.y) - Vector2(4.5, 4.5) * px, 0)
 	seal_rune.modulate = Color(GOLD.r, GOLD.g, GOLD.b, 0.0)
 	# Reliefs : soubassement, deux corniches, une rosace au-dessus du portail, vitraux jumelés entre les contreforts.
-	var wall_left := left + GATE_SIZE.x * px
+	var wall_left := left
 	var upper := gate_top - 46.0 * px                              # la seconde corniche, au-dessus de la rosace
-	front.add_child(_tiled(load("res://img/salle_socle%s.png" % suffix), Vector2(wall_left, base - 14.0 * px), Vector2(width - GATE_SIZE.x * px, 14.0 * px)))
+	front.add_child(_tiled(load("res://img/salle_socle%s.png" % suffix), Vector2(wall_left, base - 14.0 * px), Vector2(width, 14.0 * px)))
 	for i in count:
 		var x := left + 250.0 + i * 300.0
 		for side in [-1.0, 1.0]:
@@ -118,9 +133,7 @@ func setup(hall_left: float, hall_right: float, ground_y: float, pixel: float, s
 	var cornice_texture: Texture2D = load("res://img/salle_corniche%s.png" % suffix)
 	for y in [gate_top - 2.0 * px, upper]:
 		front.add_child(_tiled(cornice_texture, Vector2(left, y), Vector2(width, 9.0 * px)))
-	var rose := _sprite(load("res://img/salle_rosace%s.png" % suffix), Vector2(left + 6.0 * px, gate_top - 40.0 * px), 0)
-	remove_child(rose)
-	front.add_child(rose)
+	_front_sprite(load("res://img/salle_rosace%s.png" % suffix), Vector2(left + 20.0 * px, gate_top - 40.0 * px), 0)
 
 	# --- Vu de dedans : un mur plein à la place du dehors (on ne voit plus ni le pont ni le ciel).
 	cover = Node2D.new()
@@ -134,10 +147,32 @@ func setup(hall_left: float, hall_right: float, ground_y: float, pixel: float, s
 	edge.size = Vector2(14.0, base - top)
 	edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cover.add_child(edge)
+	# Le portail vu de dedans : le même flanc qu'à l'entrée, sur toute la profondeur du pont,
+	# retourné en miroir autour du coin du bâtiment (x = left).
+	var mirror := Node2D.new()
+	mirror.position = Vector2(2.0 * left, 0.0)
+	mirror.scale = Vector2(-1.0, 1.0)
+	mirror.modulate = Color(0.82, 0.82, 0.86)                      # côté salle, à l'ombre
+	cover.add_child(mirror)
+	for layer in [["dedans", -22], ["vantaux", -22], ["fond", -21], ["avant", 0]]:
+		if layer[0] == "vantaux":
+			for side in 2:
+				var leaf := Polygon2D.new()
+				leaf.texture = load("res://img/salle_porte.png")
+				leaf.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+				leaf.uv = PackedVector2Array([Vector2(0, LEAF_SIZE.y), Vector2(LEAF_SIZE.x, LEAF_SIZE.y), Vector2(LEAF_SIZE.x, 0), Vector2(0, 0)])
+				leaf.z_index = layer[1]
+				mirror.add_child(leaf)
+				inner_leaves.append(leaf)
+			continue
+		var sprite := _sprite(load("res://img/salle_entree_%s%s.png" % [layer[0], suffix]), flank_at, layer[1])
+		remove_child(sprite)
+		mirror.add_child(sprite)
 
 	# --- Le sceau au sol, et la consigne.
-	_sprite(load("res://img/salle_dalle%s.png" % suffix), Vector2(plate_x() - 15.0 * px, floor_top - 5.0 * px), -4).modulate = tint
-	plate_rune = _sprite(load("res://img/salle_rune.png"), Vector2(plate_x() - 15.0 * px, floor_top - 5.0 * px), -4)
+	var plate_at := Vector2(plate_x() - 15.0 * px, floor_top - 7.0 * px)      # centré sur la ligne des pieds
+	_sprite(load("res://img/salle_dalle%s.png" % suffix), plate_at, -2).modulate = tint
+	plate_rune = _sprite(load("res://img/salle_rune.png"), plate_at, -2)
 	hint = Label.new()
 	hint.text = "RESTE SUR LE SCEAU"
 	hint.add_theme_font_override("font", PIXEL_FONT)
@@ -163,6 +198,12 @@ func _tiled(texture: Texture2D, at: Vector2, size_px: Vector2) -> TextureRect:
 	rect.position = at
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return rect
+
+func _front_sprite(texture: Texture2D, at: Vector2, z: int) -> Sprite2D:
+	var sprite := _sprite(texture, at, z)
+	remove_child(sprite)
+	front.add_child(sprite)
+	return sprite
 
 func _sprite(texture: Texture2D, at: Vector2, z: int) -> Sprite2D:
 	var sprite := Sprite2D.new()
@@ -196,7 +237,7 @@ func _set_blocker(on: bool) -> void:
 		blocker = null
 		return
 	blocker = StaticBody2D.new()                 # vantaux fermés : personne ne passe
-	blocker.position = Vector2(left + 10.0, 300.0)
+	blocker.position = Vector2(door_x() + 4.0, 300.0)
 	var shape := RectangleShape2D.new()
 	shape.size = Vector2(24.0, 1400.0)
 	var collision := CollisionShape2D.new()
@@ -239,13 +280,21 @@ func tick(player: Node2D, delta: float) -> void:
 	_apply()
 
 func _apply() -> void:
-	var seen_inside := front.modulate.a < 0.5
+	# Vus de dehors : chaque vantail tourne sur ses gonds, au bord de l'ouverture, et s'ouvre vers la salle.
+	var half := (ENTRY_U.y - ENTRY_U.x) * 0.5
+	var turn := inverse_lerp(AJAR, 1.0, leaf_width)          # 1 = fermé, 0 = grand ouvert (90°)
+	var swing := sqrt(maxf(0.0, 1.0 - turn * turn))
 	for side in leaves.size():
-		var leaf: Sprite2D = leaves[side]
-		leaf.scale = Vector2(px * leaf_width * (1.0 if side == 0 else -1.0), px)
-		leaf.z_index = -5 if seen_inside else 19      # derrière le portail, qu'on le voie de dehors ou de dedans
-		var shade := lerpf(0.5, 1.0, inverse_lerp(AJAR, 1.0, leaf_width)) * (0.7 if seen_inside else 1.0)
-		leaf.modulate = Color(shade, shade, shade)
+		var hinge := ENTRY_U.x if side == 0 else ENTRY_U.y
+		var tip_u := hinge + half * turn * (1.0 if side == 0 else -1.0)
+		var tip_x := ENTRY_T + half * ENTRY_S * swing   # ouvert à plat contre le mur : sa vraie largeur, sans biais
+		var leaf: Polygon2D = leaves[side]
+		leaf.polygon = PackedVector2Array([_flank(ENTRY_T, hinge, 0.0), _flank(tip_x, tip_u, 0.0),
+				_flank(tip_x, tip_u, ENTRY_LEAF_H), _flank(ENTRY_T, hinge, ENTRY_LEAF_H)])
+		var lit := lerpf(0.82, 1.0, inverse_lerp(AJAR, 1.0, leaf_width))
+		leaf.color = Color(lit, lit, lit)
+		inner_leaves[side].polygon = leaf.polygon
+		inner_leaves[side].color = leaf.color
 	var glow := 1.0 if doors_open else hold
 	plate_rune.modulate = Color(GOLD.r, GOLD.g, GOLD.b, 0.25 + 0.75 * glow)
 	seal_rune.modulate = Color(GOLD.r, GOLD.g, GOLD.b, glow)

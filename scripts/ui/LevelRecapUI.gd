@@ -132,7 +132,7 @@ func _ready() -> void:
 	grid.add_theme_constant_override("h_separation", 14)
 	grid.add_theme_constant_override("v_separation", 10)
 	stats.add_child(grid)
-	_stat_row(grid, "hud_deaths", "ENNEMIS", int(data.get("kills", 0)), "%d", "TOTAL %d" % int(data.get("total_kills", 0)), 0.2)
+	_stat_row(grid, "hud_deaths", "ENNEMIS TUES", int(data.get("kills", 0)), "%d", "TOTAL %d" % int(data.get("total_kills", 0)), 0.2)
 	_stat_row(grid, "hud_score", "SCORE", int(data.get("score_gain", 0)), "%+d", "TOTAL %d" % int(data.get("total_score", 0)), 0.45)
 	var seconds := int(round(float(data.get("time", 0.0))))
 	_stat_row(grid, "hud_time", "TEMPS", -1, "%d:%02d" % [seconds / 60, seconds % 60], "", 0.0)
@@ -167,8 +167,14 @@ func _ready() -> void:
 			icon.modulate = GemData.gem_color(gem_id).lightened(0.15)
 			gem_row.add_child(icon)
 			gem_row.add_child(_label("%s  NIV. %d" % [UIThemeBuilder.pixel_text(GemData.gem_name(gem_id)), int(data.get("gem_level", 1))], 16, gain_color))
+		if gem_id >= 0 and bool(data.get("auto_equipped", false)):
+			gain_box.add_child(_label(UIThemeBuilder.pixel_text("Équipé automatiquement"), 10, gain_color))
+		elif gem_id >= 0 and not GemData.can_auto_equip(gem_id) and not GameState.is_power_equipped(gem_id):
+			gain_box.add_child(_label(UIThemeBuilder.pixel_text("À équiper toi-même"), 10, gain_color))
 		if bonus:
-			gain_box.add_child(_label("+1 POINT DE COUT  (BUDGET %d)" % int(data.get("budget", 0)), 11, GOLD))
+			gain_box.add_child(_label("+1 POINT DE COUT", 11, GOLD))
+		# Les points de coût du niveau sont déjà acquis : on montre ce qui est utilisé sur le budget.
+		gain_box.add_child(_label("COUT DES VITRAUX : %d / %d" % [int(data.get("cost_used", 0)), int(data.get("budget", 0))], 10, GOLD))
 		var key_row := HBoxContainer.new()
 		key_row.alignment = BoxContainer.ALIGNMENT_CENTER
 		key_row.add_theme_constant_override("separation", 10)

@@ -24,11 +24,15 @@ const PROJECTILE_SCENE = preload("res://scenes/enemies/EnemyProjectile.tscn")
 const Anims = preload("res://scripts/enemies/ColossusAnims.gd")
 const PixelFx = preload("res://scripts/fx/PixelFx.gd")
 const GroundWave = preload("res://scripts/enemies/GroundWave.gd")
+const FallHit = preload("res://scripts/enemies/FallHit.gd")
+const ROCK_HIT_HALF := Vector2(24.0, 22.0)      # demi-taille d'une pierre qui tombe
+const METEOR_HIT_HALF := Vector2(52.0, 52.0)    # demi-taille du rocher géant
 const LavaPatch = preload("res://scripts/enemies/LavaPatch.gd")
 const SlowZone = preload("res://scripts/enemies/SlowZone.gd")
 const Boulder = preload("res://scripts/enemies/Boulder.gd")
-const HealCrystal = preload("res://scripts/enemies/HealCrystal.gd")
+const CrystalSpikes = preload("res://scripts/enemies/CrystalSpikes.gd")
 const SandevistanTime = preload("res://scripts/core/SandevistanTime.gd")
+const Repel = preload("res://scripts/enemies/Repel.gd")
 
 const BASE_SCALE := Vector2(2.3, 2.3)     # un peu plus petit que la taille de pixel du décor (2,64)
 const BODY_SIZE := Vector2(70, 100)
@@ -173,10 +177,15 @@ var chained := false
 var revived := false
 var sande_timer := 0.0           # sandevistan du boss (gemme du Temps) : temps réel restant
 var hit_flash := 0.0
+var repel_freeze := 0.0          # immobilisé par l'onde du joueur (2 cœurs perdus en 5 s)
 var anim_time := 0.0
 var fly_from := Vector2.ZERO
 var fly_to := Vector2.ZERO
 var ghosted_player := false
+var swat_target: Node2D          # le golem qui va prendre un revers (il ne change pas de cible pour autant)
+var swat_t := 0.0
+const SWAT_WINDUP := 0.3         # bras levé, puis le revers part
+const SWAT_RANGE := 190.0
 
 var sprite: Sprite2D
 var sprite_material: ShaderMaterial
@@ -358,6 +367,17 @@ func _physics_process(world_delta: float) -> void:
 		ghosted_player = true
 		add_collision_exception_with(player)
 		player.add_collision_exception_with(self)
+	if repel_freeze > 0.0:
+		# Immobilisé par l'onde du joueur : son attaque en cours attend (en l'air, il reste suspendu).
+		repel_freeze = maxf(0.0, repel_freeze - delta)
+		modulate = Color(0.6, 0.85, 1.0) if repel_freeze > 0.0 else Color(1, 1, 1)
+		if not flying:
+			velocity.x = 0.0
+			velocity.y += 980.0 * delta
+			move_and_slide()
+		global_position.x = clampf(global_position.x, arena_min_x, arena_max_x)
+		_update_visuals(delta)
+		return
 	# Perché : il redescend dès que le joueur n'est plus à sa hauteur (ou pour toute attaque autre que griffe et plongeon).
 	if perch != null:
 		var leave := not is_instance_valid(perch) or state == State.DEAD
@@ -369,6 +389,8 @@ func _physics_process(world_delta: float) -> void:
 			_leave_perch()
 	if not flying:
 		velocity.y += 980.0 * delta
+	if swat_target != null:
+		_swat(delta)
 	match state:
 		State.SLEEP:
 			velocity.x = 0.0
@@ -398,6 +420,9 @@ func _physics_process(world_delta: float) -> void:
 
 func _idle(delta: float, player: Node2D) -> void:
 	tint = STONE
+	if swat_target != null:
+		velocity.x = 0.0           # le temps du revers au golem, il ne bouge pas et n'attaque pas
+		return
 	if player == null:
 		velocity.x = 0.0
 		return
@@ -507,6 +532,19 @@ func _finish(recover: float) -> void:
 func _face(player: Node2D) -> void:
 	facing = 1.0 if player.global_position.x >= global_position.x else -1.0
 
+## Le joueur vient de perdre un cœur : le boss est repoussé à `to_px` de lui, sans quitter l'arène ni traverser
+## de mur. Pas de poussée quand il vole, qu'il est perché sur une dalle, endormi ou mort (son attaque en cours
+## repose sur sa position) ; l'immobilisation, elle, s'applique dès qu'il est éveillé.
+func repel_from(player: Node2D, to_px: float, freeze: float = 0.0) -> float:
+	if state == State.SLEEP or state == State.DEAD:
+		return 0.0
+	var moved := 0.0
+	if not flying and perch == null:
+		moved = Repel.shove(self, player, to_px, arena_min_x, arena_max_x)
+	if freeze > 0.0:
+		repel_freeze = maxf(repel_freeze, freeze)
+	return moved
+
 ## Blesse le joueur et le projette sur le côté. Renvoie true si le coup a porté.
 func _hurt_player(player: Node2D, amount: int, push_x: float = 420.0, push_y: float = -260.0, push_time: float = 0.25) -> bool:
 	if not player.has_method("take_damage"):
@@ -526,6 +564,34 @@ func _hurt_player(player: Node2D, amount: int, push_x: float = 420.0, push_y: fl
 	# Le temps de se relever : pas de deuxième coup dans la foulée.
 	player.set("invulnerability_timer", maxf(float(player.get("invulnerability_timer")), 1.3))
 	return true
+
+## Le golem lui a porté 2-3 coups : il lui répond d'un revers, seulement entre deux attaques (debout, au sol).
+## Il ne prend pas pour cible le golem : une demi-seconde après, il reprend le joueur. Renvoie true s'il le fait.
+func swat_companion(companion: Node2D) -> bool:
+	if swat_target != null or flying or perch != null or not (state == State.IDLE or state == State.RECOVER):
+		return false
+	if companion == null or not companion.has_method("knock_away"):
+		return false
+	swat_target = companion
+	swat_t = 0.0
+	facing = 1.0 if companion.global_position.x >= global_position.x else -1.0
+	velocity.x = 0.0
+	_play_once("claw_ready")
+	return true
+
+func _swat(delta: float) -> void:
+	var before := swat_t
+	swat_t += delta
+	if before < SWAT_WINDUP and swat_t >= SWAT_WINDUP and state != State.DEAD:
+		_play_once("claw_hit")
+		PixelFx.spawn(get_parent(), "slash", global_position + Vector2(facing * 78.0, 4.0), Color.WHITE, facing < 0.0)
+		_shake(2.5, 0.1)
+		if is_instance_valid(swat_target):
+			var d := swat_target.global_position - global_position
+			if d.x * facing > -30.0 and absf(d.x) <= SWAT_RANGE and absf(d.y) <= 150.0:
+				swat_target.knock_away(facing)
+	if swat_t >= SWAT_WINDUP + 0.3 or state == State.DEAD:
+		swat_target = null
 
 ## Appelle une fonction du boss plus tard (ignorée si le boss a disparu entre-temps).
 func _after(delay: float, action: Callable) -> void:
@@ -1080,17 +1146,21 @@ func _atk_mend(delta: float, _player_node: Node2D) -> void:
 	elif t >= 2.6:
 		_finish(0.6)
 
-## Cristaux (Régénération) : deux cristaux le soignent s'ils ne sont pas détruits à temps.
+## Cristaux (Régénération) : il frappe le sol, et des piques de cristal jaillissent dans deux zones au hasard
+## (4 à 7 piques par zone, trois hauteurs). Le sol se fend et s'éclaire d'abord : il y a le temps de s'écarter.
 func _atk_crystals(delta: float, _player_node: Node2D) -> void:
 	t += delta
 	tint = gem_tint
 	if t >= 0.6:
-		for x in [arena_min_x + 110.0, arena_max_x - 110.0]:
-			var crystal := HealCrystal.new()
-			crystal.boss = self
-			get_parent().add_child(crystal)
-			crystal.global_position = Vector2(x, _ground_y() - 20.0)
-			_spawn_ring(crystal.global_position, 60.0, Color(0.7, 0.95, 1.0))
+		_play_once("slam")
+		_shake(4.0, 0.2)
+		var spikes := CrystalSpikes.new()
+		var rng := RandomNumberGenerator.new()
+		rng.randomize()
+		spikes.zones = CrystalSpikes.plan(rng, arena_min_x - 20.0, arena_max_x + 20.0)
+		spikes.damage = _damage_mult()
+		get_parent().add_child(spikes)
+		spikes.global_position = Vector2(0.0, _ground_y())
 		_finish(0.8)
 
 ## Orbe maudit (Corruption) : un orbe lent qui te suit.
@@ -1347,16 +1417,29 @@ func _spawn_rock(ground_pos: Vector2, delay: float, damage: int) -> void:
 	rock.scale = Vector2(PixelFx.PIXEL, PixelFx.PIXEL)
 	rock.z_index = 20
 	parent.add_child(rock)
-	rock.global_position = ground_pos + Vector2(0, -620.0)
+	var start := ground_pos + Vector2(0, -620.0)
+	var end := ground_pos + Vector2(0, -20.0)
+	rock.global_position = start
+	var hit := [false]        # une seule touche par pierre
+	var last_y := [start.y]
 	var tw := rock.create_tween()
 	tw.tween_property(shadow, "modulate:a", 0.42, 0.2).set_delay(delay)
 	tw.tween_interval(0.55)
-	tw.tween_property(rock, "global_position", ground_pos + Vector2(0, -20.0), 0.32).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	# La pierre blesse dès qu'elle touche le joueur pendant sa chute : au sol, en l'air ou perché sur une plateforme.
+	tw.tween_method(func(k: float) -> void:
+		rock.global_position = start.lerp(end, k * k)
+		var player := rock.get_tree().get_first_node_in_group("player") as Node2D
+		if not hit[0] and FallHit.sweep(player, ground_pos.x, ROCK_HIT_HALF, last_y[0], rock.global_position.y):
+			hit[0] = true
+			player.take_damage(damage, ground_pos.x)
+		last_y[0] = rock.global_position.y
+	, 0.0, 1.0, 0.32)
 	tw.parallel().tween_property(rock, "rotation", 2.5, 0.32)
 	tw.tween_callback(func() -> void:
 		var player := rock.get_tree().get_first_node_in_group("player") as Node2D
-		# La pierre touche tout ce qui est dessous, même un joueur perché sur une plateforme.
-		if player != null and absf(player.global_position.x - ground_pos.x) <= 44.0 and player.global_position.y > ground_pos.y - 320.0 and player.has_method("take_damage") and player.is_physics_processing():
+		# À l'impact, toute la marque au sol compte.
+		if not hit[0] and player != null and absf(player.global_position.x - ground_pos.x) <= 44.0 and player.global_position.y > ground_pos.y - 60.0 and player.has_method("take_damage") and player.is_physics_processing():
+			hit[0] = true
 			player.take_damage(damage, ground_pos.x)
 		shadow.queue_free()
 		# La pierre éclate en morceaux.
@@ -1381,18 +1464,32 @@ func _spawn_meteor(ground_pos: Vector2) -> void:
 	var damage := _damage_mult()
 	var min_x := arena_min_x - 70.0
 	var max_x := arena_max_x + 70.0
+	var start := rock.global_position
+	var end := ground_pos + Vector2(0, -40.0)
+	var hit := [false]        # une seule touche
+	var last_y := [start.y]
+	var crush := func(player: Node2D) -> void:
+		hit[0] = true
+		player.take_damage(damage, ground_pos.x)
+		if player.has_method("apply_knockback"):
+			var side := signf(player.global_position.x - ground_pos.x)
+			player.apply_knockback(side if side != 0.0 else 1.0, 760.0, -420.0, 0.4)
 	var tw := rock.create_tween()
 	tw.tween_interval(1.1)
-	tw.tween_property(rock, "global_position", ground_pos + Vector2(0, -40.0), 0.3).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	# Le rocher écrase le joueur dès qu'il le touche pendant sa chute, même en plein saut.
+	tw.tween_method(func(k: float) -> void:
+		rock.global_position = start.lerp(end, k * k)
+		var player := rock.get_tree().get_first_node_in_group("player") as Node2D
+		if not hit[0] and FallHit.sweep(player, ground_pos.x, METEOR_HIT_HALF, last_y[0], rock.global_position.y):
+			crush.call(player)
+		last_y[0] = rock.global_position.y
+	, 0.0, 1.0, 0.3)
 	tw.parallel().tween_property(rock, "rotation", 3.0, 0.3)
 	tw.tween_callback(func() -> void:
 		var level := rock.get_parent()
 		var player := rock.get_tree().get_first_node_in_group("player") as Node2D
-		if player != null and absf(player.global_position.x - ground_pos.x) <= 120.0 and player.global_position.y > ground_pos.y - 130.0 and player.has_method("take_damage") and player.is_physics_processing():
-			player.take_damage(damage, ground_pos.x)
-			if player.has_method("apply_knockback"):
-				var side := signf(player.global_position.x - ground_pos.x)
-				player.apply_knockback(side if side != 0.0 else 1.0, 760.0, -420.0, 0.4)
+		if not hit[0] and player != null and absf(player.global_position.x - ground_pos.x) <= 120.0 and player.global_position.y > ground_pos.y - 130.0 and player.has_method("take_damage") and player.is_physics_processing():
+			crush.call(player)
 		if player != null and player.has_method("shake_camera"):
 			player.shake_camera(11.0, 0.45)
 		shadow.queue_free()

@@ -96,10 +96,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("open_equipment"):
 		if get_tree().get_first_node_in_group("tutorial") != null:
 			return
+		var hero := get_tree().get_first_node_in_group("player")
+		if not panel.visible and hero != null and hero.get("dying") == true:
+			return                                     # animation de mort (monde ralenti) : pas de menu
 		var opening := not panel.visible
 		if opening:
 			panel.visible = true
 			backdrop.visible = true
+			_set_feedback("")                          # pas de vieux refus d'une ouverture précédente
 			(root_vbox.get_node("Hint") as Label).text = _hint_text()
 		_play_panel_transition(opening)
 		_refresh()

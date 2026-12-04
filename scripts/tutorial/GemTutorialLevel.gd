@@ -26,6 +26,11 @@ const WALL_X := 3560.0
 const WALL_SIZE := Vector2(26.0, 58.0)               # img/tuto2/mur.png : trop haut pour un seul saut
 const SIGNS := [300.0, 1560.0, 2760.0, 4150.0]
 const SLOW := 0.05
+# Le temps ne s'arrête pour une bande qu'une fois la gargouille la plus proche à portée du geste présenté
+# (écart horizontal centre à centre, avec une marge sous la portée réelle).
+const STOMP_REACH := 170.0         # un saut file ~220 px (0,92 s à 240 px/s) : on retombe dessus
+const DASH_REACH := 200.0          # le dash (90 px) : elles foncent sur toi, il passe à travers
+const FIGHT_REACH := 220.0         # la dernière bande : à portée de saut
 
 var player: Node2D
 var equipment_ui: Node              # le menu des Vitraux (donné par Main)
@@ -46,6 +51,9 @@ var cost_label: Label
 var banner: Control
 var banner_text: Control
 var villages: Array = []
+var sign_arrows: Array = []         # les panneaux des pancartes, dans l'ordre de SIGNS (ils pivotent autour du clou)
+var stomp_kills := 0                # gargouilles tuées en leur retombant dessus
+const RETRY_BEFORE_SIGN := 300.0    # « 5 m » à gauche de la pancarte qui se tourne : là où reviennent les gargouilles à écraser
 var village_frames: Array = []
 var time := 0.0
 
@@ -137,6 +145,13 @@ func _build_background() -> void:
 			layer.add_child(strip)
 			if data[0] != "geantes":
 				villages.append(strip)
+				# La butte se prolonge vers le bas : quelle que soit la hauteur de la caméra, pas de ciel sous les maisons.
+				var hill := ColorRect.new()
+				hill.color = Color8(34, 18, 32)
+				hill.position = Vector2(0.0, data[2] - 1.0)
+				hill.size = Vector2(480.0, 160.0)
+				hill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				strip.add_child(hill)
 	for i in 3:
 		village_frames.append(load("res://img/tuto2/villages_%d.png" % (i + 1)))
 
@@ -171,7 +186,7 @@ func _build_ground() -> void:
 	wall.add_child(wall_sprite)
 	wall.z_index = -2
 	for x in SIGNS:
-		for part in [["poteau", Vector2(x - 3.0 * PX, FLOOR_TOP - 44.0 * PX), false], ["fleche", Vector2(x + 6.0 * PX, FLOOR_TOP - 36.0 * PX), true]]:
+		for part in [["poteau", Vector2(x - 3.0 * PX, FLOOR_TOP - 44.0 * PX), false], ["fleche", Vector2(x, FLOOR_TOP - 36.0 * PX), true]]:
 			var sprite := Sprite2D.new()
 			sprite.texture = load("res://img/tuto/%s.png" % part[0])
 			sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -180,6 +195,9 @@ func _build_ground() -> void:
 			sprite.position = part[1]
 			sprite.z_index = -8
 			sprite.modulate = Color(0.8, 0.68, 0.72)
+			if part[0] == "fleche":
+				sprite.offset = Vector2(4.0, 0.0)          # le clou n'est pas au milieu du panneau : il pivote autour
+				sign_arrows.append(sprite)
 			add_child(sprite)
 
 func _add_block(center: Vector2, size: Vector2) -> StaticBody2D:
@@ -320,6 +338,12 @@ func _explain(text: String) -> void:
 		player.control_lock = 0.12                    # la touche qui ferme le texte ne fait pas sauter
 	explaining = false
 
+## [I] pendant une explication : le menu des Vitraux s'ouvre (il prend la touche avant nous)
+## et le ralenti s'arrête tout de suite, sans attendre la fin du texte.
+func _input(event: InputEvent) -> void:
+	if explaining and event.is_action_pressed("open_equipment"):
+		explain_skip = true
+
 func _unhandled_input(event: InputEvent) -> void:
 	if explaining and event is InputEventKey and event.pressed and not event.echo:
 		var code: int = event.keycode
@@ -330,12 +354,12 @@ func _unhandled_input(event: InputEvent) -> void:
 # ------------------------------------------------------------------ déroulement
 func _run() -> void:
 	var key := _menu_key()
-	await _gem_lesson(0, "Un vitrail : ÉCRASEMENT.\nIl ne sert à rien tant qu'il n'est pas équipé.\nOuvre le menu des Vitraux avec [%s]." % key)
+	await _gem_lesson(0, "Un vitrail : ÉCRASEMENT.\nÉquipe-le : ouvre le menu des Vitraux avec [%s]." % key)
 	hints[0].reveal()
-	await _fight(1560.0, [[1280.0, 3, 80.0], [1420.0, 3, 95.0]], "De petites gargouilles !\nSaute et retombe dessus :\nl'Écrasement fait 3 dégâts d'un coup.", false)
-	await _gem_lesson(1, "Un deuxième vitrail : DASH.\nChaque vitrail a un coût, et ton budget est limité.\nIl grandit à chaque niveau terminé.")
+	await _fight(1560.0, [[1280.0, 3, 80.0], [1420.0, 3, 95.0]], "Des gargouilles !\nSaute et retombe dessus pour les écraser.", false, true, STOMP_REACH)
+	await _gem_lesson(1, "Un deuxième vitrail : DASH.\nChaque vitrail coûte : ton budget est limité.")
 	hints[1].reveal()
-	await _fight(2760.0, [[2380.0, 2, 120.0], [2500.0, 2, 100.0], [2640.0, 2, 130.0]], "[MAJ] : le dash.\nTu files droit devant, à terre comme en l'air.", true)
+	await _fight(2760.0, [[2380.0, 2, 120.0], [2500.0, 2, 100.0], [2640.0, 2, 130.0]], "[MAJ] : le dash.\nTu files droit devant, à terre comme en l'air.", true, false, DASH_REACH)
 	await _gem_lesson(2, "Un troisième vitrail : IMPULSION.\nTu peux en porter trois à la fois, pas plus.")
 	hints[2].reveal()
 	gate_x = INF
@@ -343,7 +367,7 @@ func _run() -> void:
 	phase += 1
 	shards[3].visible = false
 	PixelFx.spawn(self, "heal", shards[3].position)
-	await _explain("Ce vitrail, tu l'as déjà !\nIl monte de niveau, et tu choisis son style.\nCe choix vaut pour toute la partie.")
+	await _explain("Tu l'as déjà : il monte de niveau !\nChoisis son style pour toute la partie.")
 	GameState.grant_gem(SHARD_GEMS[3])
 	var choice := GemChoiceUI.new()
 	add_child(choice)
@@ -351,9 +375,9 @@ func _run() -> void:
 	if not is_inside_tree():
 		return
 	phase += 1
-	await _explain("Un style plus fort coûte plus cher.\nSi le total dépasse ton budget, un vitrail se déséquipe :\nrouvre [%s] pour choisir lesquels garder." % key)
+	await _explain("Un style plus fort coûte plus cher.\nBudget dépassé ? Rouvre [%s] pour choisir." % key)
 	await _fight(5100.0, [[4400.0, 3, 90.0], [4500.0, 3, 110.0], [4620.0, 3, 80.0], [4740.0, 3, 120.0], [4860.0, 3, 100.0]],
-		"Une dernière bande.\nSers-toi de tes trois vitraux !", false)
+		"Une dernière bande.\nSers-toi de tes trois vitraux !", false, false, FIGHT_REACH)
 	Engine.time_scale = 0.35
 	await _real_wait(minf(1.0, explain_auto * 4.0))
 	Engine.time_scale = 1.0
@@ -395,17 +419,43 @@ func _gem_lesson(index: int, text: String) -> void:
 	phase += 1
 
 ## Une bande de petites gargouilles : [x, vie, vitesse]. On ne passe pas tant qu'il en reste.
-func _fight(gate: float, beasts: Array, text: String, need_dash: bool) -> void:
+## need_stomp : il faut en avoir écrasé au moins une. Sinon la pancarte se retourne vers l'arrière,
+## deux gargouilles reviennent 5 m à gauche de la pancarte, et le mur après la pancarte tient jusqu'à ce qu'il en écrase une.
+func _fight(gate: float, beasts: Array, text: String, need_dash: bool, need_stomp: bool = false, reach: float = INF) -> void:
 	gate_x = gate
 	wave.clear()
 	dash_done = false
+	stomp_kills = 0
+	var sign_index := SIGNS.find(gate)
+	var turned := false
 	for beast in beasts:
 		_spawn_imp(beast[0], beast[1], beast[2])
+	while is_inside_tree() and _nearest_gap() > reach and _nearest_gap() < INF:   # rien d'expliqué de trop loin
+		await get_tree().physics_frame
+	if not is_inside_tree():
+		return
 	await _explain(text)
-	while not _wave_cleared() or (need_dash and not dash_done):
+	while true:
+		for imp in wave:                                   # écrasée mais pas encore retirée de la scène : ça compte
+			if is_instance_valid(imp) and imp.has_meta("stomped"):
+				stomp_kills = maxi(stomp_kills, 1)
+		if _wave_cleared() and not (need_dash and not dash_done) and not (need_stomp and stomp_kills == 0):
+			break
 		if need_dash and _wave_cleared():
 			_set_banner("Essaie le dash : [MAJ]")
+		if need_stomp and _wave_cleared() and stomp_kills == 0:
+			if not turned:
+				turned = true
+				_turn_arrow(sign_index, PI)                 # demi-tour : c'est par là, derrière toi
+			_set_banner("Retombe sur elles : saute, et écrase-les !")
+			wave.clear()
+			var sign_x: float = SIGNS[sign_index] if sign_index >= 0 else gate
+			var back := clampf(sign_x - RETRY_BEFORE_SIGN, 110.0, LENGTH - 40.0)   # fixe, au sol, dans le niveau
+			_spawn_imp(back, 3, 80.0)
+			_spawn_imp(maxf(40.0, back - 70.0), 3, 95.0)
 		await get_tree().physics_frame
+	if turned:
+		_turn_arrow(sign_index, 0.0)                       # c'est fait : la pancarte montre de nouveau la suite
 	_set_banner("")
 	gate_x = INF
 	phase += 1
@@ -421,7 +471,27 @@ func _spawn_imp(x: float, hp: int, chase: float) -> void:
 	imp.direction = -1.0
 	imp.position = Vector2(x, FLOOR_TOP - 15.0)
 	add_child(imp)
+	imp.tree_exiting.connect(func() -> void:
+		if imp.has_meta("stomped"):
+			stomp_kills += 1)
 	wave.append(imp)
+
+## Le panneau de la pancarte `index` pivote sur son clou (0 = vers la suite, PI = vers l'arrière).
+func _turn_arrow(index: int, angle: float) -> void:
+	if index < 0 or index >= sign_arrows.size():
+		return
+	var tween := create_tween()
+	tween.tween_property(sign_arrows[index], "rotation", angle, 0.8).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+## Écart horizontal entre le joueur et la gargouille vivante la plus proche (INF s'il n'y en a plus).
+func _nearest_gap() -> float:
+	var best := INF
+	if player == null or not is_instance_valid(player):
+		return best
+	for imp in wave:
+		if is_instance_valid(imp) and not imp.is_queued_for_deletion():
+			best = minf(best, absf(imp.global_position.x - player.global_position.x))
+	return best
 
 func _wave_cleared() -> bool:
 	for imp in wave:

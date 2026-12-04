@@ -16,18 +16,27 @@ var hit_targets: Dictionary = {}
 var origin_direction := Vector2.RIGHT
 var reflection_cooldown := 0.0
 var fx: Sprite2D
+var demonic := false           # vitrail noir équipé : texture sombre
 const FX_FRAMES := 6
+## Chaque ennemi traversé (une fois chacun) retire 30 % des dégâts restants ; sous 1, le croissant s'efface.
+const HIT_FALLOFF := 0.7
+const FADE_TIME := 0.12
+var power := -1.0              # dégâts restants (décimaux) ; chaque coup applique la valeur arrondie
+var fading := false
 
 func _ready() -> void:
 	start_position = global_position
 	origin_direction = direction.normalized()
 	direction = origin_direction
+	power = float(damage)
 	add_to_group("player_projectile")
 	add_to_group("player_wave_arc")
+	add_to_group("player_attack")      # supprimé à la mort du joueur
 	rotation = direction.angle()
 	$Visual.visible = false
 	fx = Sprite2D.new()
-	fx.texture = load("res://img/fx/crescent.png")
+	demonic = PixelFx.is_demonic(owner_player)
+	fx.texture = load("res://img/fx/%s.png" % PixelFx.attack_fx("crescent", demonic))
 	fx.hframes = FX_FRAMES
 	add_child(fx)
 	body_entered.connect(_on_body_entered)
@@ -56,19 +65,33 @@ func _on_body_entered(body: Node) -> void:
 	if body == owner_player:
 		return
 	if body.is_in_group("shot_blocker"):       # bloc du pont, caisse : l'onde s'y brise
-		PixelFx.spawn(get_parent(), "spark", global_position, Color(0.7, 1.0, 0.8))
+		PixelFx.spawn(get_parent(), "spark", global_position, Color(0.9, 0.2, 0.3) if demonic else Color(0.7, 1.0, 0.8))
 		queue_free()
 		return
 	if not body.has_method("apply_hit"):
 		return
-	if hit_targets.has(body):
+	if fading or hit_targets.has(body):
 		return
 	hit_targets[body] = true
 	var killed := false
-	for _i in range(damage):
+	for _i in range(maxi(1, int(round(power)))):
 		killed = body.apply_hit(-1) or killed
+	if demonic:                                # vitrail noir : l'onde laisse un éclat rouge sang sur l'ennemi
+		PixelFx.spawn(get_parent(), "bolt_hit_dark", global_position)
 	if killed and owner_player != null and owner_player.has_method("on_enemy_killed"):
 		owner_player.on_enemy_killed()
+	power *= HIT_FALLOFF                       # l'ennemi suivant prend 30 % de moins
+	damage = int(round(power))
+	if power < 1.0:
+		_fade_out()
+
+## Plus assez de force : le croissant s'efface tout de suite (petit fondu) et ne touche plus personne.
+func _fade_out() -> void:
+	fading = true
+	set_deferred("monitoring", false)
+	var tween := create_tween()
+	tween.tween_property(self, "modulate:a", 0.0, FADE_TIME)
+	tween.tween_callback(queue_free)
 
 func _on_area_entered(area: Area2D) -> void:
 	if reflection_cooldown > 0.0:

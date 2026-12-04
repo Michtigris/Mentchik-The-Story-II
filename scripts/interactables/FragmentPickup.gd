@@ -43,6 +43,11 @@ func set_gem_color(color: Color) -> void:
 	for shard in glow_nodes:
 		shard.color = Color(color.r, color.g, color.b, 0.65)
 
+## La couleur des éclats qui tournent autour (bleu vitrail par défaut).
+func set_glow_color(color: Color) -> void:
+	for shard in glow_nodes:
+		shard.color = Color(color.r, color.g, color.b, 0.65)
+
 ## Une autre image que l'éclat (cœur, golem), ramenée à `height` pixels de haut.
 func set_icon(texture: Texture2D, height: float) -> void:
 	gem_sprite.texture = texture

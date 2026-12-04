@@ -1,7 +1,7 @@
 """Génère les trois petites gargouilles ennemies en pixel art : img/enemies/<type>.png
 
   flyer   (volante)  : ailes déployées qui battent, pattes repliées, elle flotte au-dessus du sol
-  jumper  (sauteuse) : ailes repliées dans le dos, grosses pattes arrière ; accroupie, saut, chute
+  jumper  (sauteuse) : ailes repliées dans le dos, pattes fines et nerveuses ; accroupie, saut, chute
   shooter (tireuse)  : grosse tête, large gueule qui s'ouvre et rougeoie quand elle tire
 
 Chaque fichier est une bande d'images de 44 x 40 pixels (4, ou 6 pour la tireuse), tournées vers la droite.
@@ -119,7 +119,7 @@ def flyer(frame):
 
 
 def jumper(frame):
-    """Sauteuse : ailes repliées dans le dos, grosses pattes arrière."""
+    """Sauteuse : ailes repliées dans le dos, pattes fines et nerveuses."""
     img = Image.new("RGBA", (W, H), mb.CLEAR)
     # (hauteur du corps, cuisse, tibia, bras, ailes entrouvertes, queue)
     lift, thigh, shin, arm, open_wing, tail_lift = [
@@ -133,8 +133,9 @@ def jumper(frame):
     if open_wing:
         paint(img, wing(1, (cx - 3, cy - 5), 150, 16, 0.42))
     tail(img, cx - 5, cy + 3, tail_lift)
-    back_leg, knee_b, end_b = limb(1, (cx - 1, cy + 3), thigh, 7, shin, 7, 6, 5)
-    back_leg.poly([(end_b[0] - 2, end_b[1] - 2), (end_b[0] + 6, end_b[1] - 1), (end_b[0] + 7, end_b[1] + 2), (end_b[0] - 2, end_b[1] + 2)])
+    # Pattes fines et nerveuses : cuisse effilée, tibia mince, pied court (plus de gros jambonneaux).
+    back_leg, knee_b, end_b = limb(1, (cx - 1, cy + 3), thigh, 7, shin, 8, 3, 2)
+    back_leg.poly([(end_b[0] - 1, end_b[1] - 1), (end_b[0] + 4, end_b[1]), (end_b[0] + 4, end_b[1] + 2), (end_b[0] - 1, end_b[1] + 2)])
     paint(img, back_leg)
     arm_b, _, _ = limb(2, (cx + 3, cy - 3), arm - 12, 5, 30, 4, 3, 3)
     paint(img, arm_b)
@@ -148,10 +149,10 @@ def jumper(frame):
         folded.poly([(cx - 2, cy - 9), (cx - 6, cy + 2), (cx - 3, cy + 1)])
         paint(img, folded)
     head(img, cx + 8, cy - 8)
-    front_leg, knee_f, end_f = limb(4, (cx + 2, cy + 4), thigh, 8, shin, 8, 7, 6)   # grosse patte avant
-    front_leg.poly([(end_f[0] - 2, end_f[1] - 2), (end_f[0] + 7, end_f[1] - 1), (end_f[0] + 8, end_f[1] + 2), (end_f[0] - 2, end_f[1] + 2)])
+    front_leg, knee_f, end_f = limb(4, (cx + 2, cy + 4), thigh, 8, shin, 9, 4, 2)   # patte avant, fine
+    front_leg.poly([(end_f[0] - 1, end_f[1] - 1), (end_f[0] + 5, end_f[1]), (end_f[0] + 5, end_f[1] + 2), (end_f[0] - 1, end_f[1] + 2)])
     paint(img, front_leg)
-    foot_claws(img, round(end_f[0]) + 3, round(end_f[1]) + 2)
+    foot_claws(img, round(end_f[0]) + 2, round(end_f[1]) + 2)
     arm_f, _, hand = limb(4, (cx + 5, cy - 2), arm, 5, 30, 4, 4, 3)
     paint(img, arm_f)
     # On recale l'image pour que les pieds touchent le sol (ou flottent un peu en l'air).

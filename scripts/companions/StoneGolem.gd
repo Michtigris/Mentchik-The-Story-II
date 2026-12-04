@@ -5,7 +5,10 @@ extends CharacterBody2D
 ##     loin, il s'enfonce dans le sol et ressort près du joueur : il finit toujours par le rattraper.
 ##   - Un obstacle sur son chemin (muret, caisse) : il saute dessus.
 ##   - Il prend l'aggro d'un seul ennemi à la fois, jamais d'un boss ni d'un Gardien : celui-là s'en prend à lui.
-##   - Il a beaucoup de vie et frappe presque aussi fort que le joueur (1 dégât toutes les 0,75 s, contre 0,6 s).
+##   - Il a pas mal de vie et frappe presque aussi fort que le joueur (1 dégât toutes les 0,75 s, contre 0,6 s).
+##     Pas de barre de vie : sa pierre se fissure, puis se creuse (texture_state). À sa mort, il se désassemble.
+##   - Contre un boss : le boss vise toujours le joueur, mais tous les 2-3 coups que le golem lui porte, il lui
+##     colle un revers qui le projette sur le côté (knock_away) ; le golem se relève et revient se battre.
 ##   - À l'entrée de la salle du boss, il file par le portail juste avant que les vantaux ne claquent
 ##     (rush_into_hall), puis se bat aussi contre le boss.
 
@@ -13,6 +16,7 @@ signal died
 
 const PixelFx = preload("res://scripts/fx/PixelFx.gd")
 const AudioSynth = preload("res://scripts/audio/AudioSynth.gd")
+const GolemDebris = preload("res://scripts/companions/GolemDebris.gd")
 const SPRITE_SCALE := 1.9
 const HALF_HEIGHT := 15.0
 const GRAVITY := 980.0
@@ -30,10 +34,16 @@ const FOE_RANGE := 320.0
 const PLAYER_LEASH := 560.0
 const PUNCH_REACH := 46.0
 const PUNCH_COOLDOWN := 0.75
-const MAX_HEALTH := 14
+const MAX_HEALTH := 11              # 14 avant : un peu plus fragile
 const BOSS_HIT_DELAY := 0.45      # une attaque de boss le touche au bout de ce temps, s'il est à moins de BOSS_HIT_RANGE
 const BOSS_HIT_RANGE := 130.0
-const BAR_WIDTH := 30.0
+const DAMAGED_BELOW := 0.66       # sous 66 % de vie : fissuré ; sous 33 % : creusé
+const BROKEN_BELOW := 0.33
+const BOSS_SWAT_DAMAGE := 2        # le revers du boss
+const SWAT_EVERY_MIN := 2          # le boss répond tous les 2 ou 3 coups portés par le golem
+const SWAT_EVERY_MAX := 3
+const KNOCK_TIME := 1.35           # projeté : en l'air, couché, puis il se relève
+const GET_UP_TIME := 0.35
 
 var player: Node2D
 var health := MAX_HEALTH
@@ -54,10 +64,13 @@ var boss_attacking := false       # le boss est en pleine attaque
 var boss_attack_time := 0.0       # depuis combien de temps
 var boss_attack_dodged := true    # cette attaque-là l'a déjà touché (ou ne le touchera plus)
 var passed: Dictionary = {}       # les corps qu'il traverse déjà (joueur, ennemis, boss)
+var boss_hits := 0                # coups portés au boss depuis son dernier revers
+var boss_hits_needed := SWAT_EVERY_MIN
+var swat_boss: Node2D             # le boss qui lui doit un revers (il attend d'avoir les mains libres)
+var knocked := 0.0                # projeté par le boss : temps restant avant d'être debout
+var knock_side := 1.0
 var sprite: Sprite2D
 var shape_node: CollisionShape2D
-var bar_root: Node2D
-var bar_fill: ColorRect
 
 func setup(player_ref: Node2D) -> void:
 	player = player_ref
@@ -73,25 +86,11 @@ func _ready() -> void:
 	sprite.texture = load("res://img/enemies/golem.png")
 	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	sprite.hframes = maxi(1, sprite.texture.get_width() / 44)
+	sprite.vframes = maxi(1, sprite.texture.get_height() / 40)          # une ligne par état : intact, fissuré, creusé
 	sprite.scale = Vector2(SPRITE_SCALE, SPRITE_SCALE)
 	sprite.position = Vector2(0.0, HALF_HEIGHT - 17.0 * SPRITE_SCALE)     # dans l'image, le sol est à 17 px sous le centre
 	add_child(sprite)
-	bar_root = Node2D.new()
-	bar_root.position = Vector2(-BAR_WIDTH * 0.5, -HALF_HEIGHT - 30.0)
-	bar_root.z_index = 25
-	bar_root.visible = false
-	add_child(bar_root)
-	var back := ColorRect.new()
-	back.color = Color(0.0, 0.0, 0.0, 0.7)
-	back.position = Vector2(-1.0, -1.0)
-	back.size = Vector2(BAR_WIDTH + 2.0, 6.0)
-	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bar_root.add_child(back)
-	bar_fill = ColorRect.new()
-	bar_fill.color = Color(0.45, 0.9, 1.0)
-	bar_fill.size = Vector2(BAR_WIDTH, 4.0)
-	bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bar_root.add_child(bar_fill)
+	boss_hits_needed = randi_range(SWAT_EVERY_MIN, SWAT_EVERY_MAX)
 	_pass_through_bodies()
 
 func _physics_process(delta: float) -> void:
@@ -108,7 +107,11 @@ func _physics_process(delta: float) -> void:
 	if dashing or player == null or not is_instance_valid(player):
 		_update_visuals()
 		return
+	if knocked > 0.0:
+		_tumble(delta)
+		return
 	_suffer_boss_attacks(delta)
+	_ask_for_swat()
 	if not is_on_floor():
 		velocity.y += GRAVITY * delta
 	var to_player := player.global_position.x - global_position.x
@@ -238,7 +241,10 @@ func _try_punch(foe: Node2D) -> void:
 	punch_anim = 0.3
 	PixelFx.spawn(get_parent(), "spark", global_position + Vector2(facing * 26.0, -4.0), Color(0.95, 0.9, 0.75))
 	AudioSynth.play(get_parent(), AudioSynth.make_stomp_sfx(), 1.6, -10.0)   # poing de pierre
+	var boss_health_before: int = int(foe.get("health")) if foe.is_in_group("boss") else 0
 	var killed: bool = foe.apply_hit(-1)
+	if foe.is_in_group("boss") and is_instance_valid(foe) and int(foe.get("health")) < boss_health_before:
+		register_boss_hit(foe)
 	if killed and player != null and is_instance_valid(player) and player.has_method("on_enemy_killed"):
 		player.on_enemy_killed()
 
@@ -260,6 +266,65 @@ func _suffer_boss_attacks(delta: float) -> void:
 			take_damage(1, boss.global_position.x)
 		return
 
+## Un coup du golem a porté sur le boss. Au 2e ou 3e, le boss lui doit un revers.
+func register_boss_hit(boss: Node2D) -> void:
+	boss_hits += 1
+	if boss_hits >= boss_hits_needed:
+		swat_boss = boss
+		_ask_for_swat()
+
+## Le boss répond dès qu'il a les mains libres (entre deux attaques) ; le compteur repart alors à zéro.
+func _ask_for_swat() -> void:
+	if swat_boss == null:
+		return
+	if not is_instance_valid(swat_boss) or not swat_boss.has_method("swat_companion"):
+		swat_boss = null
+		return
+	if swat_boss.swat_companion(self):
+		swat_boss = null
+		boss_hits = 0
+		boss_hits_needed = randi_range(SWAT_EVERY_MIN, SWAT_EVERY_MAX)
+
+## Le revers du boss : des dégâts, et il part en vol plané du côté `side` (-1 ou 1).
+func knock_away(side: float, amount: int = BOSS_SWAT_DAMAGE) -> void:
+	if dashing or health <= 0:
+		return
+	hurt_timer = 0.0
+	take_damage(amount, global_position.x - side * 40.0)
+	if health <= 0:
+		return
+	knock_side = side if side != 0.0 else -facing
+	knocked = KNOCK_TIME
+	punch_anim = 0.0
+	velocity = Vector2(knock_side * 430.0, -320.0)
+	PixelFx.spawn(get_parent(), "rock_break", global_position + Vector2(0.0, -6.0))
+
+## Projeté : il vole, roule sur le flanc, glisse au sol, puis se relève. Il ne fait rien d'autre.
+func _tumble(delta: float) -> void:
+	knocked = maxf(0.0, knocked - delta)
+	velocity.y += GRAVITY * delta
+	if is_on_floor():
+		velocity.x = move_toward(velocity.x, 0.0, 900.0 * delta)
+	var was_airborne := not is_on_floor()
+	move_and_slide()
+	if was_airborne and is_on_floor() and knocked > GET_UP_TIME:
+		var dust := PixelFx.spawn(get_parent(), "impact_small", global_position + Vector2(0.0, HALF_HEIGHT))
+		if dust != null:
+			dust.position.y -= PixelFx.size_of("impact_small").y * 0.5
+	if knocked <= 0.0:
+		sprite.rotation = 0.0
+		stuck_time = 0.0
+	_update_visuals()
+
+## Son état se lit sur sa pierre : 0 intact, 1 fissuré (sous 66 %), 2 creusé (sous 33 %).
+static func texture_state(hp: int, max_hp: int = MAX_HEALTH) -> int:
+	var ratio := float(hp) / float(maxi(1, max_hp))
+	if ratio < BROKEN_BELOW:
+		return 2
+	if ratio < DAMAGED_BELOW:
+		return 1
+	return 0
+
 ## Les ennemis (et leurs tirs) le blessent comme ils blessent le joueur.
 func take_damage(amount: int, _source_x: float) -> void:
 	if hurt_timer > 0.0 or dashing or health <= 0:
@@ -269,10 +334,32 @@ func take_damage(amount: int, _source_x: float) -> void:
 	PixelFx.spawn(get_parent(), "spark", global_position + Vector2(0.0, -8.0), Color(0.9, 0.85, 0.7))
 	if health <= 0:
 		_release_taunt()
-		PixelFx.spawn(get_parent(), "rock_break", global_position + Vector2(0.0, -6.0))
-		PixelFx.spawn(get_parent(), "puff", global_position + Vector2(0.0, -6.0))
+		_crumble()
 		died.emit()
 		queue_free()
+
+## Sa mort : il se désassemble, ses blocs tombent au sol et y restent un moment (GolemDebris).
+func _crumble() -> void:
+	var parent := get_parent()
+	if parent == null:
+		return
+	PixelFx.spawn(parent, "rock_break", global_position + Vector2(0.0, -6.0))
+	PixelFx.spawn(parent, "puff", global_position + Vector2(0.0, -6.0))
+	var debris := GolemDebris.new()
+	debris.position = position
+	debris.setup(facing, sprite.position, SPRITE_SCALE, _floor_below())
+	parent.add_child(debris)
+
+## Le y du sol sous lui (dans le repère de son parent), là où ses blocs vont s'écrouler.
+func _floor_below() -> float:
+	var foot := global_position.y + HALF_HEIGHT
+	if is_inside_tree():
+		var query := PhysicsRayQueryParameters2D.create(global_position, global_position + Vector2(0.0, 800.0))
+		query.exclude = [get_rid()]
+		var hit := get_world_2d().direct_space_state.intersect_ray(query)
+		if not hit.is_empty() and not (hit["collider"] is CharacterBody2D):
+			foot = hit["position"].y
+	return foot - global_position.y + position.y
 
 ## Il s'enfonce dans le sol et ressort à `at`.
 func burrow_to(at: Vector2) -> void:
@@ -308,17 +395,23 @@ func rush_into_hall(dest: Vector2, gate_x: float, time: float = 0.3) -> void:
 
 func _update_visuals() -> void:
 	var frame := 0
-	if punch_anim > 0.2:
+	if knocked > 0.0:
+		# En l'air il bascule sur le flanc ; au sol il reste couché, puis se redresse.
+		var lying := knock_side * 1.45
+		if knocked < GET_UP_TIME:
+			sprite.rotation = lerpf(0.0, lying, knocked / GET_UP_TIME)
+		else:
+			sprite.rotation = move_toward(sprite.rotation, lying, 9.0 * get_physics_process_delta_time())
+		frame = 4
+	elif punch_anim > 0.2:
 		frame = 4
 	elif punch_anim > 0.0:
 		frame = 5
 	elif dashing or absf(velocity.x) > 8.0:
 		frame = int(floor(visual_time * (14.0 if dashing or absf(velocity.x) > WALK_SPEED + 20.0 else 8.0))) % 4
-	sprite.frame = clampi(frame, 0, sprite.hframes - 1)
+	sprite.frame = clampi(frame, 0, sprite.hframes - 1) + sprite.hframes * mini(texture_state(health), sprite.vframes - 1)
 	sprite.scale.x = SPRITE_SCALE * facing
 	sprite.modulate = Color(1.0, 0.45, 0.4) if hurt_timer > 0.22 else Color(1, 1, 1)
-	bar_root.visible = health < MAX_HEALTH
-	bar_fill.size.x = BAR_WIDTH * clampf(float(health) / float(MAX_HEALTH), 0.0, 1.0)
 
 func _exit_tree() -> void:
 	_release_taunt()

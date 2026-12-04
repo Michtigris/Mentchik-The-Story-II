@@ -5,6 +5,8 @@ const GemTutorialLevel = preload("res://scripts/tutorial/GemTutorialLevel.gd")
 
 const UIThemeBuilder = preload("res://scripts/ui/UITheme.gd")
 const AudioSynth = preload("res://scripts/audio/AudioSynth.gd")
+const PauseMenu = preload("res://scripts/ui/PauseMenu.gd")
+const SandevistanTime = preload("res://scripts/core/SandevistanTime.gd")
 const MENU_BACKGROUND_TEXTURE = preload("res://img/menu principal.png")
 
 @onready var menu_ui_layer: CanvasLayer = $MenuUILayer
@@ -41,6 +43,7 @@ var menu_buttons: Array[Button] = []
 var continue_button_ref: Button
 var continue_stats_label: Label
 var dev_level_select: OptionButton
+var pause_menu: CanvasLayer
 
 func _ready() -> void:
 	GameState.progression_changed.connect(_refresh_hub_text)
@@ -53,6 +56,8 @@ func _ready() -> void:
 	_apply_theme()
 	_setup_menu_background()
 	_build_main_menu_buttons()
+	_setup_pause_menu()
+	_setup_fade_layer()
 	fade_rect.visible = false
 	fade_rect.modulate.a = 0.0
 	transition_title_label.visible = false
@@ -163,12 +168,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 
-	if not menu_ui_layer.visible and event.is_action_pressed("ui_cancel"):
-		if $EquipmentUI.has_method("is_panel_open") and $EquipmentUI.is_panel_open():
-			return
-		_play_ui_click(0.9)
-		_return_to_hub()
-		get_viewport().set_input_as_handled()
+	# Échap en jeu : pause (le niveau n'est plus quitté, rien n'est perdu).
+	if not menu_ui_layer.visible and event.is_action_pressed("ui_cancel") and not event.is_echo():
+		if pause_game():
+			get_viewport().set_input_as_handled()
 		return
 
 	if event is InputEventKey and event.pressed:
@@ -180,6 +183,82 @@ func _unhandled_input(event: InputEvent) -> void:
 			_set_sfx_volume(sfx_volume_linear - 0.05)
 		elif event.keycode == KEY_BRACKETRIGHT:
 			_set_sfx_volume(sfx_volume_linear + 0.05)
+
+# ------------------------------------------------------------------ pause
+func _setup_pause_menu() -> void:
+	ui_click_sfx.process_mode = Node.PROCESS_MODE_ALWAYS     # le clic s'entend aussi jeu figé
+	pause_menu = PauseMenu.new()
+	add_child(pause_menu)
+	pause_menu.resume_pressed.connect(resume_game)
+	pause_menu.menu_pressed.connect(_pause_to_menu)
+	pause_menu.reset_pressed.connect(_pause_reset)
+
+## La pause n'a de sens qu'en jeu : ni au menu, ni pendant un fondu, une cinématique, un texte du tutoriel,
+## le menu des Vitraux, le choix d'une gemme ou l'écran de fin (ceux-là gèrent Échap eux-mêmes).
+func can_pause() -> bool:
+	if menu_ui_layer.visible or get_tree().paused:
+		return false
+	if current_level == null or not is_instance_valid(current_level) or current_level.is_queued_for_deletion():
+		return false
+	var hero := get_tree().get_first_node_in_group("player")
+	if hero != null and hero.get("dying") == true:
+		return false                       # animation de mort (1 s, monde ralenti) : on attend la réapparition
+	if fade_rect.visible or (iris_layer != null and iris_layer.visible):
+		return false
+	if tutorial_prompt != null and is_instance_valid(tutorial_prompt):
+		return false
+	if $EquipmentUI.has_method("is_panel_open") and $EquipmentUI.is_panel_open():
+		return false
+	if current_level.get("explaining") == true or current_level.get("level_completed") == true:
+		return false
+	if get_tree().get_first_node_in_group("cinematic") != null:
+		return false
+	for node in get_tree().get_nodes_in_group("modal_ui"):
+		if node != pause_menu and node is CanvasLayer and (node as CanvasLayer).visible:
+			return false
+	return true
+
+func is_game_paused() -> bool:
+	return pause_menu != null and pause_menu.visible
+
+## Tout se fige : joueur, ennemis, projectiles, recharges, chrono du bandeau, musique.
+func pause_game() -> bool:
+	if not can_pause():
+		return false
+	_play_ui_click(0.9)
+	get_tree().paused = true
+	pause_menu.open()
+	return true
+
+func resume_game() -> void:
+	if not is_game_paused():
+		return
+	_play_ui_click(1.05)
+	pause_menu.close()
+	get_tree().paused = false
+
+func _close_pause() -> void:
+	if is_game_paused():
+		pause_menu.close()
+		get_tree().paused = false
+	SandevistanTime.slows.clear()          # un ralenti en cours (sandevistan, tutoriel) ne suit pas au menu
+	Engine.time_scale = 1.0
+
+func _pause_to_menu() -> void:
+	_play_ui_click(0.9)
+	_close_pause()
+	_return_to_hub()
+
+## Recommencer : le niveau repart de la sauvegarde d'avant ce niveau ; un tutoriel repart du début.
+func _pause_reset() -> void:
+	_play_ui_click(1.0)
+	_close_pause()
+	if current_level != null and is_instance_valid(current_level) and current_level.is_in_group("tutorial"):
+		_start_tutorial()
+	elif current_level != null and is_instance_valid(current_level) and current_level.is_in_group("gem_tutorial"):
+		_start_gem_tutorial()
+	else:
+		_on_request_replay()
 
 # ------------------------------------------------------------------ tutoriel
 var tutorial_prompt: CanvasLayer
@@ -429,6 +508,9 @@ func _return_to_hub() -> void:
 	_refresh_hub_text()
 
 func _clear_level() -> void:
+	if is_game_paused():                         # changer de niveau sort toujours de la pause
+		pause_menu.close()
+		get_tree().paused = false
 	if current_level != null and is_instance_valid(current_level) and (current_level.is_in_group("gem_tutorial") or current_level.is_in_group("tutorial")):
 		GameState.end_sandbox()                 # la vraie partie revient telle qu'elle était
 	for child in level_container.get_children():
@@ -478,6 +560,20 @@ func _level_id_to_index(level_id: String) -> int:
 	if parts.size() >= 2:
 		return clampi(int(parts[1]), 1, GameState.MAX_LEVEL)
 	return 1
+
+## Le voile noir des transitions vit dans son propre calque d'écran : sinon il suivrait la caméra du niveau
+## (décalé, une bande restait claire) et passerait sous le HUD. Au-dessus du HUD, de l'écran de fin, des
+## Vitraux, du menu pause et de la cinématique (90) ; sous l'iris (120) et les boutons tactiles (120).
+const FADE_LAYER := 100
+var fade_layer: CanvasLayer
+
+func _setup_fade_layer() -> void:
+	fade_layer = CanvasLayer.new()
+	fade_layer.name = "FadeLayer"
+	fade_layer.layer = FADE_LAYER
+	add_child(fade_layer)
+	fade_rect.reparent(fade_layer, false)
+	fade_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)   # suit la taille de la fenêtre
 
 func _play_fade(target_alpha: float, duration: float) -> void:
 	fade_rect.visible = true
@@ -931,7 +1027,7 @@ func _add_keys_list(panel: Panel) -> void:
 	box.add_child(grid)
 	for data in [[["Q", "D"], "avancer"], [["ESPACE"], "sauter"], [["L"], "attaquer"], [["M"], "onde"],
 			[["Z", "+", "M"], "onde vers le haut"], [["K"], "grenade"], [["P"], "pouvoir de gemme"], [["MAJ"], "dash (gemme)"],
-			[["O"], "ralenti (gemme)"], [["I"], "menu des Vitraux"], [["ECHAP"], "menu"], [["F11"], "plein écran"]]:
+			[["O"], "ralenti (gemme)"], [["I"], "menu des Vitraux"], [["ECHAP"], "pause"], [["F11"], "plein écran"]]:
 		var keys := HBoxContainer.new()
 		keys.add_theme_constant_override("separation", 4)
 		keys.custom_minimum_size = Vector2(96, 0)
@@ -1126,6 +1222,10 @@ func _refresh_continue_button_state() -> void:
 	var can_continue := _can_continue_adventure()
 	continue_button_ref.disabled = not can_continue
 	continue_button_ref.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if can_continue else Control.CURSOR_ARROW
+	# Grisé : il ne prend pas le focus (sinon un clic ou les flèches l'allument en doré).
+	continue_button_ref.focus_mode = Control.FOCUS_ALL if can_continue else Control.FOCUS_NONE
+	if not can_continue and continue_button_ref.has_focus():
+		continue_button_ref.release_focus()
 	if not can_continue:
 		continue_button_ref.text = "Continuer"
 	if continue_stats_label != null:

@@ -13,7 +13,7 @@ const FONT = preload("res://fonts/PressStart2P-Regular.ttf")
 const LABELS := {
 	"Q": "<", "A": "<", "D": ">", "Z": "^", "S": "v",
 	"ESPACE": "SAUT", "MAJ": "DASH", "L": "TIR", "M": "ONDE", "K": "GRENADE",
-	"P": "SOIN", "O": "TEMPS", "I": "VITRAUX", "ECHAP": "MENU", "ÉCHAP": "MENU", "ENTREE": "OK", "ENTRÉE": "OK",
+	"P": "SOIN", "O": "TEMPS", "I": "VITRAUX", "ECHAP": "PAUSE", "ÉCHAP": "PAUSE", "ENTREE": "OK", "ENTRÉE": "OK",
 }
 
 static var touch_mode := false      # un doigt a touché l'écran : boutons affichés, libellés tactiles
@@ -78,7 +78,7 @@ func _ready() -> void:
 	_add_button("grenade", "GRENADE", KEY_K, 52.0)
 	_add_button("heal", "SOIN", KEY_P, 44.0)
 	_add_button("time", "TEMPS", KEY_O, 44.0)
-	_add_button("menu", "MENU", KEY_ESCAPE, 40.0)
+	_add_button("menu", "PAUSE", KEY_ESCAPE, 40.0)   # Échap : le menu pause
 	_add_button("gems", "VITRAUX", KEY_I, 40.0)
 	_add_button("restart", "R", KEY_R, 46.0)
 	_add_button("skip", "PASSER", KEY_ENTER, 52.0)

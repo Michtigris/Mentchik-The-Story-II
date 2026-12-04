@@ -26,6 +26,17 @@ static func spawn(parent: Node, fx_name: String, at: Vector2, tint: Color = Colo
 		sprite.scale.x = -PIXEL
 	return sprite
 
+## Attaques du joueur : avec le vitrail noir équipé, la deuxième texture démoniaque (« <nom>_dark ») si elle existe.
+static func attack_fx(fx_name: String, demonic: bool) -> String:
+	var dark := fx_name + "_dark"
+	return dark if demonic and FxData.FX.has(dark) else fx_name
+
+## Vrai si le joueur porte le vitrail noir : ses attaques passent en version démoniaque.
+static func is_demonic(player: Node) -> bool:
+	if player == null or not is_instance_valid(player) or not player.has_node("PowerManager"):
+		return false
+	return player.get_node("PowerManager").has_power(GameState.POWER_IDS.BLACK_CORRUPTION)
+
 ## Taille à l'écran d'une image de l'effet.
 static func size_of(fx_name: String) -> Vector2:
 	var info: Dictionary = FxData.FX[fx_name]

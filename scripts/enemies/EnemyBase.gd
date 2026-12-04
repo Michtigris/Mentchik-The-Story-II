@@ -3,6 +3,16 @@ extends CharacterBody2D
 
 const AudioSynth = preload("res://scripts/audio/AudioSynth.gd")
 const PixelFx = preload("res://scripts/fx/PixelFx.gd")
+const Repel = preload("res://scripts/enemies/Repel.gd")
+const StoneDebris = preload("res://scripts/fx/StoneDebris.gd")
+const FEET_Y := 15.0        # les pieds : le bas de la forme de collision (22 x 30, centrée)
+# Les gargouilles sont en pierre : touchées, elles lâchent des éclats ; mortes, un tas de cailloux (pas de sang).
+const STONE_KINDS := {
+	"flyer": Color8(112, 108, 124),
+	"jumper": Color8(112, 108, 124),
+	"shooter": Color8(112, 108, 124),
+	"imp": Color8(128, 118, 152),      # la petite gargouille du tutoriel des Vitraux, plus mauve
+}
 const GARGOYLE_FRAMES := [
 	"res://animation/gargouille/gargouille1.webp",
 	"res://animation/gargouille/gargouille2.webp",
@@ -52,6 +62,8 @@ var path_crate: Node2D           # la caisse la plus proche entre lui et le joue
 var crate_timer := 0.0
 var burn_damage := 0.0           # brûlures cumulées (les bouches à feu), 1 = un point de vie
 var taunt_target: Node2D         # le golem a pris son aggro : il s'en prend à lui, plus au joueur
+var repel_freeze := 0.0          # repoussé par l'onde du joueur (2 cœurs perdus en 5 s) : immobile
+var repel_saved_tint := Color(1, 1, 1)
 
 func _ready() -> void:
 	add_to_group("enemy")
@@ -81,6 +93,15 @@ func _physics_process(delta: float) -> void:
 	turn_timer = maxf(0.0, turn_timer - scaled_delta)
 	if not is_on_floor():
 		velocity.y += 980.0 * scaled_delta
+	if repel_freeze > 0.0:
+		# Immobilisé par l'onde du joueur : il ne bouge plus et n'attaque plus (il tombe quand même).
+		repel_freeze = maxf(0.0, repel_freeze - delta)
+		velocity.x = 0.0
+		if repel_freeze <= 0.0:
+			modulate = repel_saved_tint   # sa teinte d'avant (un bouclier du boss, par exemple)
+		_update_visuals(false)
+		move_and_slide()
+		return
 	# Provoqué par le golem : tant que celui-ci tient debout, c'est lui la cible.
 	var target: Node2D = player
 	if taunt_target != null:
@@ -102,6 +123,18 @@ func _physics_process(delta: float) -> void:
 	_update_visuals(state == EnemyState.CHASE or state == EnemyState.ATTACK)
 	move_and_slide()
 
+## Le joueur vient de perdre un cœur : l'ennemi est repoussé à `to_px` de lui (bord à bord) et,
+## si `freeze` > 0, immobilisé ce temps-là. Rend la distance parcourue.
+func repel_from(player: Node2D, to_px: float, freeze: float = 0.0) -> float:
+	var moved := Repel.shove(self, player, to_px)
+	if freeze > 0.0:
+		if repel_freeze <= 0.0:
+			repel_saved_tint = modulate
+		repel_freeze = maxf(repel_freeze, freeze)
+		modulate = repel_saved_tint * Color(0.6, 0.85, 1.0)   # bleuté le temps d'être immobilisé
+		velocity.x = 0.0
+	return moved
+
 func apply_hit(power_id: int, force_kill: bool = false) -> bool:
 	_play_hit_animation()
 	# Bouclier donné par le boss (gemme de Réflexion) : il absorbe un coup.
@@ -110,7 +143,14 @@ func apply_hit(power_id: int, force_kill: bool = false) -> bool:
 		modulate = Color(1, 1, 1)
 		PixelFx.spawn(get_parent(), "spark", global_position, Color(1.0, 0.5, 0.45))
 		return false
-	PixelFx.spawn(get_parent(), "blood", global_position + Vector2(0, -8))
+	var knock_dir := 1.0
+	var hitter := get_tree().get_first_node_in_group("player") as Node2D
+	if hitter != null and hitter.global_position.x > global_position.x:
+		knock_dir = -1.0
+	if is_stone():
+		StoneDebris.chips(get_parent(), global_position + Vector2(0, -8), stone_color(), -1, knock_dir)   # pas de sang : des éclats
+	else:
+		PixelFx.spawn(get_parent(), "blood", global_position + Vector2(0, -8))
 	if force_kill:
 		health = 0
 	elif _is_weak_to(power_id):
@@ -128,7 +168,13 @@ func apply_hit(power_id: int, force_kill: bool = false) -> bool:
 	hit_stun_timer = hit_stun_duration
 	if health <= 0:
 		_play_death_sound()
-		# Mort : grosse giclée et éclats de pierre.
+		if is_stone():
+			# Gargouille : elle s'effondre en un petit tas de cailloux (et quelques éclats, sans plus).
+			StoneDebris.pile(get_parent(), global_position + Vector2(0, FEET_Y), stone_color(), self)
+			StoneDebris.chips(get_parent(), global_position + Vector2(0, -6), stone_color(), 4, knock_dir)
+			queue_free()
+			return true
+		# Mort d'une bête : grosse giclée.
 		var burst := PixelFx.spawn(get_parent(), "blood", global_position + Vector2(0, -8))
 		if burst != null:
 			burst.scale *= 1.7
@@ -431,6 +477,14 @@ func _custom_behavior(_delta: float, _player: Node2D) -> void:
 ## Type de gargouille (img/enemies/<type>.png) : "flyer" volante, "jumper" sauteuse, "shooter" tireuse.
 func _sprite_kind() -> String:
 	return String(get_meta("skin", "flyer"))   # le tutoriel habille ses bêtes : "boar", "bird"
+
+## Vrai pour les gargouilles (en pierre) ; faux pour les bêtes du tutoriel et le Gardien.
+func is_stone() -> bool:
+	return STONE_KINDS.has(_sprite_kind())
+
+## Couleur de sa pierre (éclats, tas de cailloux).
+func stone_color() -> Color:
+	return STONE_KINDS.get(_sprite_kind(), Color8(112, 108, 124))
 
 ## Image à afficher (0 à 3). Volante : battement d'ailes.
 func _sprite_frame() -> int:

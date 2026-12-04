@@ -9,6 +9,10 @@
   img/salle_corniche.png   corniche et son ombre (64 x 9, se répète)                     }
   img/salle_socle.png      soubassement (64 x 14, se répète)                             }
   img/salle_rosace.png     rosace au-dessus du portail (34 x 34)                         }
+  img/salle_entree*.png    le flanc du bâtiment vu en biais, percé du portail sur toute    }
+                           la profondeur du tablier : _avant (devant Mentchik), _fond   }
+                           (derrière lui, avec l'embrasure et son sol), _dedans (la     }
+                           salle vue par la porte ouverte) — 48 x 400                   }
   img/salle_porte.png      un vantail de bois ferré, gonds à gauche (17 x 64)
   img/salle_rune.png       la rune du sceau, en blanc, à teinter (30 x 14)
   img/salle_sceau.png      la rune du médaillon, en blanc, à teinter (9 x 9)
@@ -198,6 +202,114 @@ def stone_set(suffix, pal):
             if d < 1.0:
                 slab.putpixel((x, y), col(0 if d > 0.82 else 3 if d > 0.6 else 5))
     slab.save(IMG / f"salle_dalle{suffix}.png")
+    entrance(suffix, col)
+
+
+# Le flanc du bâtiment, côté pont : un plan vu en biais (perspective cavalière comme le tablier).
+# Un point du flanc à la profondeur u (0 = rebord avant du tablier, D = pied de la balustrade) et à la
+# hauteur h au-dessus du tablier s'affiche en (S·(D - u), H - u - h) : la profondeur monte et part vers la gauche.
+# Dans l'épaisseur du mur (x vers la salle), un point s'affiche x plus à droite.
+ENTRY_D, ENTRY_H = 24, 400                 # profondeur du tablier (64 px / 2,64), hauteur de l'image
+ENTRY_S = 2                                # biais : un pixel de profondeur part de 2 pixels vers la gauche
+ENTRY_T = 8.0                              # épaisseur de l'embrasure, jusqu'aux vantaux
+ENTRY_CX, ENTRY_HALF, ENTRY_SPRING, ENTRY_R = 12.5, 8.5, 46.0, 15.0   # l'arche brisée, en (u, h)
+ENTRY_MEDAL = 70.0                         # hauteur du médaillon de la clef
+ENTRY_PLAYER_U = 34.0 / 2.64               # la ligne des pieds de Mentchik, en profondeur
+
+
+def arch_under(u, h, a, r):
+    du = abs(u - ENTRY_CX)
+    if du >= a:
+        return False
+    if h <= ENTRY_SPRING:
+        return True
+    ex = du + (r - a)
+    return ex * ex + (h - ENTRY_SPRING) ** 2 < r * r
+
+
+def entrance(suffix, col):
+    D, H, T = ENTRY_D, ENTRY_H, ENTRY_T
+    a, r, ring = ENTRY_HALF, ENTRY_R, 3.0
+    S = ENTRY_S
+    front, back, inside = (Image.new("RGBA", (D * S, H), CLEAR) for _ in range(3))
+
+    def face_tone(u, h):
+        tone = masonry(int(u) + 40, 2000 - int(h), 3)      # le flanc est à l'ombre : un ton sous la façade
+        if 0.0 < h < 14.0:                                 # soubassement
+            tone = (0, 5, 4, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 0)[int(14.0 - h)]
+        for top in (86.0, 130.0):                          # les deux corniches de la façade font le tour
+            if top - 9.0 < h < top:
+                tone = (0, 5, 4, 4, 2, 0, 1, 2, 2)[int(top - h)]
+        if arch_under(u, h, a + ring + 1, r + ring + 1) and not arch_under(u, h, a, r):
+            if not arch_under(u, h, a + ring, r + ring):
+                tone = 0
+            elif not arch_under(u, h, a + ring - 1, r + ring - 1):
+                tone = 5
+            elif not arch_under(u, h, a + 1, r + 1):
+                tone = 0
+            else:
+                tone = 4                                    # claveaux et piédroits
+                if h <= ENTRY_SPRING:
+                    if int(h) % 7 == 6:
+                        tone = 1
+                else:
+                    side = 1.0 if u > ENTRY_CX else -1.0
+                    centre = ENTRY_CX - side * (r - a)
+                    angle = math.degrees(math.atan2(h - ENTRY_SPRING, (u - centre) * side))
+                    if angle % 13.0 < 2.0:
+                        tone = 1
+        d = math.hypot(u - ENTRY_CX, h - ENTRY_MEDAL)
+        if d < 4.5:
+            tone = 0 if d > 3.6 else 4
+        if u < 1.0:
+            tone = 5 if h >= 14.0 else tone                 # l'arête du coin, dans la lumière
+        elif u > D - 1.0:
+            tone = min(tone, 1)
+        return tone
+
+    for y in range(H):
+        for X in range(D * S):
+            u0 = D - (X + 0.5) / S
+            h0 = H - (y + 0.5) - u0
+            if h0 < 0.0:
+                continue
+            if not arch_under(u0, h0, a, r):
+                (front if u0 < ENTRY_PLAYER_U else back).putpixel((X, y), col(face_tone(u0, h0)))
+                continue
+            # Par l'ouverture : on suit le regard dans l'épaisseur du mur (plus profond, plus bas, vers la salle).
+            t, hit = 0.0, None
+            while hit is None:
+                t += 0.02
+                u, h, x = u0 + t, h0 - t, t * S
+                if x >= T:
+                    hit = "door"
+                elif h <= 0.0:
+                    hit = "floor"
+                elif not arch_under(u, h, a, r):
+                    hit = "jamb"
+            if hit == "floor":                             # le dallage du pont continue sous le portail
+                tone = 4 if int(u) % 6 != 5 else 3
+                if x >= T - 1.0:
+                    tone = 2                               # le seuil, sous les vantaux
+                elif x < 1.0:
+                    tone = 5
+                back.putpixel((X, y), col(tone))
+            elif hit == "jamb":                            # le piédroit du fond : l'épaisseur du mur
+                tone = 4 if int(h) % 12 != 11 else 2
+                if x < 1.0:
+                    tone = 5
+                elif x >= T - 1.0:
+                    tone = 1
+                back.putpixel((X, y), col(tone))
+            else:                                          # derrière les vantaux : la salle, sombre
+                while h > 0.0 and u < D + 6.0:
+                    t += 0.05
+                    u, h, x = u0 + t, h0 - t, t * S
+                tone = 2 if h <= 0.0 and x < T + 24.0 else 1 if h <= 0.0 else 0
+                inside.putpixel((X, y), col(tone))
+    front.save(IMG / f"salle_entree_avant{suffix}.png")
+    back.save(IMG / f"salle_entree_fond{suffix}.png")
+    inside.save(IMG / f"salle_entree_dedans{suffix}.png")
 
 
 def rune():

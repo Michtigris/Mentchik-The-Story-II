@@ -1,11 +1,15 @@
 extends CharacterBody2D
 signal respawned
 signal hurt                       # un coup vient d'être encaissé
+signal shot_fired(direction: Vector2)   # tir classique [L] parti (vers le bas : bas + [L])
 
 const AudioSynth = preload("res://scripts/audio/AudioSynth.gd")
 const SandevistanTime = preload("res://scripts/core/SandevistanTime.gd")
 const SandevistanHUD = preload("res://scripts/ui/SandevistanHUD.gd")
 const PixelFx = preload("res://scripts/fx/PixelFx.gd")
+const GuardSpell = preload("res://scripts/player/GuardSpell.gd")
+const Repel = preload("res://scripts/enemies/Repel.gd")
+const RepelWave = preload("res://scripts/fx/RepelWave.gd")
 @export var move_speed := 240.0
 @export var jump_force := -450.0
 @export var gravity := 980.0
@@ -18,9 +22,9 @@ const PixelFx = preload("res://scripts/fx/PixelFx.gd")
 @export var attack_range := 84.0
 @export var max_health := 3
 @export var invulnerability_time := 2.5      # après un coup : intouchable, il clignote
-@export var hurt_knockback := 300.0
+@export var hurt_knockback := 300.0   # plus utilisé : un coup ne projette plus Mentchik (seuls les ennemis sont repoussés)
 @export var sword_cooldown := 2.5
-@export var grenade_cooldown := 30.0
+@export var grenade_cooldown := 21.0         # 30 s, moins 30 %
 @export var grenade_self_damage := 2
 
 @onready var power_manager: PowerManager = $PowerManager
@@ -81,12 +85,20 @@ var dash_exceptions: Array = []
 var stomp_combo := 0
 var meteor_diving := false
 var shield_timer := 0.0           # Réflexion « Bouclier »
+var guard: Node2D                 # sort de protection : [S] au sol, pare 3 coups (GuardSpell)
 var heal_power_timer := 0.0       # Accélération : soin (K)
 var phoenix_used := false
 var frenzy_stacks := 0
 var external_slow := 0.0          # ralenti infligé par un boss (gemme Temps)
 var external_slow_timer := 0.0
 var damage_taken_count := 0       # pour le succès « sans prendre de coup »
+# Un cœur perdu repousse les ennemis collés au joueur (on ne reste jamais coincé dans un coin ou entre deux).
+const REPEL_NEAR := 2.0 * Repel.PX_PER_M          # à moins de 2 m : repoussés au-delà de 2 m
+const REPEL_BURST_REACH := 3.0 * Repel.PX_PER_M   # 2 cœurs en moins de 5 s : tout ce qui est à moins de 3 m...
+const REPEL_BURST_TO := 7.0 * Repel.PX_PER_M      # ... part au-delà de 7 m...
+const REPEL_BURST_FREEZE := 0.5                   # ... et reste immobile 0,5 s
+const REPEL_BURST_WINDOW := 5.0
+var heart_loss_times: Array[float] = []           # quand les derniers cœurs ont été perdus (secondes)
 # Bonus lâchés par le semi-boss : ils durent jusqu'à la fin du niveau, ou jusqu'à la prochaine mort.
 var bonus_hearts := 0             # cœurs max en plus
 var bonus_attack := 0             # dégâts en plus sur chaque attaque
@@ -98,8 +110,47 @@ var min_health := 0               # tutoriel : la vie ne descend pas plus bas (o
 var silent_kills := false         # tutoriel : les ennemis tués ne comptent pas dans la partie
 var push_x := 0.0                 # poussé par le vent (rafale d'ailes d'un boss)
 var push_timer := 0.0
+var aura_tick := 0                # compteur des effets d'aura (espace les particules)
 var aura_timer := 0.0             # volutes de la Corruption, poussière de l'Accélération, nuages du planeur
 const HEAL_POWER_COOLDOWN := 25.0
+# Apparition (début de niveau, Recommencer, réapparition après une mort) : 0,2 s sans rien pouvoir faire,
+# pour que la dernière action de la partie d'avant ne se fasse pas sur la nouvelle.
+const SPAWN_LOCK_TIME := 0.2
+var spawn_lock := 0.0
+# Mort : 2 s réelles, le monde ralenti à 20 %, « GAME OVER » en gros, puis il réapparaît.
+# Vitrail noir équipé : il éclate en sang. Sinon : il disparaît dans la fumée et ne laisse que ses vêtements.
+const DEATH_PATHS := [
+	"res://animation/mench_death/death_1.png", "res://animation/mench_death/death_2.png",
+	"res://animation/mench_death/death_3.png", "res://animation/mench_death/death_4.png",
+	"res://animation/mench_death/death_5.png", "res://animation/mench_death/death_6.png",
+	"res://animation/mench_death/death_7.png", "res://animation/mench_death/death_8.png",
+]
+const VANISH_PATHS := [
+	"res://animation/mench_vanish/vanish_1.png", "res://animation/mench_vanish/vanish_2.png",
+	"res://animation/mench_vanish/vanish_3.png", "res://animation/mench_vanish/vanish_4.png",
+	"res://animation/mench_vanish/vanish_5.png", "res://animation/mench_vanish/vanish_6.png",
+	"res://animation/mench_vanish/vanish_7.png", "res://animation/mench_vanish/vanish_8.png",
+]
+const DEATH_DURATION := 2.0       # temps réel
+const DEATH_SLOW := 0.8           # le monde tourne à 20 %
+const DEATH_ANIM_REAL := 1.3      # l'animation se joue en 1,3 s réelle, la dernière image reste jusqu'au bout
+const DEATH_FPS := 8.0 / (DEATH_ANIM_REAL * (1.0 - DEATH_SLOW))   # en temps de jeu (~31 images/s)
+const GAME_OVER_POP := 0.3        # apparition du « GAME OVER » (temps réel)
+var dying := false
+var death_real_time := 0.0
+var death_game_time := 0.0
+var death_sprite: Sprite2D
+var death_frames: Array = []      # DEATH_PATHS (vitrail noir) ou VANISH_PATHS
+var game_over_layer: CanvasLayer
+var game_over_label: Label
+# Mort en l'air : l'animation tombe jusqu'au sol (ou hors de l'écran au-dessus du vide) ; tant qu'elle tombe,
+# elle s'arrête avant les images posées au sol (flaque, vêtements), qui flotteraient sinon.
+const DEATH_FALL_GRAVITY := 1500.0    # px/s², en temps réel : la chute reste vive malgré le ralenti
+const DEATH_FEET := 28.0              # du centre de l'image (64 x 64, x1,8) à la ligne du sol dessinée
+const DEATH_AIR_LAST := {"death": 3, "vanish": 4}   # dernière image jouable en l'air (sang qui jaillit, nuage)
+var death_falling := false
+var death_fall_speed := 0.0
+var death_ground_y := INF             # INF : pas de sol dessous (le vide)
 const BLINK_DISTANCE := 150.0
 
 # Caméra : suit le joueur avec une vitesse max (elle prend du retard en dash / sandevistan).
@@ -107,6 +158,12 @@ const CAMERA_OFFSET := Vector2(160, -120)  # avant : 300 (joueur trop en arrièr
 const CAMERA_EDGE_MARGIN := 175.0          # ~7 m (25 px = 1 m) : le joueur ne peut pas s'approcher plus des bords
 const CAMERA_SNAP_DISTANCE := 900.0        # au-delà (téléportation, respawn) la caméra se recale direct
 @onready var camera: Camera2D = $Camera2D
+
+## Ombre portée au sol : posée là où il atterrirait, de plus en plus pâle quand il s'élève.
+const SHADOW_FADE_DISTANCE := 180.0   # « 3 m » : au-delà, plus d'ombre
+const SHADOW_ALPHA := 0.42
+const FEET_Y := 21.0                  # bas de la forme de collision (rectangle de 42 de haut)
+var ground_shadow: Sprite2D
 var shake_strength := 0.0
 var shake_time := 0.0
 var shake_duration := 0.0
@@ -223,12 +280,19 @@ func _ready() -> void:
 	sfx_lightning.stream = AudioSynth.make_lightning_sfx()
 	_load_character_animation_folders()
 	add_child(SandevistanHUD.new(self))
+	guard = GuardSpell.new()
+	guard.name = "GuardSpell"
+	add_child(guard)
+	_begin_spawn_lock()
 	power_manager.powers_refreshed.connect(_on_gems_changed)
 	camera.top_level = true
 	camera.position_smoothing_enabled = false
 	snap_camera()
 
 func _physics_process(raw_delta: float) -> void:
+	if dying:
+		_update_death(raw_delta)          # plus de commandes ni de dégâts pendant l'animation de mort
+		return
 	# Sandevistan : le joueur ne subit que 10 % du ralenti, ses recharges d'attaque 50 %.
 	_update_sandevistan(SandevistanTime.real_delta(raw_delta))
 	var delta := SandevistanTime.user_delta(raw_delta, "player", SandevistanTime.PLAYER_SHARE)
@@ -256,14 +320,21 @@ func _physics_process(raw_delta: float) -> void:
 	shadow_blink_cooldown_timer = maxf(0.0, shadow_blink_cooldown_timer - delta)
 	stomp_cooldown_timer = maxf(0.0, stomp_cooldown_timer - cd_delta)
 	var in_air := not is_on_floor()
+	guard.tick(cd_delta, delta)
 	_apply_vitrail_passives(delta)
 	_handle_gravity(delta)
-	_handle_move()
-	_handle_jump()
-	_handle_dash(delta)
-	if hurt_stun <= 0.0:
-		_handle_power_cast()
-		_handle_tools()
+	if spawn_lock > 0.0:
+		# Tout juste apparu : ni déplacement, ni saut, ni dash, ni attaque. Les appuis de ces 0,2 s sont perdus
+		# (les actions ne partent qu'à l'appui) ; une touche de déplacement tenue reprend ensuite normalement.
+		spawn_lock = maxf(0.0, spawn_lock - SandevistanTime.real_delta(raw_delta))
+		velocity.x = 0.0
+	else:
+		_handle_move()
+		_handle_jump()
+		_handle_dash(delta)
+		if hurt_stun <= 0.0:
+			_handle_power_cast()
+			_handle_tools()
 	_update_camera(SandevistanTime.real_delta(raw_delta))
 	var speed_factor := SandevistanTime.user_velocity_factor("player", SandevistanTime.PLAYER_SHARE) * slow_factor
 	velocity *= speed_factor
@@ -278,17 +349,65 @@ func _physics_process(raw_delta: float) -> void:
 	_update_interactions()
 	_update_gem_aura(delta)
 	_update_visuals(delta)
+	_update_ground_shadow()
+
+## Petite ellipse sombre en pixels (même taille de pixel que le personnage).
+func _make_ground_shadow() -> void:
+	var w := 20
+	var h := 5
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	for y in h:
+		for x in w:
+			var dx := (x + 0.5 - w * 0.5) / (w * 0.5)
+			var dy := (y + 0.5 - h * 0.5) / (h * 0.5)
+			if dx * dx + dy * dy <= 1.0:
+				img.set_pixel(x, y, Color(0.02, 0.02, 0.06, 1.0))
+	ground_shadow = Sprite2D.new()
+	ground_shadow.name = "GroundShadow"
+	ground_shadow.texture = ImageTexture.create_from_image(img)
+	ground_shadow.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	ground_shadow.scale = Vector2(1.8, 1.8)
+	ground_shadow.top_level = true            # posée au sol, elle ne suit pas le saut
+	ground_shadow.z_index = -1
+	ground_shadow.visible = false
+	add_child(ground_shadow)
+
+## Cherche le sol sous les pieds (décor seulement, pas les ennemis) et y pose l'ombre.
+func _update_ground_shadow() -> void:
+	if ground_shadow == null:
+		_make_ground_shadow()
+	var from := global_position + Vector2(0.0, FEET_Y - 2.0)
+	var query := PhysicsRayQueryParameters2D.create(from, from + Vector2(0.0, SHADOW_FADE_DISTANCE + 2.0), collision_mask, [get_rid()])
+	query.collide_with_areas = false
+	var space := get_world_2d().direct_space_state
+	var hit := {}
+	for _i in 4:
+		hit = space.intersect_ray(query)
+		if hit.is_empty() or not (hit.collider is CharacterBody2D or hit.collider is RigidBody2D):
+			break
+		var skip: Array[RID] = query.exclude
+		skip.append(hit.rid)
+		query.exclude = skip
+		hit = {}
+	if hit.is_empty():
+		ground_shadow.visible = false
+		return
+	var height: float = hit.position.y - (global_position.y + FEET_Y)
+	var fade := clampf(1.0 - height / SHADOW_FADE_DISTANCE, 0.0, 1.0)
+	ground_shadow.visible = fade > 0.0
+	ground_shadow.global_position = Vector2(roundf(global_position.x), roundf(hit.position.y) - 2.0)   # posée sur la surface, pas dedans
+	ground_shadow.modulate = Color(1, 1, 1, SHADOW_ALPHA * fade * visual_root.modulate.a)
 
 func _handle_gravity(delta: float) -> void:
 	if not is_on_floor() and not is_dashing:
 		velocity.y += gravity * delta
 		# Écrasement « Météore » : bas en l'air = plongée.
-		if not meteor_diving and bool(power_manager.stomp_option().get("meteor", false)) and (Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)):
+		if not meteor_diving and spawn_lock <= 0.0 and bool(power_manager.stomp_option().get("meteor", false)) and (Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)):
 			meteor_diving = true
 		if meteor_diving:
 			velocity.y = maxf(velocity.y, 900.0)
 		# Impulsion « Nuage » : maintenir saut en tombant = planer.
-		elif power_manager.can_glide() and velocity.y > 90.0 and Input.is_action_pressed("jump"):
+		elif power_manager.can_glide() and spawn_lock <= 0.0 and velocity.y > 90.0 and Input.is_action_pressed("jump"):
 			velocity.y = 90.0
 	if is_on_floor():
 		jumps_left = _get_allowed_jump_count()
@@ -331,6 +450,9 @@ func _handle_move() -> void:
 		return             # sur une dalle qui bascule : la dalle impose la vitesse
 	if knockback_timer > 0.0:
 		velocity.x *= 0.95 # projeté : il glisse, sans contrôle
+		return
+	if guard.up:
+		velocity.x = 0.0   # sort de protection : il reste planté
 		return
 	var input_direction := _get_horizontal_input()
 	if input_direction != 0:
@@ -445,7 +567,7 @@ func _spawn_dash_trail(trail_color: Color) -> void:
 	tween.tween_callback(ghost.queue_free)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_O and not locked_actions.has("sandevistan"):
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_O and not locked_actions.has("sandevistan") and spawn_lock <= 0.0:
 		_activate_sandevistan()
 
 func _activate_sandevistan() -> void:
@@ -559,6 +681,9 @@ func _exit_tree() -> void:
 	if is_sandevistan_active():
 		_end_sandevistan()
 	SandevistanTime.clear_slow("player")
+	if dying:
+		_finish_death()                   # changement de scène pendant la mort : le ralenti ne reste pas
+	SandevistanTime.clear_slow("death")
 
 func _get_allowed_jump_count() -> int:
 	return max_jumps + power_manager.blue_extra_jump_count()
@@ -566,9 +691,10 @@ func _get_allowed_jump_count() -> int:
 func _handle_power_cast() -> void:
 	if Input.is_action_just_pressed("power_primary") and attack_timer <= 0.0 and not locked_actions.has("power_primary"):
 		attack_timer = attack_cooldown * _attack_cooldown_multiplier()
-		_play_attack_animation()
+		var aim := _get_aim_direction()
+		_play_attack_animation(_aim_faces_left(aim))
 		sfx_attack.play()
-		_fire_green_bolt()
+		_fire_green_bolt(aim)
 		if power_manager.has_riposte():
 			_riposte_projectiles()
 	if Input.is_action_just_pressed("power_secondary") and not locked_actions.has("power_secondary"):
@@ -733,20 +859,25 @@ func _update_interactions() -> void:
 		if area.has_method("interact"):
 			area.interact(self)
 
-func take_damage(amount: int, source_x: float) -> void:
-	if GameState.dev_infinite_health:
+func take_damage(amount: int, _source_x: float) -> void:
+	if GameState.dev_infinite_health or dying:
 		return
 	if invulnerability_timer > 0.0:
+		return
+	if guard != null and guard.try_block():
+		if has_meta("hurt_by"):
+			remove_meta("hurt_by")   # sa grenade : parée, rien à expliquer
 		return
 	current_health = maxi(min_health, current_health - amount)
 	damage_taken_count += 1
 	frenzy_stacks = 0
-	PixelFx.spawn(get_parent(), "blood", global_position + Vector2(0, -8))
+	if current_health > 0 or PixelFx.is_demonic(self):
+		PixelFx.spawn(get_parent(), "blood", global_position + Vector2(0, -8))   # coup mortel sans vitrail noir : la fumée, pas de sang
 	shake_camera(5.0, 0.2)
 	invulnerability_timer = invulnerability_time
-	var knockback_direction := -1.0 if source_x > global_position.x else 1.0
-	velocity.x = knockback_direction * hurt_knockback
-	velocity.y = jump_force * 0.4
+	# Mentchik n'est plus projeté par un coup : il accuse le choc sur place, ce sont les ennemis qui sont repoussés
+	# (_repel_after_hit). Les attaques qui projettent exprès (onde, rocher, boss) passent par apply_knockback.
+	velocity.x = 0.0
 	knockback_timer = HURT_STUN
 	hurt_stun = HURT_STUN
 	hurt_blink = invulnerability_time
@@ -754,6 +885,8 @@ func take_damage(amount: int, source_x: float) -> void:
 	_play_hurt_animation()
 	sfx_hurt.play()
 	hurt.emit()
+	if current_health > 0 or (power_manager.has_phoenix() and not phoenix_used):
+		_repel_after_hit(amount)
 	if current_health <= 0:
 		# Régénération « Phénix » : une résurrection sur place par niveau.
 		if power_manager.has_phoenix() and not phoenix_used:
@@ -765,15 +898,179 @@ func take_damage(amount: int, source_x: float) -> void:
 				flame.position.y -= PixelFx.size_of("flame").y * 0.5 - 20.0
 			shake_camera(7.0, 0.4)
 			return
+		_start_death()
+
+## Plus de vie : ses attaques disparaissent tout de suite, il éclate en sang au ralenti (1 s réelle),
+## puis `_respawn()` le fait réapparaître.
+func _start_death() -> void:
+	if dying:
+		return
+	dying = true
+	death_real_time = 0.0
+	death_game_time = 0.0
+	if is_sandevistan_active():
+		_end_sandevistan()
+	clear_attacks()
+	is_dashing = false
+	meteor_diving = false
+	velocity = Vector2.ZERO
+	_clear_hurt_tint()
+	visual_root.visible = false
+	if ground_shadow != null:
+		ground_shadow.visible = false
+	death_frames = DEATH_PATHS if PixelFx.is_demonic(self) else VANISH_PATHS
+	death_sprite = Sprite2D.new()
+	death_sprite.name = "DeathBurst"
+	death_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	death_sprite.scale = character_sprite.scale
+	death_sprite.flip_h = facing < 0.0
+	death_sprite.z_index = 5
+	var first := load(death_frames[0])
+	if first is Texture2D:
+		death_sprite.texture = first
+	get_parent().add_child(death_sprite)
+	death_sprite.global_position = character_sprite.global_position
+	death_fall_speed = 0.0
+	death_ground_y = _ground_below_y()
+	death_falling = not is_on_floor() and death_sprite.global_position.y + DEATH_FEET < death_ground_y - 1.0
+	_show_game_over()
+	shake_camera(6.0, 0.3)
+	SandevistanTime.set_slow("death", DEATH_SLOW)
+
+## Hauteur du sol (décor seulement, pas les ennemis) sous les pieds, ou INF au-dessus du vide.
+func _ground_below_y() -> float:
+	var from := global_position + Vector2(0.0, FEET_Y - 2.0)
+	var query := PhysicsRayQueryParameters2D.create(from, from + Vector2(0.0, 3000.0), collision_mask, [get_rid()])
+	query.collide_with_areas = false
+	var space := get_world_2d().direct_space_state
+	for _i in 6:
+		var hit := space.intersect_ray(query)
+		if hit.is_empty():
+			return INF
+		if not (hit.collider is CharacterBody2D or hit.collider is RigidBody2D):
+			return float(hit.position.y)
+		var skip: Array[RID] = query.exclude
+		skip.append(hit.rid)
+		query.exclude = skip
+	return INF
+
+## « GAME OVER » en gros en haut de l'écran, police du jeu, qui apparaît en fondu et en zoom.
+func _show_game_over() -> void:
+	game_over_layer = CanvasLayer.new()
+	game_over_layer.name = "GameOver"
+	game_over_layer.layer = 40
+	add_child(game_over_layer)
+	game_over_label = Label.new()
+	game_over_label.text = "GAME OVER"
+	game_over_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	game_over_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	game_over_label.add_theme_font_override("font", load("res://fonts/PressStart2P-Regular.ttf"))
+	game_over_label.add_theme_font_size_override("font_size", 64)
+	game_over_label.add_theme_color_override("font_color", Color(0.95, 0.18, 0.2))
+	game_over_label.add_theme_color_override("font_outline_color", Color(0.05, 0.02, 0.04))
+	game_over_label.add_theme_constant_override("outline_size", 14)
+	game_over_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
+	game_over_label.add_theme_constant_override("shadow_offset_x", 5)
+	game_over_label.add_theme_constant_override("shadow_offset_y", 5)
+	game_over_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	game_over_label.offset_top = 110.0
+	game_over_label.offset_bottom = 210.0
+	game_over_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	game_over_label.modulate.a = 0.0
+	game_over_layer.add_child(game_over_label)
+
+func _update_death(raw_delta: float) -> void:
+	death_real_time += SandevistanTime.real_delta(raw_delta)
+	death_game_time += raw_delta
+	if death_sprite != null and is_instance_valid(death_sprite):
+		var idx := mini(int(death_game_time * DEATH_FPS), death_frames.size() - 1)
+		if death_falling:
+			var real_dt := SandevistanTime.real_delta(raw_delta)
+			death_fall_speed += DEATH_FALL_GRAVITY * real_dt
+			death_sprite.global_position.y += death_fall_speed * real_dt
+			if death_sprite.global_position.y + DEATH_FEET >= death_ground_y:
+				death_sprite.global_position.y = death_ground_y - DEATH_FEET   # posé au sol : la suite peut se jouer
+				death_falling = false
+			else:
+				idx = mini(idx, int(DEATH_AIR_LAST["death" if death_frames == DEATH_PATHS else "vanish"]))
+		var tex := load(death_frames[idx])
+		if tex is Texture2D:
+			death_sprite.texture = tex
+	if game_over_label != null and is_instance_valid(game_over_label):
+		var k := clampf(death_real_time / GAME_OVER_POP, 0.0, 1.0)
+		var ease_k := 1.0 - pow(1.0 - k, 3.0)
+		game_over_label.pivot_offset = game_over_label.size * 0.5
+		game_over_label.scale = Vector2.ONE * lerpf(1.8, 1.0, ease_k)
+		game_over_label.modulate.a = k
+	_update_camera(SandevistanTime.real_delta(raw_delta))
+	if death_real_time >= DEATH_DURATION:
+		_finish_death()
 		_respawn()
 
+## Fin de l'animation de mort (ou sortie de scène pendant) : le temps revient à la normale.
+func _finish_death() -> void:
+	dying = false
+	SandevistanTime.clear_slow("death")
+	if death_sprite != null and is_instance_valid(death_sprite):
+		death_sprite.queue_free()
+	death_sprite = null
+	if game_over_layer != null and is_instance_valid(game_over_layer):
+		game_over_layer.queue_free()
+	game_over_layer = null
+	game_over_label = null
+	visual_root.visible = true
+
+## Un cœur perdu : les ennemis à moins de 2 m sont repoussés au-delà de 2 m. Le deuxième cœur perdu en moins de 5 s
+## déclenche une onde plus forte : tout ce qui est à moins de 3 m part au-delà de 7 m et reste immobile 0,5 s.
+## Les distances se comptent bord à bord ; les murs, le vide et les limites de l'arène arrêtent la poussée (Repel).
+## Rend le nombre d'ennemis repoussés.
+func _repel_after_hit(hearts: int) -> int:
+	var now := Time.get_ticks_msec() / 1000.0
+	for i in maxi(1, hearts):
+		heart_loss_times.append(now)
+	while not heart_loss_times.is_empty() and now - heart_loss_times[0] > REPEL_BURST_WINDOW:
+		heart_loss_times.pop_front()
+	var burst := heart_loss_times.size() >= 2
+	if burst:
+		heart_loss_times.clear()   # l'onde est partie : on recompte à partir de zéro
+	var reach := REPEL_BURST_REACH if burst else REPEL_NEAR
+	var push_to := REPEL_BURST_TO if burst else REPEL_NEAR
+	var freeze := REPEL_BURST_FREEZE if burst else 0.0
+	var pushed := 0
+	for enemy in get_tree().get_nodes_in_group("enemy"):
+		if not (enemy is CharacterBody2D) or not enemy.has_method("repel_from") or enemy.is_queued_for_deletion():
+			continue
+		if Repel.gap(self, enemy) >= reach:
+			continue
+		var from_pos: Vector2 = enemy.global_position
+		enemy.repel_from(self, push_to, freeze)
+		pushed += 1
+		PixelFx.spawn(get_parent(), "puff", from_pos)
+	if pushed > 0 or burst:
+		var wave := RepelWave.new()
+		wave.strong = burst
+		wave.radius = push_to + 24.0
+		get_parent().add_child(wave)
+		wave.global_position = global_position
+	if burst:
+		shake_camera(6.0, 0.25)
+	return pushed
+
 func _respawn() -> void:
+	if dying:
+		_finish_death()
 	GameState.register_death()
+	heart_loss_times.clear()
 	if is_sandevistan_active():
 		_end_sandevistan() # mort : le sandevistan s'arrête
 	_clear_hurt_tint()
 	clear_level_bonuses()                       # mort : les bonus du semi-boss sont perdus
-	GameState.reduce_sandevistan_cooldown(0.25) # mort : -25 % de la recharge totale
+	reset_cooldowns()                           # mort : toutes les recharges repartent de zéro
+	clear_attacks()                             # mort : plus rien de ce qu'il a lancé ne blesse
+	is_dashing = false
+	dash_timer = 0.0
+	used_air_jump = false                       # pas d'onde d'atterrissage héritée de la vie d'avant
+	_begin_spawn_lock()
 	current_health = _heart_cap()
 	meteor_diving = false
 	external_slow_timer = 0.0
@@ -785,6 +1082,46 @@ func _respawn() -> void:
 	snap_camera()
 	invulnerability_timer = invulnerability_time
 	respawned.emit()
+
+## Toutes les capacités redeviennent prêtes : tir (classique et vers le bas), épée, grenade, dash, blink,
+## piétinement, soin, bouclier, sort de protection et sandevistan (recharge gardée dans GameState).
+func reset_cooldowns() -> void:
+	attack_timer = 0.0
+	sword_timer = 0.0
+	grenade_timer = 0.0
+	dash_cooldown_timer = 0.0
+	dash_charges = int(power_manager.dash_option().get("charges", 1))
+	shadow_blink_cooldown_timer = 0.0
+	stomp_cooldown_timer = 0.0
+	heal_power_timer = 0.0
+	shield_timer = 0.0
+	lightning_timer = 0.0
+	if guard != null:
+		guard.reset_charges()
+	GameState.sandevistan_cooldown_left = 0.0
+
+## Apparition : 0,2 s sans rien pouvoir faire. Le sort de protection attend aussi que S soit relâché,
+## pour qu'un S tenu depuis la partie d'avant ne lève pas la bulle au bout des 0,2 s.
+func _begin_spawn_lock() -> void:
+	spawn_lock = SPAWN_LOCK_TIME
+	velocity.x = 0.0
+	if guard != null:
+		guard.wait_release = true
+
+## Mort : tout ce que le joueur a lancé disparaît tout de suite (tirs, ondes, épées, grenades qui roulent
+## ou qui attendent d'exploser, tirs ennemis renvoyés). Chaque attaque est coupée sur-le-champ : sortie de
+## ses groupes, signaux bloqués (plus de contact) et plus de traitement (plus de mèche ni de vol), puis libérée.
+func clear_attacks() -> void:
+	for attack in get_tree().get_nodes_in_group("player_attack"):
+		if not is_instance_valid(attack):
+			continue
+		for group in attack.get_groups():
+			attack.remove_from_group(group)
+		attack.set_block_signals(true)
+		attack.process_mode = Node.PROCESS_MODE_DISABLED
+		if attack is CanvasItem:
+			attack.visible = false
+		attack.queue_free()
 
 func _play_attack_animation(force_left: bool = facing < 0.0) -> void:
 	facing = -1.0 if force_left else 1.0
@@ -843,44 +1180,74 @@ func _parry_nearby_projectiles() -> void:
 
 func _handle_tools() -> void:
 	if Input.is_action_just_pressed("sword_throw") and sword_timer <= 0.0 and not locked_actions.has("sword_throw"):
-		var wave_dir := _get_group_attack_direction()
-		_play_attack_animation(wave_dir.x < 0.0)
+		var wave_dir := _get_aim_direction()
+		_play_attack_animation(_aim_faces_left(wave_dir))
 		_cast_wave_arc(wave_dir)
 		sword_timer = sword_cooldown * _attack_cooldown_multiplier()
 	if Input.is_action_just_pressed("grenade_throw") and grenade_timer <= 0.0 and not locked_actions.has("grenade_throw"):
-		_throw_grenade()
+		_throw_grenade(_get_aim_direction())
 		grenade_timer = grenade_cooldown * _attack_cooldown_multiplier()
 
-func _fire_green_bolt() -> void:
-	var forward := Vector2(facing, 0.0)
+## Tir [L] dans la direction visée (8 directions, voir _get_aim_direction). Sans visée : droit devant.
+## Le style de tir des vitraux (croix, gerbe, double, étoile, lance) tourne avec la visée.
+func _fire_green_bolt(aim_dir: Vector2 = Vector2.ZERO) -> void:
+	var forward := aim_dir.normalized() if aim_dir != Vector2.ZERO else Vector2(facing, 0.0)
+	var side := signf(forward.x) if forward.x != 0.0 else (facing if facing != 0.0 else 1.0)   # sens des gerbes
 	match power_manager.shot_pattern():
 		"cross":
 			_spawn_bolt(forward)
 			_spawn_bolt(-forward)
 		"fan3":
 			for deg in [-15.0, 0.0, 15.0]:
-				_spawn_bolt(forward.rotated(deg_to_rad(deg) * facing))
+				_spawn_bolt(forward.rotated(deg_to_rad(deg) * side))
 		"double":
-			_spawn_bolt(forward, -16.0)
-			_spawn_bolt(forward, -2.0)
+			_spawn_bolt(forward, -9.0, 1.0, false, 1.0, -7.0 * side)
+			_spawn_bolt(forward, -9.0, 1.0, false, 1.0, 7.0 * side)
 		"fan5":
 			for deg in [-30.0, -15.0, 0.0, 15.0, 30.0]:
-				_spawn_bolt(forward.rotated(deg_to_rad(deg) * facing))
+				_spawn_bolt(forward.rotated(deg_to_rad(deg) * side))
 		"star":
 			_spawn_bolt(forward)
 			_spawn_bolt(-forward)
-			_spawn_bolt(Vector2.UP)
+			_spawn_bolt(forward.rotated(-PI * 0.5 * side))   # tir horizontal : le 3e part vers le haut
 		"lance":
 			_spawn_bolt(forward, -8.0, 2.0, true, 1.3)
 		_:
 			_spawn_bolt(forward)
 	sfx_sword_throw.pitch_scale = 1.2
 	sfx_sword_throw.play()
+	shot_fired.emit(forward)
 
-func _spawn_bolt(dir: Vector2, y_offset: float = -8.0, damage_mult: float = 1.0, pierce: bool = false, speed_mult: float = 1.0) -> void:
+## Visée à 8 directions de [L], [M] et [K] : touches tenues (Z/Q/S/D, flèches, croix tactile).
+## Haut ou bas combiné à gauche ou droite donne une diagonale ; sans touche, droit devant (côté regardé).
+## Bas ne compte pas tant que le tir vers le bas est verrouillé (tutoriel). Au sol, S lève aussi le sort de
+## protection : bas + tir tire vers le bas (ou en diagonale basse) sans faire tomber la bulle.
+func _get_aim_direction() -> Vector2:
+	var left := Input.is_key_pressed(KEY_Q) or Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)
+	var right := Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)
+	var up := Input.is_key_pressed(KEY_Z) or Input.is_key_pressed(KEY_UP)
+	var down := not locked_actions.has("shot_down") and (Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN))
+	return aim_from_keys(left, right, up, down, facing)
+
+## Direction (normalisée) pour les touches tenues ; gauche + droite (ou haut + bas) s'annulent.
+static func aim_from_keys(left: bool, right: bool, up: bool, down: bool, facing_x: float) -> Vector2:
+	var x := int(right) - int(left)
+	var y := int(down) - int(up)
+	if x == 0 and y == 0:
+		return Vector2(-1.0 if facing_x < 0.0 else 1.0, 0.0)
+	return Vector2(x, y).normalized()
+
+## Le personnage se tourne vers la visée ; tir droit vers le haut ou le bas : il garde son côté.
+func _aim_faces_left(aim: Vector2) -> bool:
+	if absf(aim.x) > 0.01:
+		return aim.x < 0.0
+	return facing < 0.0
+
+## `lateral` : décalage perpendiculaire au tir (tir double).
+func _spawn_bolt(dir: Vector2, y_offset: float = -8.0, damage_mult: float = 1.0, pierce: bool = false, speed_mult: float = 1.0, lateral: float = 0.0) -> void:
 	var bolt := GREEN_BOLT_SCENE.instantiate()
 	var n := dir.normalized()
-	bolt.global_position = global_position + Vector2(26.0 * n.x, y_offset + 26.0 * n.y)
+	bolt.global_position = global_position + Vector2(26.0 * n.x, y_offset + 26.0 * n.y) + Vector2(-n.y, n.x) * lateral
 	bolt.direction = 1.0 if n.x >= 0.0 else -1.0
 	bolt.aim = n
 	bolt.pierce = pierce
@@ -910,36 +1277,23 @@ func _cast_wave_arc(aim_dir: Vector2) -> void:
 	sfx_sword_throw.pitch_scale = 0.9
 	sfx_sword_throw.play()
 
-func _get_group_attack_direction() -> Vector2:
-	var left := Input.is_key_pressed(KEY_Q) or Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)
-	var right := Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)
-	var up := Input.is_key_pressed(KEY_Z) or Input.is_key_pressed(KEY_UP)
-	if up and left and right:
-		return Vector2.UP
-	if up and left:
-		return Vector2(-1.0, -1.0).normalized()
-	if up and right:
-		return Vector2(1.0, -1.0).normalized()
-	if up:
-		return Vector2.UP
-	if left and not right:
-		return Vector2.LEFT
-	if right and not left:
-		return Vector2.RIGHT
-	return Vector2(facing, 0.0)
 
-func _throw_grenade() -> void:
+## Grenade [K] lancée dans la direction visée (8 directions) : elle tombe, roule et explose 2 s après.
+func _throw_grenade(aim_dir: Vector2 = Vector2.ZERO) -> void:
+	var aim := aim_dir.normalized() if aim_dir != Vector2.ZERO else Vector2(facing, 0.0)
 	var grenade := GRENADE_SCENE.instantiate()
-	grenade.global_position = global_position + Vector2(20.0 * facing, -6.0)
-	grenade.direction = facing
+	grenade.global_position = global_position + Vector2(20.0 * aim.x, -6.0 + 12.0 * aim.y)
+	grenade.direction = -1.0 if aim.x < 0.0 else 1.0
+	grenade.aim = aim
 	grenade.owner_player = self
 	grenade.self_damage = grenade_self_damage
 	grenade.damage = _attack_damage(grenade.damage)
 	get_parent().add_child(grenade)
 	if power_manager.fires_backward():
 		var grenade_back := GRENADE_SCENE.instantiate()
-		grenade_back.global_position = global_position + Vector2(-20.0 * facing, -6.0)
-		grenade_back.direction = -facing
+		grenade_back.global_position = global_position + Vector2(-20.0 * aim.x, -6.0 - 12.0 * aim.y)
+		grenade_back.direction = -grenade.direction
+		grenade_back.aim = -aim
 		grenade_back.owner_player = self
 		grenade_back.self_damage = grenade_self_damage
 		grenade_back.damage = grenade.damage
@@ -1009,6 +1363,7 @@ func _try_yellow_stomp() -> void:
 		var stomp_damage := int(stomp_opt.get("stomp_dmg", 1)) + (stomp_combo if combo else 0)
 		var hit_pos := enemy.global_position
 		var killed := false
+		body.set_meta("stomped", true)                 # le tutoriel des Vitraux vérifie qu'on a bien écrasé
 		for _i in range(maxi(1, stomp_damage)):
 			if not is_instance_valid(body) or body.is_queued_for_deletion():
 				break
@@ -1039,7 +1394,8 @@ func _stomp_fx(enemy: Node, hit_pos: Vector2) -> void:
 	var dust := PixelFx.spawn(get_parent(), "impact_small", ground, Color(0.92, 0.88, 0.8))
 	if dust != null:
 		dust.position.y -= PixelFx.size_of("impact_small").y * 0.5
-	for i in 2:
+	var stone: bool = is_instance_valid(enemy) and enemy.has_method("is_stone") and enemy.is_stone()   # gargouille : pas de sang
+	for i in (0 if stone else 2):
 		var blood := PixelFx.spawn(get_parent(), "blood", hit_pos + Vector2(-10.0 + 20.0 * i, -6.0), Color.WHITE, i == 1)
 		if blood != null:
 			blood.scale *= 1.5
@@ -1055,6 +1411,10 @@ func _stomp_fx(enemy: Node, hit_pos: Vector2) -> void:
 func _heal_fx(color: Color) -> void:
 	PixelFx.spawn(get_parent(), "heal", global_position + Vector2(0, -34), color)
 
+## Particules de marche (poussière de course) : jamais avec le vitrail noir équipé.
+func walk_particles_allowed() -> bool:
+	return not power_manager.has_power(POWER_IDS.BLACK_CORRUPTION)
+
 ## Effets permanents des gemmes équipées (volutes, poussière de course, nuages du planeur).
 func _update_gem_aura(delta: float) -> void:
 	aura_timer -= delta
@@ -1062,11 +1422,17 @@ func _update_gem_aura(delta: float) -> void:
 		return
 	aura_timer = 0.16
 	var feet := global_position + Vector2(0, 16)
-	if power_manager.black_heart_cap() > 0:        # Corruption : volutes sombres (rouges en frénésie)
+	var walking := is_on_floor() and absf(velocity.x) > 8.0
+	aura_tick += 1
+	# Corruption : volutes sombres (rouges en frénésie), seulement à l'arrêt et une fois sur deux : rien en marchant.
+	if power_manager.black_heart_cap() > 0 and not walking and aura_tick % 2 == 0:
 		var tint := Color(1.0, 0.3, 0.4) if frenzy_stacks > 0 else Color(0.62, 0.35, 0.85)
 		PixelFx.spawn(get_parent(), "wisp", global_position + Vector2(randf_range(-14.0, 14.0), randf_range(-6.0, 12.0)), tint)
-	if power_manager.green_speed_multiplier() > 1.0 and is_on_floor() and absf(velocity.x) > 200.0:
-		PixelFx.spawn(get_parent(), "puff", feet + Vector2(-facing * 10.0, -10.0), Color(0.7, 1.0, 0.7, 0.8))   # Accélération : poussière verte
+	# Accélération : petite poussière verte discrète, une fois sur trois ; aucune avec le vitrail noir.
+	if walk_particles_allowed() and power_manager.green_speed_multiplier() > 1.0 and walking and absf(velocity.x) > 200.0 and aura_tick % 3 == 0:
+		var dust := PixelFx.spawn(get_parent(), "puff", feet + Vector2(-facing * 10.0, -6.0), Color(0.75, 1.0, 0.75, 0.4))
+		if dust != null:
+			dust.scale *= 0.6
 	if power_manager.can_glide() and not is_on_floor() and velocity.y > 60.0 and Input.is_action_pressed("jump"):
 		PixelFx.spawn(get_parent(), "puff", feet + Vector2(0, -8.0), Color(1.0, 0.85, 0.95, 0.9))               # Nuage : il plane
 	if meteor_diving:

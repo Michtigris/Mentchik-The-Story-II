@@ -118,9 +118,8 @@ func _choose(index: int) -> void:
 	var gem := current_gem
 	current_gem = -1
 	GameState.choose_gem_option(gem, index)
-	# Équipe la gemme si c'est possible (place et coût).
-	if not GameState.is_power_equipped(gem):
-		GameState.equip_power(gem)
+	# Équipe la gemme si c'est possible (place et coût), sauf le vitrail noir.
+	GameState.auto_equip_power(gem)
 	_show_next()
 
 func _exit_tree() -> void:

@@ -8,6 +8,9 @@ const POWER_IDS = preload("res://scripts/powers/StainedGlassPower.gd").PowerId
 const MAX_GEM_LEVEL := 3
 const MAX_EQUIPPED := 3
 
+## Vitraux jamais équipés automatiquement (gain, butin, choix d'option) : le joueur les équipe lui-même.
+const MANUAL_EQUIP_ONLY := [POWER_IDS.BLACK_CORRUPTION]
+
 const ORDER := [
 	POWER_IDS.TIME,
 	POWER_IDS.BLUE_VISION,
@@ -144,10 +147,11 @@ const GEMS := {
 	POWER_IDS.BLACK_CORRUPTION: {
 		"name": "Corruption", "color": Color(0.45, 0.4, 0.55),
 		"levels": [
-			[{"name": "Corruption", "desc": "Dégâts x2, mais 1 cœur.", "cost": 1, "dmg": 2.0, "hearts": 1}],
+			# Le vitrail noir coûte 2 dès le stade 1 ; aucune option ne descend sous ce prix.
+			[{"name": "Corruption", "desc": "Dégâts x2, mais 1 cœur.", "cost": 2, "dmg": 2.0, "hearts": 1}],
 			[
 				{"name": "Abîme", "desc": "Dégâts x3, 1 cœur.", "cost": 3, "dmg": 3.0, "hearts": 1},
-				{"name": "Ombre", "desc": "Dégâts x1,5, 2 cœurs.", "cost": 1, "dmg": 1.5, "hearts": 2},
+				{"name": "Ombre", "desc": "Dégâts x1,5, 2 cœurs.", "cost": 2, "dmg": 1.5, "hearts": 2},
 			],
 			[
 				{"name": "Néant", "desc": "Dégâts x4, 1 cœur.", "cost": 4, "dmg": 4.0, "hearts": 1},
@@ -157,6 +161,9 @@ const GEMS := {
 		],
 	},
 }
+
+static func can_auto_equip(id: int) -> bool:
+	return not MANUAL_EQUIP_ONLY.has(id)
 
 static func gem_name(id: int) -> String:
 	return String(GEMS.get(id, {}).get("name", "?"))

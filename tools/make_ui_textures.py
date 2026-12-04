@@ -22,7 +22,7 @@ STATES = {
 }
 
 
-def plate(fill, light, shade, gold, gold_light):
+def plate(fill, light, shade, gold, gold_light, W=W, H=H, rivets=True):
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     cut = 3
@@ -38,7 +38,7 @@ def plate(fill, light, shade, gold, gold_light):
     d.line([(7, 3), (W - 8, 3)], fill=light + (255,))                 # biseau : reflet en haut, ombre en bas
     d.line([(7, H - 4), (W - 8, H - 4)], fill=shade + (255,))
     d.line([(cut + 2, 1), (W - cut - 3, 1)], fill=gold_light + (255,))   # l'or accroche la lumière en haut
-    for x in (5, W - 6):                                              # un clou d'or de chaque côté
+    for x in ((5, W - 6) if rivets else ()):                         # un clou d'or de chaque côté
         d.point((x, H // 2), fill=gold_light + (255,))
         d.point((x, H // 2 - 1), fill=gold + (255,))
         d.point((x, H // 2 + 1), fill=gold + (255,))
@@ -50,7 +50,8 @@ ICONS = {
     "level": (["..#......", "..##.....", "..####...", "..######.", "..####...", "..##.....", "..#......", "..#......", ".###....."], (255, 120, 90)),
     "time": (["..#####..", ".#.....#.", "#...#...#", "#...#...#", "#...###.#", "#.......#", "#.......#", ".#.....#.", "..#####.."], (150, 220, 255)),
     "deaths": ([".#######.", "#########", "#..###..#", "#..###..#", "####.####", ".#######.", "..#.#.#..", "..#.#.#..", "........."], (236, 236, 244)),
-    "score": (["....#....", "....#....", "...###...", "#########", ".#######.", "..#####..", "..#####..", ".###.###.", ".#.....#."], (255, 214, 80)),
+    # Le score : une pièce d'or gravée (pas une étoile : les étoiles disent la réussite du niveau).
+    "score": (["..#####..", ".#######.", "####.####", "###...###", "##.....##", "###...###", "####.####", ".#######.", "..#####.."], (255, 214, 80)),
 }
 
 
@@ -146,6 +147,20 @@ def end_icon(rows):
     return img
 
 
+# --- Le menu pause (Échap) : trois petits boutons carrés, Play, Menu, Reset (icônes blanches à teinter, 13 x 13).
+PAUSE_ICONS = {
+    "play": ["...........", "..#........", "..###......", "..#####....", "..######...", "..########.", "..######...", "..#####....", "..###......", "..#........", "..........."],
+    "menu": [".....#..##.", "....###.##.", "...#######.", "..########.", ".#########.", "###########", ".#########.", ".##..#..##.", ".##.###.##.", ".##.###.##.", ".#########."],
+}
+
+
+def pause_screen():
+    for name, rows in list(PAUSE_ICONS.items()) + [("reset", END_ICONS["replay"])]:   # Reset : la flèche de « Refaire »
+        end_icon(rows).save(OUT_DIR / f"pause_{name}.png")
+    for name, colors in STATES.items():                   # plaque carrée, sans les clous (trop près de l'icône)
+        plate(*colors, W=18, H=18, rivets=False).save(OUT_DIR / f"pause_button_{name}.png")
+
+
 def end_screen():
     frame().save(OUT_DIR / "fin_cadre.png")
     inset_box().save(OUT_DIR / "fin_case.png")
@@ -158,6 +173,7 @@ def end_screen():
 
 def main():
     end_screen()
+    pause_screen()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     for name, (rows, color) in ICONS.items():
         icon(rows, color).save(OUT_DIR / f"hud_{name}.png")
