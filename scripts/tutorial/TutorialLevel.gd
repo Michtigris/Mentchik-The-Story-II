@@ -316,7 +316,8 @@ func setup_for_player(target: Node2D) -> void:
 
 func _build_background() -> void:
 	var view := get_viewport_rect().size
-	var parallax := ParallaxBackground.new()
+	var parallax: ParallaxBackground = preload("res://scripts/fx/ZoomParallax.gd").new()
+	parallax.set("floor_top", FLOOR_TOP)
 	parallax.layer = -20
 	add_child(parallax)
 	var sky_layer := ParallaxLayer.new()
@@ -351,7 +352,7 @@ func _build_ground() -> void:
 	ground.add_child(collision)
 	add_child(ground)
 	var earth := ColorRect.new()
-	earth.color = Color(0.345, 0.243, 0.18)
+	earth.color = Color8(118, 84, 58)                   # la terre de l'herbe, sans bande sombre en bas
 	earth.position = Vector2(-800.0, FLOOR_TOP + 60.0)
 	earth.size = Vector2(LENGTH + 1600.0, 400.0)
 	earth.z_index = -11
@@ -476,6 +477,7 @@ func _build_hud() -> void:
 	add_child(hud)
 	var row := HBoxContainer.new()
 	row.position = Vector2(18, 16)
+	preload("res://scripts/ui/SafeMargin.gd").attach(row)       # hors de l'encoche du téléphone
 	row.add_theme_constant_override("separation", 6)
 	hud.add_child(row)
 	for i in 3:

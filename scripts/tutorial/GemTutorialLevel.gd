@@ -101,7 +101,8 @@ func setup_for_player(target: Node2D) -> void:
 # ------------------------------------------------------------------ décor
 func _build_background() -> void:
 	var view := get_viewport_rect().size
-	var parallax := ParallaxBackground.new()
+	var parallax: ParallaxBackground = preload("res://scripts/fx/ZoomParallax.gd").new()
+	parallax.set("floor_top", FLOOR_TOP)
 	parallax.layer = -20
 	add_child(parallax)
 	var sky_layer := ParallaxLayer.new()
@@ -158,7 +159,7 @@ func _build_background() -> void:
 func _build_ground() -> void:
 	_add_block(Vector2(LENGTH * 0.5, FLOOR_TOP + 40.0), Vector2(LENGTH + 1600.0, 80.0))
 	var earth := ColorRect.new()
-	earth.color = Color(0.17, 0.11, 0.13)
+	earth.color = Color8(73, 42, 32)                    # la terre de l'herbe (teintée), sans bande sombre en bas
 	earth.position = Vector2(-800.0, FLOOR_TOP + 60.0)
 	earth.size = Vector2(LENGTH + 1600.0, 400.0)
 	earth.z_index = -11
@@ -234,6 +235,7 @@ func _build_hud() -> void:
 	add_child(hud)
 	var column := VBoxContainer.new()
 	column.position = Vector2(18, 16)
+	preload("res://scripts/ui/SafeMargin.gd").attach(column)       # hors de l'encoche du téléphone
 	column.add_theme_constant_override("separation", 10)
 	hud.add_child(column)
 	var row := HBoxContainer.new()
@@ -296,8 +298,22 @@ func _refresh_slots() -> void:
 	if cost_label != null:
 		cost_label.text = " COUT %d/%d" % [GameState.equipped_cost(), GameState.cost_budget()]
 
-func _set_banner(text: String) -> void:
+func _set_banner(text: String, beside_menu := false) -> void:
 	banner.visible = text != ""
+	if beside_menu:
+		# Colonne à gauche du menu des Vitraux (640 px de large, centré).
+		var view := get_viewport().get_visible_rect().size
+		banner.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+		banner.offset_left = 0.0
+		banner.offset_top = 0.0
+		banner.offset_bottom = 0.0
+		banner.offset_right = maxf(200.0, (view.x - 640.0) * 0.5 - 12.0)
+	else:
+		banner.set_anchors_preset(Control.PRESET_TOP_WIDE)
+		banner.offset_left = 0.0
+		banner.offset_right = 0.0
+		banner.offset_top = 0.0
+		banner.offset_bottom = 84.0
 	if banner_text.text != text:
 		banner_text.text = text
 
@@ -408,10 +424,11 @@ func _gem_lesson(index: int, text: String) -> void:
 		var equipped := GameState.is_power_equipped(gem)
 		if equipped and not open:
 			break
+		# Menu ouvert : la consigne passe à gauche du panneau, pour ne pas cacher son titre.
 		if equipped:
-			_set_banner("Équipé !  [%s] pour fermer." % key)
+			_set_banner("Équipé !\n[%s]\npour fermer." % key, true)
 		elif open:
-			_set_banner("[%d] : équipe %s" % [slot, GemData.gem_name(gem)])
+			_set_banner("[%d] :\néquipe\n%s" % [slot, GemData.gem_name(gem)], true)
 		else:
 			_set_banner("[%s] : ouvre le menu des Vitraux" % key)
 		await get_tree().process_frame

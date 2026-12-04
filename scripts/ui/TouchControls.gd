@@ -17,6 +17,13 @@ const LABELS := {
 }
 
 static var touch_mode := false      # un doigt a touché l'écran : boutons affichés, libellés tactiles
+## Bords de l'écran à éviter (encoche, coins arrondis de l'iPhone), en pixels du jeu. Sur le web, le jeu
+## remplit tout l'écran (viewport-fit=cover) : boutons et HUD se tiennent à l'intérieur de ces marges.
+static var safe_left := 0.0
+static var safe_right := 0.0
+static var safe_top := 0.0
+static var safe_bottom := 0.0
+var safe_poll := 0.0
 
 const SIZE := 1.3                   # boutons tactiles : taille (1 = premier essai, jugé un peu petit)
 const ZOOM := 1.3                   # téléphone : la caméra s'approche (monde et personnage plus grands)
@@ -110,6 +117,11 @@ func _process(delta: float) -> void:
 	pad_root.queue_redraw()
 	_apply_zoom()
 	_fire_pending(delta)
+	if OS.has_feature("web"):
+		safe_poll -= delta
+		if safe_poll <= 0.0:
+			safe_poll = 1.0                    # l'iPhone donne ses marges un peu après la rotation
+			_read_web_safe_area()
 
 ## Les boutons dont parle le texte du tutoriel à l'écran : ils apparaissent avec le texte.
 func _explained_buttons() -> Dictionary:
@@ -228,25 +240,26 @@ func _layout() -> void:
 		"game", "explain":
 			pad_shown = true
 			pad_radius = 128.0 * SIZE
-			pad_center = Vector2(30.0 + pad_radius, vs.y - 30.0 - pad_radius)
-			var br := Vector2(vs.x, vs.y)      # coin bas droit : les actions s'y rangent
+			pad_center = Vector2(30.0 + safe_left + pad_radius, vs.y - 30.0 - safe_bottom - pad_radius)
+			var br := Vector2(vs.x - safe_right, vs.y - safe_bottom)   # coin bas droit : les actions s'y rangent
 			_place("jump", br - Vector2(146, 146), _usable("jump"), 84.0)
 			_place("attack", br - Vector2(377, 112), _usable("attack"), 70.0)
 			_place("wave", br - Vector2(340, 320), _usable("wave"), 58.0)
 			_place("dash", br - Vector2(127, 380), _usable("dash") and _player_power("can_dash_ability"), 58.0)
 			_place("grenade", br - Vector2(572, 91), _usable("grenade"), 52.0)
 			_place("heal", br - Vector2(533, 260), _usable("heal") and _player_power("has_power", 3), 44.0)
-			_place("time", br - Vector2(110, 545), _usable("time") and _player_power("time_option"), 44.0)
-			_place("menu", Vector2(vs.x - 70.0, 70.0), true, 40.0)
+			_place("time", br - Vector2(110, 518), _usable("time") and _player_power("time_option"), 44.0)
+			# Coin haut droit : PAUSE et VITRAUX, assez grands pour le doigt (les vitraux du HUD passent à gauche).
+			_place("menu", Vector2(vs.x - safe_right - 76.0, safe_top + 74.0), true, 50.0)
 			var in_tuto := get_tree().get_first_node_in_group("tutorial") != null
-			_place("gems", Vector2(vs.x - 190.0, 70.0), not in_tuto, 40.0)
+			_place("gems", Vector2(vs.x - safe_right - 220.0, safe_top + 74.0), not in_tuto, 50.0)
 			var level: Variant = get_tree().current_scene.get("current_level") if get_tree().current_scene != null else null
 			var prompt: Variant = (level as Node).get("restart_prompt") if level is Node and is_instance_valid(level) else null
 			_place("restart", Vector2(vs.x * 0.5, 160.0), prompt is Control and (prompt as Control).visible, 46.0)
 		"cinematic":
-			_place("skip", Vector2(vs.x - 130.0, vs.y - 110.0), true, 52.0)
+			_place("skip", Vector2(vs.x - safe_right - 130.0, vs.y - safe_bottom - 110.0), true, 52.0)
 		"gems":
-			_place("close", Vector2(vs.x - 80.0, 80.0), true, 44.0)
+			_place("close", Vector2(vs.x - safe_right - 90.0, safe_top + 90.0), true, 54.0)
 
 ## Bouton affiché : action déjà débloquée, ou citée par le texte du tutoriel à l'écran.
 func _usable(id: String) -> bool:
@@ -422,9 +435,9 @@ class PadView extends Control:
 		var fill := Color(1.0, 0.86, 0.45, 0.45) if b.held else Color(0.05, 0.06, 0.12, 0.34)
 		draw_circle(b.center, b.radius, fill)
 		draw_arc(b.center, b.radius, 0.0, TAU, 40, Color(1, 1, 1, 0.5), 3.0, true)
-		var fs := 20 if b.label.length() <= 4 else (16 if b.label.length() <= 6 else 13)
-		if b.radius < 60.0:
-			fs = mini(fs, 14)
+		var fs := 20 if b.label.length() <= 4 else (16 if b.label.length() <= 6 else 14)
+		# Le mot tient dans le rond (police à chasse fixe : une lettre = fs pixels de large).
+		fs = mini(fs, int(b.radius * 1.5 / maxf(1.0, float(b.label.length()))))
 		var ts := FONT.get_string_size(b.label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
 		var pos: Vector2 = b.center + Vector2(-ts.x * 0.5, fs * 0.5)
 		draw_string_outline(FONT, pos, b.label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.6))
@@ -451,12 +464,25 @@ func _setup_web() -> void:
 	_on_web_visibility([])
 	_on_web_resize([])
 
+## Marges sûres de la page (env(safe-area-inset-*), lues par tools/web_mobile.html), converties en pixels du jeu.
+func _read_web_safe_area() -> void:
+	var raw = JavaScriptBridge.eval("window.mentchikSafe ? window.mentchikSafe() : ''", true)
+	var parts := String(raw).split(",")
+	if parts.size() < 5 or float(parts[4]) <= 0.0:
+		return
+	var ratio := pad_root.get_viewport_rect().size.x / float(parts[4])
+	safe_left = float(parts[0]) * ratio
+	safe_top = float(parts[1]) * ratio
+	safe_right = float(parts[2]) * ratio
+	safe_bottom = float(parts[3]) * ratio
+
 func _on_web_visibility(_args: Array) -> void:
 	web_hidden = bool(JavaScriptBridge.eval("document.hidden", true))
 	_update_halt()
 
 func _on_web_resize(_args: Array) -> void:
 	web_portrait = bool(JavaScriptBridge.eval("document.documentElement.classList.contains('mentchik-touch') && window.innerHeight > window.innerWidth", true))
+	_read_web_safe_area()
 	_update_halt()
 
 ## Page cachée, ou téléphone tenu droit (l'écran « tourne ton téléphone » couvre le jeu) : pause et silence.

@@ -341,6 +341,7 @@ func _process(delta: float) -> void:
 	if camera_ref != null and camera_ref.zoom.y <= 1.01:   # rapprochée (téléphone) : le joueur la fait suivre
 		camera_ref.global_position.y = locked_camera_y
 	_update_bg_parallax()
+	_place_owned_panel()
 
 	if intro_timer > 0.0:
 		intro_timer -= delta
@@ -1716,6 +1717,43 @@ func _update_owned_vitraux() -> void:
 		gem_status_labels[pid] = label
 	# Les vitraux possédés mais non équipés n'apparaissent pas ici : ce coin montre seulement ce qui est équipé.
 	_refresh_gem_status()
+
+## Téléphone : les boutons ronds VITRAUX et PAUSE occupent le coin haut droit. Les vitraux équipés
+## passent alors à gauche, sous les cœurs (sur PC, ils restent en haut à droite).
+## Sur le web, le HUD s'écarte aussi de l'encoche et des coins arrondis (TouchControls.safe_*).
+var owned_panel_touch := false
+var hud_layout_key := Vector3.ZERO           # (tactile, marge gauche, marge haute) déjà appliqués
+func _place_owned_panel() -> void:
+	if not has_node("UILayer/OwnedPanel"):
+		return
+	var safe_left: float = TouchControlsScript.safe_left
+	var safe_top: float = TouchControlsScript.safe_top
+	var key := Vector3(1.0 if TouchControlsScript.touch_mode else 0.0, safe_left, safe_top)
+	if key == hud_layout_key:
+		return
+	hud_layout_key = key
+	owned_panel_touch = TouchControlsScript.touch_mode
+	hud_panel.offset_left = 12.0 + safe_left
+	hud_panel.offset_right = 380.0 + safe_left
+	hud_panel.offset_top = 8.0 + safe_top
+	hud_panel.offset_bottom = 92.0 + safe_top
+	var panel: Control = $UILayer/OwnedPanel
+	if owned_panel_touch:
+		panel.anchor_left = 0.0
+		panel.anchor_right = 0.0
+		panel.offset_left = 12.0 + safe_left
+		panel.offset_right = 410.0 + safe_left
+		panel.offset_top = 92.0 + safe_top
+		panel.offset_bottom = 150.0 + safe_top
+	else:
+		panel.anchor_left = 1.0
+		panel.anchor_right = 1.0
+		panel.offset_left = -310.0
+		panel.offset_right = -12.0
+		panel.offset_top = 12.0
+		panel.offset_bottom = 110.0
+	if owned_shard_container != null:
+		owned_shard_container.alignment = FlowContainer.ALIGNMENT_BEGIN if owned_panel_touch else FlowContainer.ALIGNMENT_END
 
 func _refresh_gem_status() -> void:
 	for pid in gem_status_labels:

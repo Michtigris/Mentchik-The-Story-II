@@ -38,6 +38,9 @@ Copy-Item (Join-Path $Root "img\icon_180.png") (Join-Path $WebDir "index.apple-t
 $htmlPath = Join-Path $WebDir "index.html"
 $html = Get-Content $htmlPath -Raw
 $html = $html.Replace("href='index.apple-touch-icon.png'", "href='index.apple-touch-icon.png?v=4'")
+# iPhone en paysage : le jeu remplit tout l'ecran, encoche comprise (sinon deux bandes noires sur les cotes).
+# Le jeu lit les marges de l'encoche (tools/web_mobile.html) et y tient ses boutons et son HUD.
+$html = $html.Replace('content="width=device-width, user-scalable=no"', 'content="width=device-width, user-scalable=no, viewport-fit=cover"')
 $html = $html -replace "<title>[^<]*</title>", "<title>Mentchik The Story II</title>"
 if ($html -notmatch "coi-serviceworker") {
 	$html = $html -replace "<title>Mentchik The Story II</title>", "<title>Mentchik The Story II</title>`n`t`t<script src=`"coi-serviceworker.min.js`"></script>"

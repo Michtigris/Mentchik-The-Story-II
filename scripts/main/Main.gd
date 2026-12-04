@@ -8,6 +8,7 @@ const AudioSynth = preload("res://scripts/audio/AudioSynth.gd")
 const PauseMenu = preload("res://scripts/ui/PauseMenu.gd")
 const SandevistanTime = preload("res://scripts/core/SandevistanTime.gd")
 const Updater = preload("res://scripts/core/Updater.gd")
+const TouchControlsScript = preload("res://scripts/ui/TouchControls.gd")
 const MENU_BACKGROUND_TEXTURE = preload("res://img/menu principal.png")
 
 @onready var menu_ui_layer: CanvasLayer = $MenuUILayer
@@ -721,7 +722,7 @@ func _apply_theme() -> void:
 	menu_title_font = UIThemeBuilder.make_menu_title_font()
 	var menu_panel: Panel = $MenuUILayer/MenuUIRoot/MenuPanel
 	var menu_box := StyleBoxFlat.new()
-	menu_box.bg_color = Color(0.03, 0.05, 0.12, 0.56)
+	menu_box.bg_color = Color(0, 0, 0, 0)                 # pas de pavé sombre : chaque bouton a sa plaque, le fond reste entier
 	menu_box.corner_radius_top_left = 18
 	menu_box.corner_radius_top_right = 18
 	menu_box.corner_radius_bottom_left = 18
@@ -734,8 +735,7 @@ func _apply_theme() -> void:
 	menu_box.content_margin_top = 22
 	menu_box.content_margin_right = 22
 	menu_box.content_margin_bottom = 22
-	menu_box.shadow_color = Color(0.0, 0.0, 0.0, 0.22)
-	menu_box.shadow_size = 12
+	menu_box.shadow_size = 0
 	menu_panel.add_theme_stylebox_override("panel", menu_box)
 	menu_panel.theme = ui_theme
 	$EquipmentUI.apply_theme(ui_theme)
@@ -781,8 +781,13 @@ func _build_main_menu_buttons() -> void:
 	for child in vbox.get_children():
 		child.queue_free()
 	menu_buttons.clear()
-	vbox.add_theme_constant_override("separation", 12)
+	vbox.add_theme_constant_override("separation", 16 if TouchControlsScript.touch_mode else 12)
 	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	if TouchControlsScript.touch_mode:
+		# Téléphone : la colonne reste dans la moitié gauche, loin du logo, quelle que soit la largeur de l'écran.
+		menu_panel_ref.anchor_right = 0.5
+		menu_panel_ref.offset_right = 0.0
+		menu_panel_ref.offset_top = 0.0
 	menu_panel_ref.self_modulate.a = 0.8
 
 	var button_new_game := Button.new()
@@ -814,7 +819,7 @@ func _build_main_menu_buttons() -> void:
 	menu_buttons.append(continue_button_ref)
 	continue_stats_label = Label.new()
 	continue_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	continue_stats_label.add_theme_font_size_override("font_size", 14)
+	continue_stats_label.add_theme_font_size_override("font_size", 17 if TouchControlsScript.touch_mode else 14)
 	continue_stats_label.add_theme_color_override("font_color", Color(0.62, 0.7, 0.9, 0.9))
 	continue_stats_label.custom_minimum_size = Vector2(0, 22)
 	vbox.add_child(continue_stats_label)
@@ -914,7 +919,7 @@ func _build_main_menu_buttons() -> void:
 		var answer := Button.new()
 		answer.text = data[0]
 		_style_menu_button(answer)
-		answer.custom_minimum_size = Vector2(230, 50)      # apres le style, qui impose la largeur des boutons du menu
+		answer.custom_minimum_size = Vector2(260, 68) if TouchControlsScript.touch_mode else Vector2(230, 50)      # apres le style, qui impose la largeur des boutons du menu
 		if data[1]:
 			answer.pressed.connect(func() -> void:
 				_play_ui_click(0.92)
@@ -1216,7 +1221,8 @@ func _style_menu_button(btn: Button) -> void:
 	btn.focus_mode = Control.FOCUS_ALL
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	btn.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	btn.custom_minimum_size = Vector2(400, 54)
+	var touch := TouchControlsScript.touch_mode                 # téléphone : boutons plus grands, pour le doigt
+	btn.custom_minimum_size = Vector2(500, 74) if touch else Vector2(400, 54)
 	btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	btn.add_theme_stylebox_override("normal", _menu_button_box("normal"))
 	btn.add_theme_stylebox_override("hover", _menu_button_box("hover"))
@@ -1225,7 +1231,7 @@ func _style_menu_button(btn: Button) -> void:
 	btn.add_theme_stylebox_override("focus", _menu_button_box("hover"))   # sélection au clavier = même plaque dorée
 	if menu_title_font != null:
 		btn.add_theme_font_override("font", menu_title_font)
-	btn.add_theme_font_size_override("font_size", 15)
+	btn.add_theme_font_size_override("font_size", 20 if touch else 15)
 	btn.add_theme_constant_override("outline_size", 6)
 	btn.add_theme_color_override("font_outline_color", Color(0.02, 0.02, 0.07, 1.0))
 	btn.add_theme_color_override("font_color", Color(0.93, 0.88, 0.72, 1.0))
@@ -1246,11 +1252,12 @@ func _style_menu_button(btn: Button) -> void:
 		gem.anchor_right = side
 		gem.anchor_top = 0.5
 		gem.anchor_bottom = 0.5
-		gem.offset_left = 22.0 if side == 0.0 else -46.0
-		gem.offset_right = gem.offset_left + 24.0
-		gem.offset_top = -13.0
-		gem.offset_bottom = 11.0
-		gem.pivot_offset = Vector2(12, 12)
+		var gem_size := 32.0 if touch else 24.0
+		gem.offset_left = 22.0 if side == 0.0 else -22.0 - gem_size
+		gem.offset_right = gem.offset_left + gem_size
+		gem.offset_top = -gem_size * 0.54
+		gem.offset_bottom = gem_size * 0.46
+		gem.pivot_offset = Vector2(gem_size, gem_size) * 0.5
 		btn.add_child(gem)
 		gems.append(gem)
 	btn.set_meta("gems", gems)
