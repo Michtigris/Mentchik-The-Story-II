@@ -1,6 +1,9 @@
 """Icône de l'application : Mentchik devant la rosace, en pixel art (dessin 64 x 64 agrandi x8).
 
-  img/icon.png (512), img/icon_180.png, img/icon_144.png, img/icon.ico (16 à 256)
+  img/icon.png (512), img/icon.ico (16 à 256) : coins transparents, pour Windows et le jeu.
+  img/icon_180.png, img/icon_144.png : version « écran d'accueil » (web, iPhone) sans transparence,
+  cadre arrondi comme les apps iOS (rayon ~22 %) et coins remplis de pierre : iOS découpe lui-même
+  l'icône et remplit le transparent en noir, ce qui la faisait paraître carrée.
 Usage : python tools/make_icon.py   (après tools/make_intro_sprites.py, qui fait la rosace)
 """
 from pathlib import Path
@@ -15,8 +18,9 @@ STONE_LIGHT = (176, 166, 150, 255)
 STONE_DARK = (62, 56, 60, 255)
 
 
-def build() -> Image.Image:
+def build(phone: bool = False) -> Image.Image:
     s = 64
+    r = 14 if phone else 10                                            # 14/64 ≈ 22 % : arrondi des apps iOS
     img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     # Fond : nuit violette, dans un cadre de pierre aux coins arrondis.
@@ -24,13 +28,21 @@ def build() -> Image.Image:
         t = y / (s - 1)
         d.line([(0, y), (s - 1, y)], fill=tuple(int(a + (b - a) * t) for a, b in zip(NIGHT_TOP, NIGHT_LOW)))
     mask = Image.new("L", (s, s), 0)
-    ImageDraw.Draw(mask).rounded_rectangle([0, 0, s - 1, s - 1], radius=10, fill=255)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, s - 1, s - 1], radius=r, fill=255)
     img.putalpha(mask)
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle([0, 0, s - 1, s - 1], radius=10, outline=OUT)
-    d.rounded_rectangle([1, 1, s - 2, s - 2], radius=9, outline=STONE_LIGHT)
-    d.rounded_rectangle([2, 2, s - 3, s - 3], radius=8, outline=STONE)
-    d.rounded_rectangle([3, 3, s - 4, s - 4], radius=7, outline=STONE_DARK)
+    if phone:
+        # Pas de liseré noir ni de coins vides : la pierre va jusqu'au bord, iOS fait la découpe.
+        frame = Image.new("RGBA", (s, s), STONE_LIGHT)
+        frame.alpha_composite(img)
+        img = frame
+        d = ImageDraw.Draw(img)
+        d.rounded_rectangle([0, 0, s - 1, s - 1], radius=r, outline=STONE_LIGHT)
+    else:
+        d.rounded_rectangle([0, 0, s - 1, s - 1], radius=r, outline=OUT)
+    d.rounded_rectangle([1, 1, s - 2, s - 2], radius=r - 1, outline=STONE_LIGHT)
+    d.rounded_rectangle([2, 2, s - 3, s - 3], radius=r - 2, outline=STONE)
+    d.rounded_rectangle([3, 3, s - 4, s - 4], radius=r - 3, outline=STONE_DARK)
     # Rosace : halo de lumière puis le vitrail.
     rose = Image.open(ROOT / "img" / "intro" / "rosace.png").convert("RGBA").resize((46, 46), Image.NEAREST)
     cx, cy = 32, 26
@@ -52,7 +64,8 @@ def build() -> Image.Image:
         shadow.alpha_composite(sil, (hx + ox, hy + oy))
     img.alpha_composite(shadow)
     img.alpha_composite(hero, (hx, hy))
-    img.putalpha(Image.composite(img.getchannel("A"), Image.new("L", (s, s), 0), mask))
+    if not phone:
+        img.putalpha(Image.composite(img.getchannel("A"), Image.new("L", (s, s), 0), mask))
     return img
 
 
@@ -60,7 +73,8 @@ if __name__ == "__main__":
     small = build()
     big = small.resize((512, 512), Image.NEAREST)
     big.save(ROOT / "img" / "icon.png")
-    big.resize((180, 180), Image.LANCZOS).save(ROOT / "img" / "icon_180.png")
-    big.resize((144, 144), Image.LANCZOS).save(ROOT / "img" / "icon_144.png")
+    phone = build(phone=True).resize((512, 512), Image.NEAREST).convert("RGB")
+    phone.resize((180, 180), Image.LANCZOS).save(ROOT / "img" / "icon_180.png")
+    phone.resize((144, 144), Image.LANCZOS).save(ROOT / "img" / "icon_144.png")
     big.resize((256, 256), Image.NEAREST).save(ROOT / "img" / "icon.ico", sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
     print("OK icone")

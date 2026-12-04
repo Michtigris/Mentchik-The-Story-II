@@ -43,7 +43,7 @@ if ($html -notmatch "coi-serviceworker") {
 $iconBlock = @"
 <link rel="icon" href="favicon.ico?v=3" sizes="any" />
 		<link rel="icon" type="image/png" href="index.icon.png?v=3" />
-		<link rel="apple-touch-icon" href="index.apple-touch-icon.png?v=3" />
+		<link rel="apple-touch-icon" href="index.apple-touch-icon.png?v=4" />
 "@
 if ($html -notmatch 'favicon\.ico\?v=') {
 	$html = $html -replace "<head>", "<head>`n`t`t$iconBlock"
@@ -64,7 +64,7 @@ $html = $html -replace '<html lang="en">', '<html lang="fr" translate="no" class
   "background_color": "#000000",
   "theme_color": "#000000",
   "icons": [
-    { "src": "index.apple-touch-icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "index.apple-touch-icon.png?v=4", "sizes": "180x180", "type": "image/png" },
     { "src": "index.icon.png", "sizes": "512x512", "type": "image/png" }
   ]
 }
