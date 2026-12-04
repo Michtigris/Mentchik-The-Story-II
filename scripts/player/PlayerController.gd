@@ -143,14 +143,8 @@ var death_sprite: Sprite2D
 var death_frames: Array = []      # DEATH_PATHS (vitrail noir) ou VANISH_PATHS
 var game_over_layer: CanvasLayer
 var game_over_label: Label
-# Mort en l'air : l'animation tombe jusqu'au sol (ou hors de l'écran au-dessus du vide) ; tant qu'elle tombe,
-# elle s'arrête avant les images posées au sol (flaque, vêtements), qui flotteraient sinon.
-const DEATH_FALL_GRAVITY := 1500.0    # px/s², en temps réel : la chute reste vive malgré le ralenti
-const DEATH_FEET := 28.0              # du centre de l'image (64 x 64, x1,8) à la ligne du sol dessinée
-const DEATH_AIR_LAST := {"death": 3, "vanish": 4}   # dernière image jouable en l'air (sang qui jaillit, nuage)
-var death_falling := false
-var death_fall_speed := 0.0
-var death_ground_y := INF             # INF : pas de sol dessous (le vide)
+# Mort : le temps se fige pour lui. Le corps reste exactement où il était (au sol comme en l'air),
+# plus de gravité ni de vitesse, et toute l'animation se joue sur place.
 const BLINK_DISTANCE := 150.0
 
 # Caméra : suit le joueur avec une vitesse max (elle prend du retard en dash / sandevistan).
@@ -930,29 +924,9 @@ func _start_death() -> void:
 		death_sprite.texture = first
 	get_parent().add_child(death_sprite)
 	death_sprite.global_position = character_sprite.global_position
-	death_fall_speed = 0.0
-	death_ground_y = _ground_below_y()
-	death_falling = not is_on_floor() and death_sprite.global_position.y + DEATH_FEET < death_ground_y - 1.0
 	_show_game_over()
 	shake_camera(6.0, 0.3)
 	SandevistanTime.set_slow("death", DEATH_SLOW)
-
-## Hauteur du sol (décor seulement, pas les ennemis) sous les pieds, ou INF au-dessus du vide.
-func _ground_below_y() -> float:
-	var from := global_position + Vector2(0.0, FEET_Y - 2.0)
-	var query := PhysicsRayQueryParameters2D.create(from, from + Vector2(0.0, 3000.0), collision_mask, [get_rid()])
-	query.collide_with_areas = false
-	var space := get_world_2d().direct_space_state
-	for _i in 6:
-		var hit := space.intersect_ray(query)
-		if hit.is_empty():
-			return INF
-		if not (hit.collider is CharacterBody2D or hit.collider is RigidBody2D):
-			return float(hit.position.y)
-		var skip: Array[RID] = query.exclude
-		skip.append(hit.rid)
-		query.exclude = skip
-	return INF
 
 ## « GAME OVER » en gros en haut de l'écran, police du jeu, qui apparaît en fondu et en zoom.
 func _show_game_over() -> void:
@@ -982,17 +956,9 @@ func _show_game_over() -> void:
 func _update_death(raw_delta: float) -> void:
 	death_real_time += SandevistanTime.real_delta(raw_delta)
 	death_game_time += raw_delta
+	velocity = Vector2.ZERO               # figé : pas de move_and_slide ici, rien ne le pousse ni ne le fait tomber
 	if death_sprite != null and is_instance_valid(death_sprite):
 		var idx := mini(int(death_game_time * DEATH_FPS), death_frames.size() - 1)
-		if death_falling:
-			var real_dt := SandevistanTime.real_delta(raw_delta)
-			death_fall_speed += DEATH_FALL_GRAVITY * real_dt
-			death_sprite.global_position.y += death_fall_speed * real_dt
-			if death_sprite.global_position.y + DEATH_FEET >= death_ground_y:
-				death_sprite.global_position.y = death_ground_y - DEATH_FEET   # posé au sol : la suite peut se jouer
-				death_falling = false
-			else:
-				idx = mini(idx, int(DEATH_AIR_LAST["death" if death_frames == DEATH_PATHS else "vanish"]))
 		var tex := load(death_frames[idx])
 		if tex is Texture2D:
 			death_sprite.texture = tex

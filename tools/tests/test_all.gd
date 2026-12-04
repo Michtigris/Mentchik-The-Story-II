@@ -2101,7 +2101,7 @@ func test_death_animation() -> void:
 	GameState.gem_levels[ids.BLACK_CORRUPTION] = maxi(1, GameState.gem_level(ids.BLACK_CORRUPTION))
 	p.power_manager._refresh_active_powers()
 	await _check_death_run(p, p.DEATH_PATHS, "vitrail noir : eclate en sang", false)
-	# Mort en l'air : tout retombe au sol, rien ne reste posé dans le vide en attendant.
+	# Mort en l'air : le temps se fige, le corps et l'animation restent où il était.
 	for black in [false, true]:
 		await _check_air_death(p, black)
 	GameState.equipped_powers = saved_equipped
@@ -2120,8 +2120,8 @@ func test_death_animation() -> void:
 	p.current_health = 3
 	GameState.dev_infinite_health = infinite
 
-## Mort à 150 px au-dessus du sol : l'animation tombe ; tant qu'elle tombe, pas de flaque ni de vêtements
-## (dernières images) ; elle finit posée sur le sol.
+## Mort à 150 px au-dessus du sol : le temps se fige pour lui, le corps et l'animation restent sur place
+## (ni gravité ni vitesse), et toute l'animation se joue en l'air jusqu'à la dernière image.
 func _check_air_death(p: Node, black: bool) -> void:
 	var ids = GameState.POWER_IDS
 	GameState.equipped_powers.clear()
@@ -2133,27 +2133,30 @@ func _check_air_death(p: Node, black: bool) -> void:
 		if p.is_on_floor():
 			break
 		await frames(1)
-	var floor_feet: float = p.global_position.y + p.FEET_Y
 	p.global_position.y -= 150.0
-	p.velocity = Vector2.ZERO
+	p.velocity = Vector2(120.0, 300.0)          # il bougeait (chute, course) au moment du coup
 	await frames(1)
 	p.current_health = 3
 	p.invulnerability_timer = 0.0
 	p.take_damage(p.current_health, p.global_position.x + 30.0)
-	check(p.dying and p.death_falling and absf(p.death_ground_y - floor_feet) < 4.0, "%s : l'animation tombe vers le sol" % what)
-	var last_two := [load(p.death_frames[-1]), load(p.death_frames[-2])]
-	var ground_frame_in_air := false
-	var landed_y := -1.0
+	check(p.dying and not p.is_on_floor(), "%s : il meurt en l'air" % what)
+	var body_at: Vector2 = p.global_position
+	var sprite_at: Vector2 = p.death_sprite.global_position
+	var last_frame = load(p.death_frames[-1])
+	var body_moved := 0.0
+	var sprite_moved := 0.0
+	var last_seen := false
 	while p.dying:
+		body_moved = maxf(body_moved, p.global_position.distance_to(body_at))
 		var s: Sprite2D = p.death_sprite
 		if s != null and is_instance_valid(s):
-			if p.death_falling and last_two.has(s.texture):
-				ground_frame_in_air = true
-			if not p.death_falling:
-				landed_y = s.global_position.y + p.DEATH_FEET
+			sprite_moved = maxf(sprite_moved, s.global_position.distance_to(sprite_at))
+			if s.texture == last_frame:
+				last_seen = true
 		await frames(1)
-	check(not ground_frame_in_air, "%s : ni flaque ni vetements tant que ca tombe" % what)
-	check(absf(landed_y - floor_feet) < 4.0, "%s : tout retombe sur le sol (%.0f / %.0f)" % [what, landed_y, floor_feet])
+	check(body_moved < 0.5, "%s : le corps ne bouge pas pendant l'animation (%.1f px)" % [what, body_moved])
+	check(sprite_moved < 0.5, "%s : l'animation reste sur place (%.1f px)" % [what, sprite_moved])
+	check(last_seen, "%s : toute l'animation se joue en l'air" % what)
 	check(is_equal_approx(Engine.time_scale, 1.0), "%s : le temps revient a 1" % what)
 	await wait(0.3)
 
