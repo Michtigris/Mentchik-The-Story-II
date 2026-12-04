@@ -7,6 +7,7 @@ const UIThemeBuilder = preload("res://scripts/ui/UITheme.gd")
 const AudioSynth = preload("res://scripts/audio/AudioSynth.gd")
 const PauseMenu = preload("res://scripts/ui/PauseMenu.gd")
 const SandevistanTime = preload("res://scripts/core/SandevistanTime.gd")
+const Updater = preload("res://scripts/core/Updater.gd")
 const MENU_BACKGROUND_TEXTURE = preload("res://img/menu principal.png")
 
 @onready var menu_ui_layer: CanvasLayer = $MenuUILayer
@@ -66,6 +67,7 @@ func _ready() -> void:
 	_refresh_hub_text()
 	call_deferred("_release_menu_focus")
 	call_deferred("_offer_tutorial")
+	call_deferred("_check_for_update")
 
 
 ## Deux bus : la musique d'un côté, tous les autres sons (où qu'ils soient créés dans le jeu) de l'autre.
@@ -160,6 +162,9 @@ func _process(delta: float) -> void:
 		sky_glow.modulate.a = 0.24 + 0.28 * absf(sin(menu_anim_time * 0.9))
 	if menu_ui_layer.visible and menu_panel_ref != null:
 		_animate_menu_buttons()
+	if pending_update.size() == 2 and _can_show_update_prompt():
+		_show_update_prompt(pending_update[0], pending_update[1])
+		pending_update.clear()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("toggle_fullscreen"):
@@ -294,39 +299,11 @@ func _show_tutorial_prompt(on_no: Callable = Callable(), question: String = "Fai
 	tutorial_prompt = CanvasLayer.new()
 	tutorial_prompt.layer = 70
 	add_child(tutorial_prompt)
-	var dim := ColorRect.new()
-	dim.color = Color(0.02, 0.02, 0.06, 0.8)
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	tutorial_prompt.add_child(dim)
-	var box := VBoxContainer.new()
-	box.set_anchors_preset(Control.PRESET_FULL_RECT)
-	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_theme_constant_override("separation", 34)
-	dim.add_child(box)
-	var title := Label.new()
-	title.text = question
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	if menu_title_font != null:
-		title.add_theme_font_override("font", menu_title_font)
-	title.add_theme_font_size_override("font_size", 24)
-	title.add_theme_color_override("font_color", Color(1.0, 0.92, 0.62))
-	title.add_theme_constant_override("outline_size", 8)
-	title.add_theme_color_override("font_outline_color", Color(0.02, 0.02, 0.07))
-	box.add_child(title)
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 26)
-	box.add_child(row)
-	var yes := Button.new()
-	yes.text = "Oui"
-	var no := Button.new()
-	no.text = "Non"
-	for btn in [yes, no]:
-		_style_menu_button(btn)
-		btn.custom_minimum_size = Vector2(220, 54)
-		row.add_child(btn)
-	yes.focus_neighbor_right = yes.get_path_to(no)
-	no.focus_neighbor_left = no.get_path_to(yes)
+	var box := _prompt_box(tutorial_prompt)
+	box.add_child(_prompt_label(question, 24))
+	var buttons := _prompt_buttons(box, "Oui", "Non")
+	var yes: Button = buttons[0]
+	var no: Button = buttons[1]
 	yes.pressed.connect(func() -> void:
 		_close_tutorial_prompt()
 		if on_yes.is_valid():
@@ -339,12 +316,159 @@ func _show_tutorial_prompt(on_no: Callable = Callable(), question: String = "Fai
 			on_no.call())
 	yes.grab_focus()
 
+## Fenêtre de question commune (tutoriel, mise à jour) : fond sombre, contenu centré en colonne.
+func _prompt_box(layer: CanvasLayer) -> VBoxContainer:
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.02, 0.06, 0.8)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(dim)
+	var box := VBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 34)
+	dim.add_child(box)
+	return box
+
+func _prompt_label(text: String, font_size: int, color: Color = Color(1.0, 0.92, 0.62)) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if menu_title_font != null:
+		label.add_theme_font_override("font", menu_title_font)
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	label.add_theme_constant_override("outline_size", 8)
+	label.add_theme_color_override("font_outline_color", Color(0.02, 0.02, 0.07))
+	return label
+
+## Deux boutons côte à côte, flèches gauche/droite entre eux.
+func _prompt_buttons(box: VBoxContainer, left_text: String, right_text: String) -> Array[Button]:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 26)
+	box.add_child(row)
+	var left := Button.new()
+	left.text = left_text
+	var right := Button.new()
+	right.text = right_text
+	for btn in [left, right]:
+		_style_menu_button(btn)
+		btn.custom_minimum_size = Vector2(220, 54)
+		row.add_child(btn)
+	left.focus_neighbor_right = left.get_path_to(right)
+	right.focus_neighbor_left = right.get_path_to(left)
+	return [left, right]
+
 func _close_tutorial_prompt() -> void:
 	_play_ui_click(1.0)
 	if tutorial_prompt != null:
 		tutorial_prompt.queue_free()
 		tutorial_prompt = null
 	call_deferred("_release_menu_focus")
+
+# ------------------------------------------------------------------ mise à jour (app Windows seulement)
+var updater: Node
+var update_prompt: CanvasLayer
+var pending_update: Array = []      # [version actuelle, nouvelle version] en attente d'un moment calme au menu
+
+func _check_for_update() -> void:
+	if not Updater.is_supported() or not is_inside_tree():
+		return
+	updater = Updater.new()
+	add_child(updater)
+	updater.update_found.connect(func(local: int, remote: int) -> void: pending_update = [local, remote])
+	updater.check()
+
+## La fenêtre n'apparaît qu'au menu, sans autre fenêtre ouverte (la question du tutoriel passe d'abord).
+func _can_show_update_prompt() -> bool:
+	if update_prompt != null or not menu_ui_layer.visible or fade_rect.visible:
+		return false
+	if tutorial_prompt != null and is_instance_valid(tutorial_prompt):
+		return false
+	if quit_panel != null and quit_panel.visible:
+		return false
+	return true
+
+func _show_update_prompt(local: int, remote: int) -> void:
+	update_prompt = CanvasLayer.new()
+	update_prompt.layer = 75
+	add_child(update_prompt)
+	var box := _prompt_box(update_prompt)
+	box.add_child(_prompt_label("Mentchik The Story II", 24))
+	var versions := HBoxContainer.new()
+	versions.alignment = BoxContainer.ALIGNMENT_CENTER
+	versions.add_theme_constant_override("separation", 22)
+	versions.add_child(_prompt_label("V %d" % local, 22, Color(0.93, 0.88, 0.72)))
+	versions.add_child(_pixel_arrow())
+	versions.add_child(_prompt_label("V %d" % remote, 22))
+	box.add_child(versions)
+	var status := _prompt_label("", 14, Color(0.93, 0.88, 0.72))
+	status.visible = false
+	box.add_child(status)
+	var buttons := _prompt_buttons(box, "Installation", "Plus tard")
+	var install: Button = buttons[0]
+	var later: Button = buttons[1]
+	install.pressed.connect(func() -> void:
+		_play_ui_click(1.0)
+		install.disabled = true
+		status.text = "Téléchargement…  0 %"
+		status.visible = true
+		later.grab_focus()
+		updater.start_download())
+	later.pressed.connect(func() -> void:
+		updater.cancel_download()
+		_close_update_prompt())
+	updater.download_progress.connect(func(ratio: float) -> void:
+		if is_instance_valid(status):
+			status.text = "Téléchargement…  %d %%" % int(ratio * 100.0))
+	updater.download_failed.connect(func() -> void:
+		if is_instance_valid(status):
+			status.text = "Le téléchargement a échoué."
+			install.disabled = false
+			install.grab_focus())
+	updater.installing.connect(func() -> void:
+		if is_instance_valid(status):
+			status.text = "Installation… le jeu va redémarrer.")
+	install.grab_focus()
+
+func _close_update_prompt() -> void:
+	_play_ui_click(1.0)
+	if update_prompt != null:
+		update_prompt.queue_free()
+		update_prompt = null
+	call_deferred("_release_menu_focus")
+
+## Flèche vers la droite en gros pixels dorés, bordés de sombre comme les textes.
+const ARROW_CELLS := [
+	"..........#.....",
+	"..........##....",
+	"..........###...",
+	"##############..",
+	"###############.",
+	"##############..",
+	"..........###...",
+	"..........##....",
+	"..........#.....",
+]
+
+func _pixel_arrow() -> Control:
+	var cell := 4.0
+	var arrow := Control.new()
+	arrow.custom_minimum_size = Vector2(ARROW_CELLS[0].length() * cell + 8.0, ARROW_CELLS.size() * cell + 8.0)
+	arrow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	arrow.draw.connect(func() -> void:
+		for pass_index in 2:
+			for y in ARROW_CELLS.size():
+				var line: String = ARROW_CELLS[y]
+				for x in line.length():
+					if line[x] != "#":
+						continue
+					var r := Rect2(4.0 + x * cell, 4.0 + y * cell, cell, cell)
+					if pass_index == 0:
+						arrow.draw_rect(r.grow(2.0), Color(0.02, 0.02, 0.07))
+					else:
+						arrow.draw_rect(r, Color(1.0, 0.95, 0.6) if y < 4 else Color(1.0, 0.84, 0.36)))
+	return arrow
 
 ## Fermeture / ouverture en iris (un rond qui se referme sur `center`, en coordonnées d'écran 0..1).
 func _iris(open: bool, center: Vector2 = Vector2(0.5, 0.5), duration: float = 0.6) -> void:

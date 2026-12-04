@@ -33,6 +33,13 @@ if ($cfg2 -eq $cfg) {
 $utf8 = New-Object System.Text.UTF8Encoding $false
 [System.IO.File]::WriteAllText($PresetFile, $cfg2.Trim() + "`n", $utf8)
 
+# Numero de version integre au jeu (lu par la mise a jour automatique de l'app Windows)
+$VersionFile = Join-Path $ProjectRoot "scripts\core\BuildVersion.gd"
+$versionGd = "## Numero de la version du jeu (le NN de `"Mentchik The Story II_vNN.exe`").`n" +
+    "## Ecrit par export_next.ps1 a chaque build : ne pas modifier a la main.`n" +
+    "const NUMBER := $next`n"
+[System.IO.File]::WriteAllText($VersionFile, $versionGd, $utf8)
+
 $godot = $env:GODOT
 $localConsole = Join-Path $ProjectRoot "godot_bin\Godot_v4.2.2-stable_win64_console.exe"
 if (-not $godot -and (Test-Path $localConsole)) {

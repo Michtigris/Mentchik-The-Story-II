@@ -92,6 +92,7 @@ func _ready() -> void:
 	await test_tutorial_without_gems()
 	await test_pause_menu()
 	await test_fade_covers_screen()
+	await test_updater()
 	GameState.reset_for_new_adventure()
 	print("")
 	print("RESULTAT: %d verifications, %d echec(s)" % [checks, failures])
@@ -3670,3 +3671,68 @@ func test_fade_covers_screen() -> void:
 	check(not fade.visible, "apres le fondu : le voile disparait")
 	main._pause_to_menu()
 	await frames(4)
+
+## Mise à jour de l'app Windows : comparaison des versions, réponse de GitHub, silence hors ligne, fenêtre.
+func test_updater() -> void:
+	section("Mise a jour : versions, silence hors ligne, fenetre")
+	var Updater = load("res://scripts/core/Updater.gd")
+	check(Updater.parse_version("v102") == 102, "version : v102 -> 102")
+	check(Updater.parse_version(" V 60 ") == 60, "version : V 60 -> 60")
+	check(Updater.parse_version("103") == 103, "version : 103 -> 103")
+	check(Updater.parse_version("latest") == 0 and Updater.parse_version("") == 0 and Updater.parse_version("v1.2") == 0, "version : texte bizarre -> 0")
+	check(not Updater.should_offer(102, 102), "meme version : rien")
+	check(Updater.should_offer(60, 102), "60 -> 102 : propose")
+	check(not Updater.should_offer(102, 60), "jamais vers une version plus vieille")
+	check(not Updater.should_offer(0, 102) and not Updater.should_offer(102, 0), "version inconnue : rien")
+	var good := '{"tag_name":"v103","assets":[{"name":"notes.txt","browser_download_url":"https://x/notes.txt"},{"name":"Mentchik-The-Story-II.exe","browser_download_url":"https://github.com/a/b.exe"}]}'
+	var info: Dictionary = Updater.parse_release(good)
+	check(info.get("version", 0) == 103 and info.get("url", "") == "https://github.com/a/b.exe", "release : version et lien de l'exe lus")
+	check(Updater.parse_release('{"tag_name":"v103","assets":[]}').is_empty(), "release sans exe : ignoree")
+	check(Updater.parse_release("<html>erreur</html>").is_empty(), "reponse illisible : ignoree")
+	check(Updater.parse_release('{"message":"Not Found"}').is_empty(), "pas de release : ignoree")
+	check(not Updater.is_supported(), "desactive pendant les tests (et sur le web, dans l'editeur)")
+	check(main.updater == null, "le jeu en test ne demande rien a internet")
+	# Hors ligne, délai dépassé, erreur du serveur, même version : aucun signal, aucune fenêtre.
+	var found := [0]
+	for case in [[HTTPRequest.RESULT_CANT_CONNECT, 0, ""], [HTTPRequest.RESULT_TIMEOUT, 0, ""], [HTTPRequest.RESULT_CANT_RESOLVE, 0, ""],
+			[HTTPRequest.RESULT_SUCCESS, 404, '{"message":"Not Found"}'], [HTTPRequest.RESULT_SUCCESS, 200, '{"tag_name":"v%d","assets":[{"name":"a.exe","browser_download_url":"https://x/a.exe"}]}' % 102]]:
+		var u = Updater.new()
+		u.local_version = 102
+		add_child(u)
+		u.update_found.connect(func(_l: int, _r: int) -> void: found[0] += 1)
+		u.state = Updater.State.CHECKING
+		u._on_check_completed(case[0], case[1], PackedStringArray(), str(case[2]).to_utf8_buffer())
+		check(u.state == Updater.State.SILENT, "silence : resultat %d code %d" % [case[0], case[1]])
+		u.queue_free()
+	check(found[0] == 0, "silence : aucune proposition")
+	var u2 = Updater.new()
+	u2.local_version = 60
+	add_child(u2)
+	var seen := []
+	u2.update_found.connect(func(l: int, r: int) -> void: seen.append([l, r]))
+	u2.state = Updater.State.CHECKING
+	u2._on_check_completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), good.to_utf8_buffer())
+	check(seen.size() == 1 and seen[0] == [60, 103], "nouvelle version : proposee (60 -> 103)")
+	check(u2.download_url == "https://github.com/a/b.exe", "nouvelle version : lien gardé pour l'installation")
+	check(not Updater.is_valid_exe("user://fichier_absent.exe"), "fichier absent : pas installe")
+	# La fenêtre : titre, « V 60 ──► V 103 », Installation / Plus tard ; Plus tard la ferme.
+	main._return_to_hub()
+	await frames(4)
+	main.updater = u2
+	main._show_update_prompt(60, 103)
+	await frames(2)
+	var texts := []
+	for l in main.update_prompt.find_children("*", "Label", true, false):
+		texts.append((l as Label).text)
+	var buttons := {}
+	for b in main.update_prompt.find_children("*", "Button", true, false):
+		buttons[(b as Button).text] = b
+	check("Mentchik The Story II" in texts and "V 60" in texts and "V 103" in texts, "fenetre : titre et versions")
+	check(buttons.has("Installation") and buttons.has("Plus tard"), "fenetre : boutons Installation et Plus tard")
+	if buttons.has("Plus tard"):
+		buttons["Plus tard"].pressed.emit()
+	await frames(2)
+	check(main.update_prompt == null, "Plus tard : la fenetre se ferme")
+	check(not main.can_pause(), "au menu : pas de pause")
+	main.updater = null
+	u2.queue_free()
