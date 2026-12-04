@@ -32,9 +32,12 @@ if (-not (Test-Path $Coi)) {
 # Favicon for browsers that ignore PNG engine icon / aggressive cache
 Copy-Item (Join-Path $Root "img\icon.ico") (Join-Path $WebDir "favicon.ico") -Force
 Copy-Item (Join-Path $Root "img\favicon.png") (Join-Path $WebDir "favicon.png") -Force -ErrorAction SilentlyContinue
+# Icone ecran d'accueil iPhone : Godot la reencode et perd les coins arrondis, on remet l'originale (tools/make_icon.py)
+Copy-Item (Join-Path $Root "img\icon_180.png") (Join-Path $WebDir "index.apple-touch-icon.png") -Force
 
 $htmlPath = Join-Path $WebDir "index.html"
 $html = Get-Content $htmlPath -Raw
+$html = $html.Replace("href='index.apple-touch-icon.png'", "href='index.apple-touch-icon.png?v=4'")
 $html = $html -replace "<title>[^<]*</title>", "<title>Mentchik The Story II</title>"
 if ($html -notmatch "coi-serviceworker") {
 	$html = $html -replace "<title>Mentchik The Story II</title>", "<title>Mentchik The Story II</title>`n`t`t<script src=`"coi-serviceworker.min.js`"></script>"
