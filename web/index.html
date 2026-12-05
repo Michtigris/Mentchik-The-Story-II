@@ -5,7 +5,7 @@
 		<link rel="icon" type="image/png" href="index.icon.png?v=3" />
 		<link rel="apple-touch-icon" href="index.apple-touch-icon.png?v=4" />
 		<meta charset="utf-8">
-		<meta name="viewport" content="width=device-width, user-scalable=no">
+		<meta name="viewport" content="width=device-width, user-scalable=no, viewport-fit=cover">
 		<title>Mentchik The Story II</title>
 		<script src="coi-serviceworker.min.js"></script>
 		<style>
@@ -132,6 +132,18 @@ html.mentchik-touch, html.mentchik-touch body {
 	-webkit-touch-callout: none;
 	-webkit-tap-highlight-color: transparent;
 }
+/* iPhone en paysage : le jeu remplit tout l'ecran (viewport-fit=cover), sans bandes noires.
+   Ce temoin donne au jeu les marges de l'encoche et des coins (window.mentchikSafe). */
+#mentchik-safe {
+	position: fixed;
+	left: 0;
+	top: 0;
+	width: 0;
+	height: 0;
+	padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+	visibility: hidden;
+	pointer-events: none;
+}
 #mentchik-rotate {
 	display: none;
 	position: fixed;
@@ -188,8 +200,8 @@ html.mentchik-full #mentchik-turn { display: block; }
 #mentchik-fs {
 	display: none;
 	position: fixed;
-	left: 4px;
-	top: 4px;
+	left: calc(4px + env(safe-area-inset-left, 0px));
+	top: calc(4px + env(safe-area-inset-top, 0px));
 	z-index: 9998;
 	width: 26px;
 	height: 26px;
@@ -206,8 +218,8 @@ html.mentchik-full #mentchik-fs .enter, html:not(.mentchik-full) #mentchik-fs .l
 #mentchik-tip {
 	display: none;
 	position: fixed;
-	left: 40px;
-	top: 6px;
+	left: calc(40px + env(safe-area-inset-left, 0px));
+	top: calc(6px + env(safe-area-inset-top, 0px));
 	z-index: 9998;
 	max-width: 330px;
 	padding: 12px 14px;
@@ -281,6 +293,14 @@ html.mentchik-tip #mentchik-tip { display: block; }
 			try { if (on) sfx.ctx.suspend(); else sfx.ctx.resume(); } catch (e) {}
 		}
 	};
+	// Marges sures (encoche, coins arrondis) en px CSS : "gauche,haut,droite,bas,largeur,hauteur" (lu par TouchControls.gd)
+	window.mentchikSafe = function () {
+		var el = document.getElementById("mentchik-safe");
+		if (!el) return "";
+		var cs = getComputedStyle(el);
+		return [cs.paddingLeft, cs.paddingTop, cs.paddingRight, cs.paddingBottom].map(function (v) { return parseFloat(v) || 0; }).join(",")
+			+ "," + window.innerWidth + "," + window.innerHeight;
+	};
 	var standalone = !!navigator.standalone
 		|| !!(window.matchMedia && window.matchMedia("(display-mode: fullscreen), (display-mode: standalone)").matches);
 	if (standalone) root.classList.add("mentchik-standalone");   // lance depuis l'ecran d'accueil : deja en grand
@@ -343,6 +363,9 @@ html.mentchik-tip #mentchik-tip { display: block; }
 		+ 'Touche <b>Partager</b> puis <b>Sur l&rsquo;&eacute;cran d&rsquo;accueil</b> : '
 		+ 'lanc&eacute; depuis son ic&ocirc;ne, le jeu s&rsquo;ouvre en grand, sans barres.';
 	document.addEventListener("DOMContentLoaded", function () {
+		var safe = document.createElement("div");
+		safe.id = "mentchik-safe";
+		document.body.appendChild(safe);
 		var d = document.createElement("div");
 		d.id = "mentchik-rotate";
 		d.setAttribute("translate", "no");
@@ -400,7 +423,7 @@ html.mentchik-tip #mentchik-tip { display: block; }
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":11557808,"index.wasm":35708238},"focusCanvas":true,"gdextensionLibs":[]};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":11559792,"index.wasm":35708238},"focusCanvas":true,"gdextensionLibs":[]};
 const engine = new Engine(GODOT_CONFIG);
 
 (function () {
