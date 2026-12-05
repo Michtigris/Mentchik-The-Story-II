@@ -49,6 +49,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 	test_gem_data()
 	test_progression()
+	test_gem_level_up_over_budget()
 	test_save_round_trip()
 	test_black_gem_manual_equip()
 	test_review_regressions()
@@ -2489,6 +2490,63 @@ func test_progression() -> void:
 	check(GameState.gem_level(GemData.ORDER[4]) == 3, "une gemme ne depasse pas le niveau 3")
 	GameState.reset_for_new_adventure()
 	check(GameState.gem_levels.is_empty() and GameState.bonus_budget == 0 and GameState.pending_choices.is_empty(), "nouvelle aventure : tout est remis a zero")
+
+## Montée de niveau qui fait dépasser le budget : le vitrail se retire tout seul (avec un message),
+## et ne se rééquipe pas tant qu'on n'a pas libéré de la place ou gagné du budget.
+func test_gem_level_up_over_budget() -> void:
+	section("Vitrail trop cher apres une montee de niveau")
+	var P = GemData.POWER_IDS
+	GameState.reset_for_new_adventure()
+	GameState.completed_levels = ["niveau_1", "niveau_2", "niveau_3"]
+	GameState.bonus_budget = 1                     # budget 4
+	for id in [P.YELLOW_TIME, P.VIOLET_SHADOW, P.BLUE_VISION]:
+		GameState.grant_gem(id)
+		GameState.equip_power(id)
+	check(GameState.equipped_cost() == 3 and GameState.cost_budget() == 4, "3 vitraux niveau 1 : cout 3 sur 4")
+	var removed: Array[int] = []
+	var on_removed := func(id: int) -> void: removed.append(id)
+	GameState.gem_removed_over_budget.connect(on_removed)
+	GameState.grant_gem(P.YELLOW_TIME)
+	check(GameState.is_power_equipped(P.YELLOW_TIME) and removed.is_empty(), "choix du style en attente : rien n'est retire")
+	GameState.choose_gem_option(P.YELLOW_TIME, 0)  # Enclume, cout 3 : 3 + 1 + 1 > 4
+	check(not GameState.is_power_equipped(P.YELLOW_TIME), "Enclume (cout 3) depasse le budget : retire")
+	check(GameState.is_power_equipped(P.VIOLET_SHADOW) and GameState.is_power_equipped(P.BLUE_VISION), "les autres vitraux restent equipes")
+	check(removed.size() == 1 and removed[0] == P.YELLOW_TIME, "un message est envoye pour le vitrail retire")
+	check(not GameState.auto_equip_power(P.YELLOW_TIME), "pas de reequipement automatique au-dela du budget")
+	check(not GameState.equip_power(P.YELLOW_TIME) and GameState.equip_block_reason(P.YELLOW_TIME).begins_with("Cout trop eleve"), "refus d'equiper au-dela du budget, avec la raison")
+	GameState.unequip_power(P.BLUE_VISION)
+	check(GameState.equip_power(P.YELLOW_TIME), "place liberee : il se reequipe")
+	GameState.unequip_power(P.YELLOW_TIME)
+	GameState.equip_power(P.BLUE_VISION)
+	GameState.bonus_budget += 1
+	check(GameState.equip_power(P.YELLOW_TIME), "budget gagne : il se reequipe")
+	# Niveau unique (une seule option) : le retrait se fait tout de suite au gain.
+	removed.clear()
+	GameState.bonus_budget = 0                     # budget 3, deja 3 + 2 + 1 equipes : on repart propre
+	GameState.equipped_powers.assign([P.VIOLET_SHADOW, P.BLUE_VISION])
+	GameState.gem_levels[P.TIME] = 0
+	GameState.grant_gem(P.TIME)
+	GameState.equip_power(P.TIME)
+	check(GameState.equipped_cost() == 3, "Temps, Dash, Impulsion : cout 3 sur 3")
+	GameState.gem_levels[P.VIOLET_SHADOW] = 1
+	GameState.grant_gem(P.VIOLET_SHADOW)
+	GameState.choose_gem_option(P.VIOLET_SHADOW, 1) # Double, cout 2
+	check(not GameState.is_power_equipped(P.VIOLET_SHADOW) and removed.size() == 1 and removed[0] == P.VIOLET_SHADOW, "Dash Double (cout 2) ne rentre plus : retire")
+	GameState.gem_removed_over_budget.disconnect(on_removed)
+	# Le menu : etat lisible, message affiche.
+	var eq := get_tree().get_first_node_in_group("equipment_ui")
+	check(eq._state_of(P.VIOLET_SHADOW) == "too_expensive", "menu : etat TROP CHER")
+	check(eq.removed_over_budget.has(P.VIOLET_SHADOW) and eq.toast.visible, "menu : message du retrait affiche")
+	eq.select_index(GameState.unlocked_powers.find(P.VIOLET_SHADOW))
+	check(eq.gauge.preview == 2 and eq.gauge.used == 2 and eq.gauge.budget == 3, "jauge : apercu du cout du vitrail choisi")
+	eq._toggle_by_index(GameState.unlocked_powers.find(P.VIOLET_SHADOW))
+	check(not GameState.is_power_equipped(P.VIOLET_SHADOW) and eq.feedback_label.text.begins_with("COUT TROP ELEVE"), "menu : refus explique")
+	for id in GemData.ORDER:                       # descriptions : plus de pouvoir qui n'existe pas
+		for level in [1, 2, 3]:
+			for o in GemData.options(id, level):
+				check(not String(o.get("desc", "")).to_lower().contains("invisible"), "%s : pas de plateformes invisibles promises" % o.get("name"))
+	eq.toast.visible = false
+	GameState.reset_for_new_adventure()
 
 func test_save_round_trip() -> void:
 	section("Sauvegarde")

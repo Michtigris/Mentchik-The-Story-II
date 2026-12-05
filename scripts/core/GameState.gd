@@ -4,6 +4,8 @@ signal powers_changed
 signal progression_changed
 signal level_reward_granted(reward_data: Dictionary)
 signal stats_changed
+## Un vitrail équipé a monté de niveau et son nouveau coût dépasse le budget : il a été retiré.
+signal gem_removed_over_budget(power_id: int)
 
 const MAX_LEVEL := 8
 const POWER_SLOT_START := 3
@@ -138,6 +140,10 @@ func revoke_level_loot() -> void:
 	progression_changed.emit()
 	SaveSystem.save_game()
 
+## Coût qui reste libre dans le budget.
+func free_budget() -> int:
+	return cost_budget() - equipped_cost()
+
 ## "" si la gemme peut être équipée, sinon la raison du refus.
 func equip_block_reason(power_id: int) -> String:
 	if not is_power_unlocked(power_id):
@@ -147,7 +153,7 @@ func equip_block_reason(power_id: int) -> String:
 	if not can_equip_more():
 		return "3 gemmes maximum"
 	if equipped_cost() + gem_cost(power_id) > cost_budget():
-		return "Cout trop eleve (%d + %d > %d)" % [equipped_cost(), gem_cost(power_id), cost_budget()]
+		return "Cout trop eleve : %d + %d > budget %d. Retire un vitrail." % [equipped_cost(), gem_cost(power_id), cost_budget()]
 	return ""
 
 ## Tire une gemme au hasard parmi celles qui ne sont pas au niveau max. -1 si aucune.
@@ -171,29 +177,38 @@ func grant_gem(power_id: int) -> void:
 	if GemData.options(power_id, gem_level(power_id)).size() > 1 and not pending_choices.has(power_id):
 		pending_choices.append(power_id)
 	# Tant que le choix d'option n'est pas fait, on ne déséquipe rien (le coût n'est pas encore connu).
+	var removed: Array[int] = []
 	if not pending_choices.has(power_id):
-		_enforce_budget(power_id)
+		removed = _enforce_budget(power_id)
 	powers_changed.emit()
 	progression_changed.emit()
 	SaveSystem.save_game()
+	for id in removed:
+		gem_removed_over_budget.emit(id)
 
 ## Choix d'option définitif pour cette partie.
 func choose_gem_option(power_id: int, choice: int) -> void:
 	gem_choices[power_id] = clampi(choice, 0, maxi(0, GemData.options(power_id, gem_level(power_id)).size() - 1))
 	pending_choices.erase(power_id)
-	_enforce_budget(power_id)
+	var removed := _enforce_budget(power_id)
 	powers_changed.emit()
 	progression_changed.emit()
 	SaveSystem.save_game()
+	for id in removed:
+		gem_removed_over_budget.emit(id)
 
 ## Si le coût dépasse le budget : retire d'abord `first` (la gemme qui vient de changer), puis les dernières.
-func _enforce_budget(first: int = -1) -> void:
+## Renvoie les vitraux retirés. Une fois retiré, un vitrail ne se rééquipe que s'il rentre dans le budget.
+func _enforce_budget(first: int = -1) -> Array[int]:
+	var removed: Array[int] = []
 	while not equipped_powers.is_empty() and (equipped_cost() > cost_budget() or equipped_powers.size() > GemData.MAX_EQUIPPED):
 		if first != -1 and equipped_powers.has(first):
 			equipped_powers.erase(first)
+			removed.append(first)
 			first = -1
 		else:
-			equipped_powers.pop_back()
+			removed.append(equipped_powers.pop_back())
+	return removed
 
 func is_power_unlocked(power_id: int) -> bool:
 	return unlocked_powers.has(power_id)
