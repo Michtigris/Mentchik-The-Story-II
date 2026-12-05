@@ -42,19 +42,7 @@ html.mentchik-touch, html.mentchik-touch body {
 	padding: 24px;
 	box-sizing: border-box;
 }
-html.mentchik-touch.mentchik-portrait /* iPhone en paysage : le jeu remplit tout l'ecran (viewport-fit=cover), sans bandes noires.
-   Ce temoin donne au jeu les marges de l'encoche et des coins (window.mentchikSafe). */
-#mentchik-safe {
-	position: fixed;
-	left: 0;
-	top: 0;
-	width: 0;
-	height: 0;
-	padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
-	visibility: hidden;
-	pointer-events: none;
-}
-#mentchik-rotate { display: flex; }
+html.mentchik-touch.mentchik-portrait #mentchik-rotate { display: flex; }
 #mentchik-rotate b { font-size: 26px; }
 #mentchik-rotate span, #mentchik-rotate p { font-size: 16px; color: #c9c3e0; max-width: 320px; margin: 0; }
 #mentchik-rotate p b { font-size: inherit; color: #ffe9a8; }
